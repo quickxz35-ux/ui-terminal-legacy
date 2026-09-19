@@ -150,7 +150,7 @@ def clean_symbol(symbol: str) -> tuple[str, str]:
 # -------------------------------------------------------------------------
 # Host, Port & HTML File Paths (Railway & Local Containers)
 # -------------------------------------------------------------------------
-PORT = int(os.environ.get("PORT", 8765))
+PORT = int(os.environ.get("PORT", 8080))
 HOST = "0.0.0.0"
 
 HTML_FILE_PATH = os.path.join(CURRENT_DIR, "orderflow_live_terminal.html")
