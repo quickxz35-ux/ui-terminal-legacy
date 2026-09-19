@@ -784,15 +784,15 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
             if res is not None:
                 pct = res["oi_delta_pct"]
                 if pct >= 3.0:
-                    st = "⚡ INSTITUTIONAL OI SURGE"
-                elif pct >= 1.0:
-                    st = "📈 ACCUMULATION EXPANSION"
+                    st = "⚡ STRONG INFLOW (+POSITIONS)"
+                elif pct >= 0.8:
+                    st = "📈 MODERATE INFLOW (+POSITIONS)"
                 elif pct <= -3.0:
-                    st = "🚨 RAPID FLUSH / MASS UNWIND"
-                elif pct <= -1.0:
+                    st = "🚨 HEAVY FLUSH (-LIQUIDATIONS)"
+                elif pct <= -0.8:
                     st = "📉 LIQUIDATION CONTRACTION"
                 else:
-                    st = "⚖️ STABLE OPEN INTEREST"
+                    st = "⚖️ STABLE"
                 res["status"] = st
                 out[tf] = res
 
@@ -822,15 +822,15 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 if res is not None:
                     pct = res["oi_delta_pct"]
                     if pct >= 3.0:
-                        st = "⚡ INSTITUTIONAL OI SURGE"
-                    elif pct >= 1.0:
-                        st = "📈 ACCUMULATION EXPANSION"
+                        st = "⚡ STRONG INFLOW (+POSITIONS)"
+                    elif pct >= 0.8:
+                        st = "📈 MODERATE INFLOW (+POSITIONS)"
                     elif pct <= -3.0:
-                        st = "🚨 RAPID FLUSH / MASS UNWIND"
-                    elif pct <= -1.0:
+                        st = "🚨 HEAVY FLUSH (-LIQUIDATIONS)"
+                    elif pct <= -0.8:
                         st = "📉 LIQUIDATION CONTRACTION"
                     else:
-                        st = "⚖️ STABLE OPEN INTEREST"
+                        st = "⚖️ STABLE"
                     res["status"] = st
                     out[tf] = res
                     out["venue"] = "Binance"
@@ -842,7 +842,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 "oi_delta_pct": 0.0,
                 "current_oi": 0.0,
                 "prior_oi": 0.0,
-                "status": "⚖️ STABLE OPEN INTEREST"
+                "status": "⚖️ STABLE"
             }
 
     latest = out.get("5m", {}).get("current_oi", 0.0)

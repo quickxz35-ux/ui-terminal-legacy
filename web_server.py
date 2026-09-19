@@ -159,8 +159,8 @@ if not os.path.exists(HTML_FILE_PATH):
 
 # Global In-Memory Alert Log (Chicago 12-hour AM/PM format)
 ALERT_HISTORY = [
-    {"time": chicago_now_str(), "type": "INFO", "icon": "🌐", "text": "Exchange feeds connected: Binance, Bybit, Hyperliquid"},
-    {"time": chicago_now_str(), "type": "INFO", "icon": "🛡️", "text": "Zero-Drawdown Scalp Risk Protocol & Proximity Radar active"}
+    {"time": chicago_now_str(), "type": "INFO", "icon": "🌐", "coin": "ALL", "text": "Exchange feeds connected: Binance, Bybit, Hyperliquid"},
+    {"time": chicago_now_str(), "type": "INFO", "icon": "🛡️", "coin": "ALL", "text": "Zero-Drawdown Scalp Risk Protocol & Proximity Radar active"}
 ]
 PREVIOUS_STATE = {"verdict": "INIT", "ask_wall": 0, "bid_wall": 0}
 STATE_LOCK = threading.Lock()
@@ -669,10 +669,10 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
     if not oi_all:
         oi_all = {
             "symbol": coin,
-            "5m": {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0, "action": "STABLE"},
-            "15m": {"latest_oi": 0.0, "oi_pct_delta_15m": 0.0, "action": "STABLE"},
-            "1h": {"latest_oi": 0.0, "oi_pct_delta_1h": 0.0, "action": "STABLE"},
-            "4h": {"latest_oi": 0.0, "oi_pct_delta_4h": 0.0, "action": "STABLE"},
+            "5m": {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0, "status": "⚖️ STABLE", "action": "STABLE"},
+            "15m": {"latest_oi": 0.0, "oi_pct_delta_15m": 0.0, "status": "⚖️ STABLE", "action": "STABLE"},
+            "1h": {"latest_oi": 0.0, "oi_pct_delta_1h": 0.0, "status": "⚖️ STABLE", "action": "STABLE"},
+            "4h": {"latest_oi": 0.0, "oi_pct_delta_4h": 0.0, "status": "⚖️ STABLE", "action": "STABLE"},
             "latest_oi": 0.0,
             "selected": "5m"
         }
@@ -912,23 +912,25 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     with STATE_LOCK:
         # SFP Liquidity Sweeps
         sweep_state = bench.get("active_liquidity_sweep", "NONE")
-        if sweep_state != "NONE" and sweep_state != PREVIOUS_STATE.get("sweep"):
+        if sweep_state != "NONE" and sweep_state != PREVIOUS_STATE.get(f"sweep_{coin_clean}"):
             ALERT_HISTORY.append({
                 "time": now_str, "type": "ALERT", "icon": "🎯",
+                "coin": coin_clean,
                 "text": f"SFP Liquidity Sweep: {sweep_state.replace('_', ' ')} detected on {coin_clean}!"
             })
-            PREVIOUS_STATE["sweep"] = sweep_state
+            PREVIOUS_STATE[f"sweep_{coin_clean}"] = sweep_state
 
         # Wall Break Hazards & Red Alarms
         rationale_list = scalp_decision.get("rationale", [])
         for r in rationale_list:
             if "EMERGENCY RED ALARM" in r or "WALL BREAK HAZARD" in r:
-                if PREVIOUS_STATE.get("last_hazard") != r:
+                if PREVIOUS_STATE.get(f"last_hazard_{coin_clean}") != r:
                     ALERT_HISTORY.append({
                         "time": now_str, "type": "HAZARD", "icon": "⚠️",
+                        "coin": coin_clean,
                         "text": f"{coin_clean}: {r[:80]}..."
                     })
-                    PREVIOUS_STATE["last_hazard"] = r
+                    PREVIOUS_STATE[f"last_hazard_{coin_clean}"] = r
                     break
 
         # Live Proximity Radar Alerts
@@ -941,11 +943,12 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
                     "time": now_str,
                     "type": "PROXIMITY",
                     "icon": "📡",
+                    "coin": coin_clean,
                     "text": f"PROXIMITY RADAR: {coin_clean} is {pa['dist_pct']:+.2f}% from {pa['label']} (${pa['price']:,.2f})!"
                 })
                 PREVIOUS_STATE[alert_key] = now_ts
 
-        if len(ALERT_HISTORY) > 35:
+        if len(ALERT_HISTORY) > 100:
             ALERT_HISTORY.pop(0)
 
     # Format klines for frontend CVD chart
@@ -1045,8 +1048,15 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         },
         "cvd_oscillator": cvd_osc,
         "klines": formatted_klines,
-        "recent_alerts": ALERT_HISTORY[-15:]
+        "recent_alerts": []
     }
+
+    # Filter recent alerts strictly to the active coin or global ALL/INFO
+    with STATE_LOCK:
+        coin_alerts = [a for a in ALERT_HISTORY if a.get("coin") in (coin_clean, "ALL", None) or a.get("type") == "INFO"]
+        if not coin_alerts:
+            coin_alerts = [{"time": now_str, "type": "INFO", "icon": "🌐", "coin": coin_clean, "text": f"Monitoring live orderbook & tape feeds for {coin_clean}..."}]
+        resp["recent_alerts"] = list(coin_alerts[-15:])
 
     # Save to high-frequency cache
     with TELEMETRY_LOCK:
@@ -1062,6 +1072,7 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
     p = dict(payload)
     p["vol_timeframe"] = vol_tf
     p["ls_timeframe"] = ls_tf
+    coin_name = p.get("symbol", "BTC")
 
     vol_all = p.get("vol_press_all", {})
     if vol_all and vol_tf in vol_all:
@@ -1093,6 +1104,13 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
             "timeframe": ls_tf,
             "bias": "BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")
         }
+
+    # Ensure recent alerts are fresh and strictly isolated to the active coin
+    with STATE_LOCK:
+        coin_alerts = [a for a in ALERT_HISTORY if a.get("coin") in (coin_name, "ALL", None) or a.get("type") == "INFO"]
+        if not coin_alerts:
+            coin_alerts = [{"time": chicago_now_str(), "type": "INFO", "icon": "🌐", "coin": coin_name, "text": f"Monitoring live orderbook & tape feeds for {coin_name}..."}]
+        p["recent_alerts"] = list(coin_alerts[-15:])
 
     return p
 
@@ -1245,11 +1263,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     else:
                         self.send_json_response(500, {"error": f"Telemetry fetch error for {coin}: {str(e)}"})
 
-        # 4. Global Alerts History Endpoint
+        # 4. Alerts History Endpoint (supports optional ?symbol=XYZ filtering)
         elif path == "/api/alerts":
+            req_coin = query.get("symbol", [None])[0]
+            if req_coin:
+                req_coin = clean_symbol(req_coin)[0]
             with STATE_LOCK:
-                alerts_snapshot = list(ALERT_HISTORY[-20:])
-            self.send_json_response(200, {"alerts": alerts_snapshot})
+                if req_coin:
+                    alerts_snapshot = [a for a in ALERT_HISTORY if a.get("coin") in (req_coin, "ALL", None) or a.get("type") == "INFO"]
+                else:
+                    alerts_snapshot = list(ALERT_HISTORY)
+            self.send_json_response(200, {"alerts": alerts_snapshot[-20:]})
 
         else:
             self.send_response(404)

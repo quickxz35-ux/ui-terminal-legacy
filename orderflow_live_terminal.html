@@ -69,8 +69,8 @@
     <div class="col-span-7 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col" style="min-height:230px;max-height:270px;">
       <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-[#18181b]">
         <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-[#ff1744] live-pulse"></span>
-          <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#ff1744]">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#00e5ff] live-pulse"></span>
+          <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#00e5ff]">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
         </div>
         <span id="alertCount" class="text-xs font-mono text-gray-400">0 events</span>
       </div>
@@ -211,7 +211,18 @@
           </div>
         </div>
         <div id="oiDelta" class="text-3xl font-black text-[#f59e0b] mb-1">+-.--<span class="text-base">%</span></div>
-        <div id="oiStatus" class="text-xs font-bold text-[#f59e0b] mb-1">—</div>
+        <div id="oiStatus" class="text-xs font-bold text-[#f59e0b] mb-1.5">—</div>
+        <!-- Progress Bar for Amount of Change -->
+        <div class="mt-2 mb-1.5">
+          <div class="flex justify-between items-center text-xs text-gray-400 font-mono mb-1">
+            <span class="text-gray-400 font-bold uppercase tracking-wider text-xs">Amount of Change</span>
+            <span id="oiIntensityPct" class="font-bold text-xs text-[#f59e0b]">0% (Stable)</span>
+          </div>
+          <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden border border-[#27272a] relative">
+            <div id="oiBar" class="h-2.5 rounded-full transition-all duration-500 ease-out" 
+                 style="width: 5%; background-color: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);"></div>
+          </div>
+        </div>
       </div>
       <div id="oiNotional" class="text-xs text-gray-400 font-mono mt-1">Current OI: —</div>
     </div>
@@ -359,6 +370,17 @@ function switchCoin(val) {
     topPrice.style.color = '#71717a';
   }
 
+  // Immediately clear alert feed to prevent stale cross-coin alerts
+  const feed = document.getElementById('alertFeed');
+  if (feed) {
+    feed.innerHTML = `<div class="text-[#00e5ff] italic text-xs py-2 flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-[#00e5ff] live-pulse"></span>
+      <span>Switching live alert feed to ${val}...</span>
+    </div>`;
+  }
+  const alertCount = document.getElementById('alertCount');
+  if (alertCount) alertCount.textContent = 'Filtering...';
+
   // Render resilient institutional fallback immediately for the new asset
   renderGameplan(null);
   renderRadar(null);
@@ -405,14 +427,80 @@ function renderLsCard(ls) {
 function renderOiCard(oi, tf) {
   if (!oi) return;
   const delta = oi.oi_delta_pct || oi.oi_pct_delta_5m || 0;
-  const col = delta > 0 ? '#f59e0b' : '#38bdf8';
+  const absDelta = Math.abs(delta);
+
+  // Amount of Change: Scale 0% to 4%+ change maps to 6% - 100% bar fill
+  const fillPct = Math.min(100, Math.max(6, Math.round((absDelta / 4.0) * 100)));
+
+  // Simplified terminology while strictly keeping key ("Stable", "Liquidation Contraction", etc.)
+  let col = '#f59e0b';
+  let simplifiedStatus = '⚖️ Stable';
+  let intensityDesc = 'Stable';
+
+  if (delta >= 3.0) {
+    col = '#00e676';
+    simplifiedStatus = '⚡ Strong Inflow (+Positions)';
+    intensityDesc = 'High Inflow';
+  } else if (delta >= 0.8) {
+    col = '#00e676';
+    simplifiedStatus = '📈 Moderate Inflow (+Positions)';
+    intensityDesc = 'Moderate Inflow';
+  } else if (delta <= -3.0) {
+    col = '#ff1744';
+    simplifiedStatus = '🚨 Heavy Flush (-Liquidations)';
+    intensityDesc = 'Extreme Flush';
+  } else if (delta <= -0.8) {
+    col = '#ff1744';
+    simplifiedStatus = '📉 Liquidation Contraction';
+    intensityDesc = 'Contraction';
+  } else {
+    col = '#f59e0b';
+    simplifiedStatus = '⚖️ Stable';
+    intensityDesc = 'Stable';
+  }
+
+  // Harmonize with backend raw status if provided
+  const rawStatus = (oi.status || '').toUpperCase();
+  if (rawStatus.includes('CONTRACTION') && !simplifiedStatus.includes('Contraction')) {
+    simplifiedStatus = '📉 Liquidation Contraction';
+    col = '#ff1744';
+  } else if (rawStatus.includes('STABLE') && absDelta < 0.8) {
+    simplifiedStatus = '⚖️ Stable';
+    col = '#f59e0b';
+  }
+
   const sign = delta >= 0 ? '+' : '';
-  document.getElementById('oiDelta').innerHTML = sign + delta.toFixed(2) + '<span class="text-base">%</span>';
-  document.getElementById('oiDelta').style.color = col;
-  document.getElementById('oiStatus').textContent = oi.status || '—';
-  document.getElementById('oiStatus').style.color = col;
+  const deltaEl = document.getElementById('oiDelta');
+  if (deltaEl) {
+    deltaEl.innerHTML = sign + delta.toFixed(2) + '<span class="text-base">%</span>';
+    deltaEl.style.color = col;
+  }
+
+  const statusEl = document.getElementById('oiStatus');
+  if (statusEl) {
+    statusEl.textContent = simplifiedStatus;
+    statusEl.style.color = col;
+  }
+
+  // Render amount of change progress bar
+  const barEl = document.getElementById('oiBar');
+  if (barEl) {
+    barEl.style.width = fillPct + '%';
+    barEl.style.backgroundColor = col;
+    barEl.style.boxShadow = `0 0 8px ${col}88`;
+  }
+
+  const intensityEl = document.getElementById('oiIntensityPct');
+  if (intensityEl) {
+    intensityEl.textContent = `${fillPct}% (${intensityDesc})`;
+    intensityEl.style.color = col;
+  }
+
   const cur = oi.current_oi || oi.latest_oi || 0;
-  document.getElementById('oiNotional').textContent = 'Current OI: ' + (cur > 1e9 ? (cur/1e9).toFixed(2)+'B' : cur > 1e6 ? (cur/1e6).toFixed(1)+'M' : cur.toFixed(0)) + ' ('+tf+' window)';
+  const notionalEl = document.getElementById('oiNotional');
+  if (notionalEl) {
+    notionalEl.textContent = 'Current OI: ' + (cur > 1e9 ? (cur/1e9).toFixed(2)+'B' : cur > 1e6 ? (cur/1e6).toFixed(1)+'M' : cur.toFixed(0)) + ' (' + tf + ' window)';
+  }
 }
 </script>
 
@@ -422,9 +510,30 @@ function renderOiCard(oi, tf) {
 // ============================================================
 function renderAlerts(alerts) {
   const feed = document.getElementById('alertFeed');
-  if (!alerts || alerts.length === 0) return;
+  if (!feed) return;
+  if (!alerts || alerts.length === 0) {
+    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">Monitoring live orderbook & tape feeds for ${currentCoin}...</div>`;
+    const countEl = document.getElementById('alertCount');
+    if (countEl) countEl.textContent = '0 events';
+    return;
+  }
+
+  // Strict isolation: only show alerts for currentCoin or global ALL/INFO
+  const filtered = alerts.filter(a => {
+    if (!a) return false;
+    if (a.coin && a.coin !== currentCoin && a.coin !== 'ALL') return false;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">No active hazard alerts for ${currentCoin}. Orderbook intact.</div>`;
+    const countEl = document.getElementById('alertCount');
+    if (countEl) countEl.textContent = '0 events';
+    return;
+  }
+
   feed.innerHTML = '';
-  const reversed = [...alerts].reverse();
+  const reversed = [...filtered].reverse();
   reversed.forEach(a => {
     const row = document.createElement('div');
     row.className = 'alert-row flex items-start gap-2.5 py-1.5 border-b border-[#18181b]';
@@ -443,7 +552,8 @@ function renderAlerts(alerts) {
     if (a.type === 'HAZARD' || a.type === 'ALARM') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
-  document.getElementById('alertCount').textContent = alerts.length + ' events';
+  const countEl = document.getElementById('alertCount');
+  if (countEl) countEl.textContent = filtered.length + ' events';
   feed.scrollTop = 0;
 }
 
