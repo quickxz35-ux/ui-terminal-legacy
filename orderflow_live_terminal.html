@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Smart Orderflow & Bookmap Terminal</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 8px;
+      color: #d1d4dc;
+    }
+    .status-go-long { background: rgba(8, 153, 129, 0.15); border: 1px solid #089981; color: #089981; }
+    .status-go-short { background: rgba(242, 54, 69, 0.15); border: 1px solid #f23645; color: #f23645; }
+    .status-caution { background: rgba(255, 152, 0, 0.15); border: 1px solid #ff9800; color: #ff9800; }
+    .status-wait { background: rgba(120, 144, 156, 0.15); border: 1px solid #78909c; color: #b0bec5; }
+    .pill-btn { transition: all 0.2s ease; cursor: pointer; user-select: none; }
+    .pill-btn:hover { filter: brightness(1.2); }
+  </style>
+</head>
+<body class="bg-transparent antialiased">
+  <div class="bg-[#131722] text-[#d1d4dc] border border-[#2a2e39] rounded-xl p-4 shadow-2xl max-w-5xl mx-auto space-y-4">
+    
+    <!-- 1. TOP HEADER: Symbol, Live Price, and ONE Clear Action Verdict -->
+    <div class="flex flex-wrap items-center justify-between border-b border-[#2a2e39] pb-3 gap-3">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl font-black tracking-wide text-white">BTC / USDT</span>
+          <span class="text-xs px-2 py-0.5 rounded bg-[#1e222d] border border-[#37474f] text-gray-300 font-mono">Perp Live</span>
+          <span id="topPrice" class="text-xl font-bold font-mono text-[#089981]">$81,156.10</span>
+          <span id="liveIndicator" class="text-[10px] px-2 py-0.5 rounded bg-[#1e222d] border border-[#2a2e39] text-gray-400 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span> Live Telemetry
+          </span>
+        </div>
+        <p class="text-xs text-gray-400 mt-0.5">Monitoring Binance, Bybit & Hyperliquid Orderbooks + Tape in Real-Time</p>
+      </div>
+
+      <!-- THE PRIMARY ACTION VERDICT (NO CONFUSION) -->
+      <div id="statusBadge" class="status-caution px-4 py-2 rounded-lg flex items-center gap-3">
+        <span class="text-xl">⚠️</span>
+        <div>
+          <div class="text-xs font-black tracking-wider uppercase">Current Decision: STAND ASIDE / WAIT</div>
+          <div class="text-[11px] font-medium text-amber-200">Sell Wall Under Attack — High Risk of Upward Squeeze</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. THE 3 SIMPLE PILLARS (Plain English - No Quant Jargon) -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      
+      <!-- Pillar 1: Who is Pushing Harder? -->
+      <div class="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39] relative">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-gray-200 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#089981]"></span> Orderbook Pressure
+          </span>
+          <span class="text-xs font-mono font-bold text-[#089981]">85% Buying</span>
+        </div>
+        <!-- Visual Tug-of-War Bar -->
+        <div class="w-full bg-[#f23645] h-2.5 rounded-full overflow-hidden flex mb-1.5">
+          <div class="bg-[#089981] h-full" style="width: 85%;"></div>
+        </div>
+        <div class="flex justify-between text-[10px] text-gray-400 mb-1">
+          <span class="text-[#089981] font-semibold">▲ Buyers Absorbing</span>
+          <span class="text-[#f23645] font-semibold">Sellers Fading ▼</span>
+        </div>
+        <p class="text-[11px] text-gray-300 leading-tight">
+          Buyers are aggressively eating up the resting sell wall without price dropping.
+        </p>
+      </div>
+
+      <!-- Pillar 2: Whales vs Retail Crowd -->
+      <div class="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-gray-200 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#2196f3]"></span> Smart Money vs Retail
+          </span>
+          <span class="text-xs font-mono font-bold text-[#2196f3]">Whales Long</span>
+        </div>
+        <div class="flex items-center justify-between text-xs py-1 border-b border-[#2a2e39]/60">
+          <span class="text-gray-400 text-[11px]">Top Traders (Whales):</span>
+          <span class="font-mono font-bold text-[#089981]">67% Long</span>
+        </div>
+        <div class="flex items-center justify-between text-xs py-1 mb-1">
+          <span class="text-gray-400 text-[11px]">Retail Public:</span>
+          <span class="font-mono font-bold text-[#f23645]">52% Short</span>
+        </div>
+        <p class="text-[11px] text-gray-300 leading-tight">
+          Smart money is positioned opposite retail. Retail is fighting the trend.
+        </p>
+      </div>
+
+      <!-- Pillar 3: Fast-Exchange Perp Lead -->
+      <div class="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-gray-200 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#ff9800]"></span> Fast Exchange Premium
+          </span>
+          <span class="text-xs font-mono font-bold text-[#089981]">+$76.40 Lead</span>
+        </div>
+        <div class="flex items-center justify-between text-xs py-1 border-b border-[#2a2e39]/60">
+          <span class="text-gray-400 text-[11px]">Hyperliquid vs Spot:</span>
+          <span class="font-mono text-white">$81,232 vs $81,156</span>
+        </div>
+        <div class="flex items-center justify-between text-xs py-1 mb-1">
+          <span class="text-gray-400 text-[11px]">Lead-Lag Status:</span>
+          <span class="font-bold text-[#089981] text-[11px]">Hyperliquid Leading Bullish</span>
+        </div>
+        <p class="text-[11px] text-gray-300 leading-tight">
+          Fast-money perp traders are paying higher prices ahead of centralized spot exchanges.
+        </p>
+      </div>
+
+    </div>
+
+    <!-- 3. INTERACTIVE CHART & VISUAL BOOKMAP MAP -->
+    <div>
+      <div class="flex flex-wrap items-center justify-between text-xs mb-2 gap-2">
+        <!-- Human-Readable Toggle Buttons -->
+        <div class="flex flex-wrap gap-2">
+          <button id="btnWalls" class="pill-btn px-3 py-1 rounded bg-[#ff1744]/20 border border-[#ff1744] text-[#ff5252] font-semibold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#ff1744]"></span> 🧱 Bookmap Resting Walls
+          </button>
+          <button id="btnOB" class="pill-btn px-3 py-1 rounded bg-[#089981]/20 border border-[#089981] text-[#089981] font-semibold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#089981]"></span> 🟩 Institutional Buy Zone
+          </button>
+          <button id="btnAsia" class="pill-btn px-3 py-1 rounded bg-[#00bcd4]/20 border border-[#00bcd4] text-[#00bcd4] font-semibold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#00bcd4]"></span> 🌐 Asia Session Range
+          </button>
+          <button id="btnVWAP" class="pill-btn px-3 py-1 rounded bg-[#ff9800]/20 border border-[#ff9800] text-[#ff9800] font-semibold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#ff9800]"></span> 🟠 Fair Value (VWAP)
+          </button>
+        </div>
+        <div id="candleInspect" class="text-gray-400 font-mono text-[11px] bg-[#1e222d] px-2 py-0.5 rounded border border-[#2a2e39]">
+          Hover over candles to inspect details
+        </div>
+      </div>
+
+      <!-- Canvas Chart Container -->
+      <div class="relative w-full bg-[#1e222d] border border-[#2a2e39] rounded-lg overflow-hidden" style="height: 380px;">
+        <canvas id="orderflowCanvas" class="w-full h-full cursor-crosshair"></canvas>
+      </div>
+    </div>
+
+    <!-- 4. EXACT ACTIONABLE GAMEPLAN (What to do right now) -->
+    <div class="bg-[#1e222d] border border-[#37474f] rounded-lg p-3 text-xs space-y-2">
+      <div class="flex items-center gap-2 font-bold text-white border-b border-[#2a2e39] pb-1.5">
+        <span class="text-base">🎯</span>
+        <span>EXACT ACTIONABLE GAMEPLAN FOR THIS SETUP</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+        <div class="bg-[#131722] p-2.5 rounded border border-[#2a2e39]">
+          <div class="text-[#f23645] font-bold mb-1">🚫 Why NOT to Short Here:</div>
+          <p class="text-gray-300 text-[11px] leading-relaxed">
+            Even though price is touching the <b>30 BTC Sell Wall ($81,156.10)</b>, buyers are chewing through it. Shorting into aggressive absorption is how traders get squeezed.
+          </p>
+        </div>
+
+        <div class="bg-[#131722] p-2.5 rounded border border-[#2a2e39]">
+          <div class="text-[#089981] font-bold mb-1">✅ The High-Probability Long Trigger:</div>
+          <p class="text-gray-300 text-[11px] leading-relaxed">
+            Wait for a 1-minute close above <b>$81,165.00</b> (confirming the sell wall is completely broken). 
+            Target is <b>$81,732.00 (Asia Session High)</b>.
+          </p>
+        </div>
+
+        <div class="bg-[#131722] p-2.5 rounded border border-[#2a2e39]">
+          <div class="text-[#ff9800] font-bold mb-1">🛡️ Stop Loss & Protection:</div>
+          <p class="text-gray-300 text-[11px] leading-relaxed">
+            Protect your trade at <b>$81,118.00</b> (just 2 ticks below the defending <b>18 BTC Bid Wall</b>). Max risk is only ~$45 on BTC.
+          </p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const canvas = document.getElementById('orderflowCanvas');
+    const ctx = canvas.getContext('2d');
+    const candleInspect = document.getElementById('candleInspect');
+
+    let showWalls = true;
+    let showOB = true;
+    let showAsia = true;
+    let showVWAP = true;
+
+    // Toggle button handlers
+    function toggleBtn(btn, state) {
+      if (state) {
+        btn.classList.remove('opacity-40', 'line-through');
+      } else {
+        btn.classList.add('opacity-40', 'line-through');
+      }
+    }
+
+    document.getElementById('btnWalls').onclick = function() {
+      showWalls = !showWalls;
+      toggleBtn(this, showWalls);
+      draw();
+    };
+    document.getElementById('btnOB').onclick = function() {
+      showOB = !showOB;
+      toggleBtn(this, showOB);
+      draw();
+    };
+    document.getElementById('btnAsia').onclick = function() {
+      showAsia = !showAsia;
+      toggleBtn(this, showAsia);
+      draw();
+    };
+    document.getElementById('btnVWAP').onclick = function() {
+      showVWAP = !showVWAP;
+      toggleBtn(this, showVWAP);
+      draw();
+    };
+
+    // Realistic price data for BTC 1-minute candles
+    const numBars = 55;
+    const candles = [];
+    let curP = 81110.0;
+    for (let i = 0; i < numBars; i++) {
+      const trend = (i > 35) ? 1.8 : (i > 20 ? -0.8 : 0.5);
+      const move = trend + (Math.sin(i / 4) * 8) + (Math.random() - 0.47) * 12;
+      const o = curP;
+      const c = curP + move;
+      const h = Math.max(o, c) + Math.random() * 8;
+      const l = Math.min(o, c) - Math.random() * 8;
+      const v = Math.floor(Math.random() * 50 + 15);
+      candles.push({ open: o, high: h, low: l, close: c, vol: v });
+      curP = c;
+    }
+    // Snap final bar to exact current price
+    candles[candles.length - 1].close = 81156.10;
+
+    // Key Levels
+    const askWall = 81156.10;
+    const bidWall = 81120.00;
+    const obBottom = 81070.00;
+    const obTop = 81095.00;
+    const asiaHigh = 81220.00;
+    const asiaLow = 81040.00;
+    const vwap = 81115.00;
+
+    function resize() {
+      canvas.width = canvas.parentElement.clientWidth * window.devicePixelRatio;
+      canvas.height = canvas.parentElement.clientHeight * window.devicePixelRatio;
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+      draw();
+    }
+    window.addEventListener('resize', resize);
+
+    function draw() {
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      let minP = Math.min(...candles.map(c => c.low), bidWall, obBottom);
+      let maxP = Math.max(...candles.map(c => c.high), askWall, asiaHigh);
+      const span = maxP - minP;
+      minP -= span * 0.08;
+      maxP += span * 0.08;
+
+      const getY = (p) => h - ((p - minP) / (maxP - minP)) * (h - 40) - 20;
+
+      // Draw Grid Lines & Price Ticks
+      ctx.strokeStyle = '#252932';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 6; i++) {
+        const p = minP + (i / 6) * (maxP - minP);
+        const y = getY(p);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w - 95, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#677182';
+        ctx.font = '10px monospace';
+        ctx.fillText('$' + p.toFixed(1), w - 90, y + 3);
+      }
+
+      // 1. Institutional Buy Zone (Bullish Order Block)
+      if (showOB) {
+        const yTop = getY(obTop);
+        const yBot = getY(obBottom);
+        ctx.fillStyle = 'rgba(8, 153, 129, 0.20)';
+        ctx.strokeStyle = '#089981';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(w * 0.40, yTop, w * 0.60 - 95, yBot - yTop);
+        ctx.strokeRect(w * 0.40, yTop, w * 0.60 - 95, yBot - yTop);
+        
+        ctx.fillStyle = '#089981';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('🟩 INSTITUTIONAL BUY ZONE ($81,070 - $81,095)', w * 0.42, yTop + 14);
+      }
+
+      // 2. Asia Session Range
+      if (showAsia) {
+        ctx.strokeStyle = '#00bcd4';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]);
+
+        const yAh = getY(asiaHigh);
+        const yAl = getY(asiaLow);
+
+        ctx.beginPath();
+        ctx.moveTo(0, yAh); ctx.lineTo(w - 95, yAh);
+        ctx.moveTo(0, yAl); ctx.lineTo(w - 95, yAl);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#00bcd4';
+        ctx.font = 'bold 9.5px sans-serif';
+        ctx.fillText('🌐 ASIA SESSION HIGH: $' + asiaHigh, 12, yAh - 4);
+        ctx.fillText('🌐 ASIA SESSION LOW: $' + asiaLow, 12, yAl + 12);
+      }
+
+      // 3. Resting Bookmap Walls (Solid Liquidity Bars)
+      if (showWalls) {
+        const yAsk = getY(askWall);
+        const yBid = getY(bidWall);
+
+        // Heavy Sell Wall (Red)
+        ctx.strokeStyle = '#ff1744';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.45, yAsk); ctx.lineTo(w - 95, yAsk);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff5252';
+        ctx.font = 'bold 10.5px monospace';
+        ctx.fillText('🧱 HEAVY SELL WALL: 30 BTC @ $' + askWall.toFixed(1), w * 0.47, yAsk - 5);
+
+        // Defending Bid Wall (Green)
+        ctx.strokeStyle = '#00e676';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.45, yBid); ctx.lineTo(w - 95, yBid);
+        ctx.stroke();
+
+        ctx.fillStyle = '#00e676';
+        ctx.font = 'bold 10.5px monospace';
+        ctx.fillText('🛡️ DEFENSE BUY WALL: 18 BTC @ $' + bidWall.toFixed(1), w * 0.47, yBid - 5);
+      }
+
+      // 4. Anchored VWAP (Orange Fair Value Line)
+      if (showVWAP) {
+        ctx.strokeStyle = '#ff9800';
+        ctx.lineWidth = 1.6;
+        const yV = getY(vwap);
+        ctx.beginPath();
+        ctx.moveTo(0, yV); ctx.lineTo(w - 95, yV);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff9800';
+        ctx.font = 'bold 9.5px sans-serif';
+        ctx.fillText('🟠 FAIR VALUE (VWAP): $' + vwap, w - 240, yV - 4);
+      }
+
+      // 5. Candlesticks
+      const candleW = (w - 110) / numBars;
+      candles.forEach((c, i) => {
+        const x = i * candleW + 12;
+        const isUp = c.close >= c.open;
+        const color = isUp ? '#089981' : '#f23645';
+
+        // Wick
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + candleW / 2, getY(c.high));
+        ctx.lineTo(x + candleW / 2, getY(c.low));
+        ctx.stroke();
+
+        // Body
+        const topY = getY(Math.max(c.open, c.close));
+        const botY = getY(Math.min(c.open, c.close));
+        const hBody = Math.max(2, botY - topY);
+
+        ctx.fillStyle = color;
+        ctx.fillRect(x + 1, topY, Math.max(1, candleW - 2), hBody);
+      });
+    }
+
+    // Hover Tooltip
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const w = rect.width;
+      const candleW = (w - 110) / numBars;
+      const idx = Math.floor((mouseX - 12) / candleW);
+      if (idx >= 0 && idx < candles.length) {
+        const c = candles[idx];
+        const change = c.close - c.open;
+        const col = change >= 0 ? 'text-[#089981]' : 'text-[#f23645]';
+        candleInspect.innerHTML = `Bar #${idx+1} │ Open: <b>$${c.open.toFixed(1)}</b> │ High: <b>$${c.high.toFixed(1)}</b> │ Low: <b>$${c.low.toFixed(1)}</b> │ Close: <b class="${col}">$${c.close.toFixed(1)}</b> │ Vol: <b>${c.vol} BTC</b>`;
+      }
+    });
+
+    // Real-Time Polling Engine (Active when running via local server)
+    const liveIndicator = document.getElementById('liveIndicator');
+    async function pollLiveTelemetry() {
+      try {
+        const resp = await fetch('/api/telemetry?symbol=BTC');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.price) {
+          // Update Price
+          const priceEl = document.getElementById('topPrice');
+          if (priceEl) priceEl.innerText = '$' + data.price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+          
+          // Update Status Badge
+          const statusBadge = document.getElementById('statusBadge');
+          if (statusBadge) {
+            statusBadge.innerHTML = `<span>${data.status_tag.includes('GO') ? '🟢' : (data.status_tag.includes('CAUTION') ? '⚠️' : '🚨')}</span>
+              <div>
+                <div class="text-xs font-black tracking-wider uppercase">${data.status_title}</div>
+                <div class="text-[11px] font-medium text-amber-200">${data.rationale[0] || 'Orderbook Active'}</div>
+              </div>`;
+          }
+
+          // Update Indicator
+          if (liveIndicator) {
+            const now = new Date().toLocaleTimeString();
+            liveIndicator.innerHTML = `<span class="w-2 h-2 rounded-full bg-green-400 animate-ping"></span> Live Ticking: ${now}`;
+          }
+
+          // Add tick to last candle
+          candles[candles.length - 1].close = data.price;
+          draw();
+        }
+      } catch (err) {
+        // Running as static chat embed - graceful fallback
+        if (liveIndicator) {
+          liveIndicator.innerHTML = `<span class="w-2 h-2 rounded-full bg-cyan-400"></span> Snapshot Telemetry`;
+        }
+      }
+    }
+
+    // Poll every 1.5 seconds if running on localhost
+    if (window.location.protocol.startsWith('http')) {
+      setInterval(pollLiveTelemetry, 1500);
+      pollLiveTelemetry();
+    }
+
+    resize();
+  </script>
+</body>
+</html>

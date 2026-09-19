@@ -1,0 +1,17 @@
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environment
+.env
+venv/
+.venv/
+env/
+
+# OS & Logs
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
