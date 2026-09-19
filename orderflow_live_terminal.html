@@ -5,16 +5,16 @@
   <title>Smart Orderflow Cockpit</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    body{background:#090c13;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:10px;color:#d1d4dc;}
-    .status-go{background:rgba(8,153,129,.16);border:1px solid #00e676;color:#00e676;}
-    .status-caution{background:rgba(255,152,0,.16);border:1px solid #ff9800;color:#ffb74d;}
-    .status-alarm{background:rgba(242,54,69,.22);border:1px solid #ff1744;color:#ff5252;}
+    body{background:#000000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:12px;color:#f4f4f5;}
+    .status-go{background:rgba(0,230,118,.14);border:1px solid #00e676;color:#00e676;}
+    .status-caution{background:rgba(245,158,11,.14);border:1px solid #f59e0b;color:#f59e0b;}
+    .status-alarm{background:rgba(255,23,68,.18);border:1px solid #ff1744;color:#ff1744;}
     .pill-btn{transition:all .18s ease;cursor:pointer;user-select:none;}
     .pill-btn:hover{filter:brightness(1.25);transform:translateY(-1px);}
-    .pill-active{background:rgba(0,188,212,.22)!important;border-color:#00bcd4!important;color:#00bcd4!important;font-weight:800!important;}
+    .pill-active{background:rgba(0,229,255,.18)!important;border-color:#00e5ff!important;color:#00e5ff!important;font-weight:800!important;}
     ::-webkit-scrollbar{width:5px;height:5px;}
-    ::-webkit-scrollbar-track{background:#10141f;}
-    ::-webkit-scrollbar-thumb{background:#262c3d;border-radius:4px;}
+    ::-webkit-scrollbar-track{background:#000000;}
+    ::-webkit-scrollbar-thumb{background:#27272a;border-radius:4px;}
     @keyframes subtlePulse{0%,100%{opacity:1}50%{opacity:.45}}
     .live-pulse{animation:subtlePulse 1.8s infinite ease-in-out;}
     @keyframes alertSlide{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
@@ -23,42 +23,42 @@
     .alarm-pulse{animation:redPulse 1.2s infinite;}
   </style>
 </head>
-<body class="bg-[#090c13] antialiased">
+<body class="bg-[#000000] antialiased text-[#f4f4f5]">
 <div class="max-w-[1820px] mx-auto space-y-2.5">
   <!-- ===== TOP HEADER BAR ===== -->
-  <div class="bg-[#101420] border border-[#232a3d] rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+  <div class="bg-[#0a0a0c] border border-[#27272a] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
     <div class="flex flex-wrap items-center gap-3.5">
       <!-- Master Scalp Gatekeeper Badge at Top-Left -->
-      <div id="gatekeeperBadge" class="status-caution px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-md">
-        <span id="gkIcon" class="text-lg">🛡️</span>
+      <div id="gatekeeperBadge" class="status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md">
+        <span id="gkIcon" class="text-xl">🛡️</span>
         <div>
-          <div class="text-[9px] font-black tracking-widest uppercase text-gray-400">MASTER SCALP GATEKEEPER</div>
-          <div id="gkDecision" class="text-xs font-black tracking-wider uppercase">STAND ASIDE — EVALUATING</div>
-          <div id="gkSub" class="text-[9.5px] font-medium opacity-80">Wall integrity &amp; cascade risk monitoring</div>
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-400">MASTER SCALP GATEKEEPER</div>
+          <div id="gkDecision" class="text-sm font-black tracking-wider uppercase">STAND ASIDE — EVALUATING</div>
+          <div id="gkSub" class="text-xs font-medium text-gray-300">Wall integrity &amp; cascade risk monitoring</div>
         </div>
       </div>
       <!-- Asset Selector -->
-      <div class="flex items-center gap-1.5 bg-[#161c2c] border border-[#2e374f] rounded-lg px-2.5 py-1">
-        <span class="text-[10px] text-gray-400 font-bold uppercase">Asset:</span>
-        <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-cyan-400 font-bold text-xs focus:outline-none cursor-pointer">
-          <option value="BTC" class="bg-[#101420] text-white" selected>BTC / USDT</option>
-          <option value="SOL" class="bg-[#101420] text-white">SOL / USDT</option>
-          <option value="ETH" class="bg-[#101420] text-white">ETH / USDT</option>
-          <option value="DOGE" class="bg-[#101420] text-white">DOGE / USDT</option>
-          <option value="XRP" class="bg-[#101420] text-white">XRP / USDT</option>
-          <option value="CUSTOM" class="bg-[#101420] text-cyan-300">+ Other...</option>
+      <div class="flex items-center gap-2 bg-[#000000] border border-[#27272a] rounded-lg px-3 py-1.5">
+        <span class="text-xs text-gray-400 font-bold uppercase">Asset:</span>
+        <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-[#00e5ff] font-bold text-sm focus:outline-none cursor-pointer">
+          <option value="BTC" class="bg-[#0a0a0c] text-white" selected>BTC / USDT</option>
+          <option value="SOL" class="bg-[#0a0a0c] text-white">SOL / USDT</option>
+          <option value="ETH" class="bg-[#0a0a0c] text-white">ETH / USDT</option>
+          <option value="DOGE" class="bg-[#0a0a0c] text-white">DOGE / USDT</option>
+          <option value="XRP" class="bg-[#0a0a0c] text-white">XRP / USDT</option>
+          <option value="CUSTOM" class="bg-[#0a0a0c] text-[#00e5ff]">+ Other...</option>
         </select>
       </div>
       <!-- Live Price -->
-      <div class="flex items-center gap-2 font-mono">
-        <span id="topPrice" class="text-xl font-black text-[#00e676]">$--,---.--</span>
-        <span id="priceDeltaBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400">Live</span>
+      <div class="flex items-center gap-2.5 font-mono">
+        <span id="topPrice" class="text-2xl font-black text-[#00e676]">$--,---.--</span>
+        <span id="priceDeltaBadge" class="text-xs px-2 py-0.5 rounded bg-[#000000] border border-[#27272a] text-gray-400 font-bold font-mono">Live</span>
       </div>
       <!-- Heartbeat -->
-      <span class="text-[11px] px-2.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400 flex items-center gap-1.5">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 live-pulse"></span>
-        <span class="font-mono text-cyan-300 font-bold">1.5s Stream</span>
-        <span class="text-gray-500">• Binance • Bybit • HL</span>
+      <span class="text-xs px-3 py-1 rounded bg-[#000000] border border-[#27272a] text-gray-400 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-[#00e676] live-pulse"></span>
+        <span class="font-mono text-[#00e5ff] font-bold">1.5s Stream</span>
+        <span class="text-gray-400">• Binance • Bybit • HL</span>
       </span>
     </div>
   </div>
@@ -66,24 +66,24 @@
   <!-- ===== ROW 1: LIVE ALERTS (LEFT 7 COLS) + TACTICAL GAMEPLAN (RIGHT 5 COLS) ===== -->
   <div class="grid grid-cols-12 gap-2.5">
     <!-- LIVE TELEMETRY & ALERT STREAM (left 7 cols) -->
-    <div class="col-span-7 bg-[#0c1018] border border-[#1e2538] rounded-xl p-3 flex flex-col" style="min-height:215px;max-height:245px;">
-      <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-[#1e2538]">
+    <div class="col-span-7 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col" style="min-height:230px;max-height:270px;">
+      <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-[#18181b]">
         <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-red-500 live-pulse"></span>
-          <span class="text-[11px] font-black tracking-widest uppercase text-red-400">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#ff1744] live-pulse"></span>
+          <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#ff1744]">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
         </div>
-        <span id="alertCount" class="text-[10px] font-mono text-gray-500">0 events</span>
+        <span id="alertCount" class="text-xs font-mono text-gray-400">0 events</span>
       </div>
-      <div id="alertFeed" class="flex-1 overflow-y-auto space-y-1 font-mono" style="font-size:10.5px;">
-        <div class="text-gray-600 italic">Connecting to exchange feeds...</div>
+      <div id="alertFeed" class="flex-1 overflow-y-auto space-y-1.5 font-mono bg-[#000000] rounded-lg p-2.5 border border-[#18181b]">
+        <div class="text-gray-500 italic text-xs">Connecting to exchange feeds...</div>
       </div>
     </div>
     <!-- CURRENT TACTICAL GAMEPLAN (right 5 cols) -->
-    <div class="col-span-5 bg-[#0c1018] border border-[#2e3a2e] rounded-xl p-3 flex flex-col" style="min-height:215px;max-height:245px;">
-      <div class="flex items-center gap-2 mb-2 pb-1.5 border-b border-[#2e3a2e]">
-        <span class="text-[11px] font-black tracking-widest uppercase text-emerald-400">⚔️ CURRENT TACTICAL GAMEPLAN</span>
+    <div class="col-span-5 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col" style="min-height:230px;max-height:270px;">
+      <div class="flex items-center gap-2 mb-2.5 pb-2 border-b border-[#18181b]">
+        <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#00e676]">⚔️ CURRENT TACTICAL GAMEPLAN</span>
       </div>
-      <div id="tacticalGameplan" class="flex-1 overflow-y-auto space-y-2 text-[10.5px]">
+      <div id="tacticalGameplan" class="flex-1 overflow-y-auto space-y-2 bg-[#000000] rounded-lg p-2.5 border border-[#18181b]">
         <!-- Rendered with resilient institutional fallback -->
       </div>
     </div>
@@ -92,150 +92,162 @@
   <!-- ===== ROW 2: 6-CARD MICROSTRUCTURE GRID (A-B / C-D / E-F) ===== -->
   <div class="grid grid-cols-12 gap-2.5">
     <!-- CARD A: Orderbook Pressure & Resting Walls -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
-        🧱 <span>Orderbook Pressure</span>
-      </div>
-      <div id="obBuyPct" class="text-3xl font-black text-[#00e676] mb-1">--<span class="text-lg">%</span></div>
-      <div class="text-[11px] font-bold mb-2" id="obSummary">—</div>
-      <div class="w-full h-2 bg-[#1e2538] rounded-full overflow-hidden mb-2">
-        <div id="obBar" class="h-2 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
-      </div>
-      <div class="grid grid-cols-2 gap-2 text-[10px] font-mono mt-2">
-        <div class="bg-[#0a1a0a] border border-[#00e676]/30 rounded p-1.5">
-          <div class="text-[9px] text-gray-500 uppercase font-bold">BID WALL</div>
-          <div id="bidWallPx" class="text-[#00e676] font-black text-xs">$—</div>
-          <div id="bidWallSz" class="text-gray-400 text-[9px]">— BTC</div>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
+          🧱 <span>Orderbook Pressure</span>
         </div>
-        <div class="bg-[#1a0a0a] border border-[#ff5252]/30 rounded p-1.5">
-          <div class="text-[9px] text-gray-500 uppercase font-bold">ASK WALL</div>
-          <div id="askWallPx" class="text-[#ff5252] font-black text-xs">$—</div>
-          <div id="askWallSz" class="text-gray-400 text-[9px]">— BTC</div>
+        <div id="obBuyPct" class="text-3xl font-black text-[#00e676] mb-1">--<span class="text-lg">%</span></div>
+        <div class="text-xs font-bold mb-2" id="obSummary">—</div>
+        <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden mb-2.5 border border-[#27272a]">
+          <div id="obBar" class="h-2.5 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs font-mono mt-1">
+        <div class="bg-[#000000] border border-[#00e676]/30 rounded-lg p-2">
+          <div class="text-xs text-gray-400 uppercase font-bold">BID WALL</div>
+          <div id="bidWallPx" class="text-[#00e676] font-black text-sm font-mono">$—</div>
+          <div id="bidWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
+        </div>
+        <div class="bg-[#000000] border border-[#ff1744]/30 rounded-lg p-2">
+          <div class="text-xs text-gray-400 uppercase font-bold">ASK WALL</div>
+          <div id="askWallPx" class="text-[#ff1744] font-black text-sm font-mono">$—</div>
+          <div id="askWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
         </div>
       </div>
     </div>
 
     <!-- CARD B: Volume Pressure (MTF) -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
-        <span>📊 Volume Pressure</span>
-        <div class="flex gap-1" id="volPills">
-          <button onclick="switchVolTf('1m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="vp-1m">1m</button>
-          <button onclick="switchVolTf('5m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-5m">5m</button>
-          <button onclick="switchVolTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-15m">15m</button>
-          <button onclick="switchVolTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-1h">1h</button>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+          <span>📊 Volume Pressure</span>
+          <div class="flex gap-1" id="volPills">
+            <button onclick="switchVolTf('1m')" class="pill-btn pill-active px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold" id="vp-1m">1m</button>
+            <button onclick="switchVolTf('5m')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="vp-5m">5m</button>
+            <button onclick="switchVolTf('15m')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="vp-15m">15m</button>
+            <button onclick="switchVolTf('1h')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="vp-1h">1h</button>
+          </div>
+        </div>
+        <div id="vpBuyPct" class="text-3xl font-black text-[#00e5ff] mb-1">--<span class="text-lg">%</span></div>
+        <div id="vpLabel" class="text-xs font-bold text-[#00e5ff] mb-2">Buying</div>
+        <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden mb-2.5 border border-[#27272a]">
+          <div id="vpBar" class="h-2.5 rounded-full bg-[#00e5ff]" style="width:50%;transition:width .5s ease;"></div>
         </div>
       </div>
-      <div id="vpBuyPct" class="text-3xl font-black text-[#00bcd4] mb-1">--<span class="text-lg">%</span></div>
-      <div id="vpLabel" class="text-[11px] font-bold text-[#00bcd4] mb-2">Buying</div>
-      <div class="w-full h-2 bg-[#1e2538] rounded-full overflow-hidden mb-2">
-        <div id="vpBar" class="h-2 rounded-full bg-[#00bcd4]" style="width:50%;transition:width .5s ease;"></div>
-      </div>
-      <div id="vpDetail" class="text-[10px] text-gray-400 font-mono">—</div>
+      <div id="vpDetail" class="text-xs text-gray-300 font-mono mt-1">—</div>
     </div>
 
     <!-- CARD C: Whales vs Retail -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
-        🐳 <span>Whales vs Retail</span>
-      </div>
-      <div class="grid grid-cols-2 gap-2 mb-2">
-        <div class="bg-[#0a1020] border border-[#7c3aed]/30 rounded p-2">
-          <div class="text-[9px] text-gray-500 font-bold uppercase mb-0.5">Top Whales Long</div>
-          <div id="whalesLong" class="text-xl font-black text-purple-400">--%</div>
-          <div id="whalesShort" class="text-[10px] text-gray-500">Short: --%</div>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
+          🐳 <span>Whales vs Retail</span>
         </div>
-        <div class="bg-[#0a1020] border border-[#f59e0b]/30 rounded p-2">
-          <div class="text-[9px] text-gray-500 font-bold uppercase mb-0.5">Retail Long</div>
-          <div id="retailLong" class="text-xl font-black text-amber-400">--%</div>
-          <div id="retailShort" class="text-[10px] text-gray-500">Short: --%</div>
+        <div class="grid grid-cols-2 gap-2 mb-2">
+          <div class="bg-[#000000] border border-[#a855f7]/30 rounded-lg p-2.5">
+            <div class="text-xs text-gray-400 font-bold uppercase mb-1">Top Whales Long</div>
+            <div id="whalesLong" class="text-2xl font-black text-[#c084fc]">--%</div>
+            <div id="whalesShort" class="text-xs font-mono text-gray-400">Short: --%</div>
+          </div>
+          <div class="bg-[#000000] border border-[#f59e0b]/30 rounded-lg p-2.5">
+            <div class="text-xs text-gray-400 font-bold uppercase mb-1">Retail Long</div>
+            <div id="retailLong" class="text-2xl font-black text-[#f59e0b]">--%</div>
+            <div id="retailShort" class="text-xs font-mono text-gray-400">Short: --%</div>
+          </div>
         </div>
       </div>
-      <div id="whaleDivergence" class="text-[10.5px] font-bold text-purple-300">Smart money divergence monitoring.</div>
+      <div id="whaleDivergence" class="text-xs font-bold text-[#d8b4fe] mt-1">Smart money divergence monitoring.</div>
     </div>
   </div>
 
   <!-- CARDS D E F -->
   <div class="grid grid-cols-12 gap-2.5">
     <!-- CARD D: Global Long/Short Ratio (MTF) -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
-        <span>📈 Global L/S Ratio</span>
-        <div class="flex gap-1">
-          <button onclick="switchLsTf('5m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="ls-5m">5m</button>
-          <button onclick="switchLsTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-15m">15m</button>
-          <button onclick="switchLsTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-1h">1h</button>
-          <button onclick="switchLsTf('4h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-4h">4h</button>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+          <span>📈 Global L/S Ratio</span>
+          <div class="flex gap-1">
+            <button onclick="switchLsTf('5m')" class="pill-btn pill-active px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold" id="ls-5m">5m</button>
+            <button onclick="switchLsTf('15m')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="ls-15m">15m</button>
+            <button onclick="switchLsTf('1h')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="ls-1h">1h</button>
+            <button onclick="switchLsTf('4h')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="ls-4h">4h</button>
+          </div>
+        </div>
+        <div class="flex items-end gap-2 mb-1">
+          <div id="lsLong" class="text-3xl font-black text-[#00e676]">--%</div>
+          <div id="lsShort" class="text-2xl font-black text-[#ff1744] mb-0.5">--%</div>
+        </div>
+        <div class="w-full h-2.5 bg-[#ff1744]/20 rounded-full overflow-hidden mb-2.5 border border-[#27272a]">
+          <div id="lsBar" class="h-2.5 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
         </div>
       </div>
-      <div class="flex items-end gap-2 mb-1">
-        <div id="lsLong" class="text-3xl font-black text-[#00e676]">--%</div>
-        <div id="lsShort" class="text-xl font-black text-[#ff5252] mb-0.5">--%</div>
-      </div>
-      <div class="w-full h-2 bg-[#ff5252]/30 rounded-full overflow-hidden mb-2">
-        <div id="lsBar" class="h-2 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
-      </div>
-      <div id="lsBias" class="text-[10.5px] font-bold text-emerald-300">—</div>
+      <div id="lsBias" class="text-xs font-bold text-[#00e676] mt-1">—</div>
     </div>
 
     <!-- CARD E: Basis Lead -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
-        ⚡ <span>Basis Lead</span>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
+          ⚡ <span>Basis Lead</span>
+        </div>
+        <div id="basisBps" class="text-3xl font-black text-[#00e5ff] mb-1">+-.-- <span class="text-base">bps</span></div>
+        <div id="basisLeader" class="text-xs font-bold text-[#00e5ff] mb-1">Status: —</div>
       </div>
-      <div id="basisBps" class="text-3xl font-black text-cyan-300 mb-1">+-.-- <span class="text-base">bps</span></div>
-      <div id="basisLeader" class="text-[11px] font-bold text-cyan-400 mb-1">Status: —</div>
-      <div id="basisDir" class="text-[10.5px] text-gray-400">Fast money arbitrage lead-lag.</div>
+      <div id="basisDir" class="text-xs font-mono text-gray-300 mt-1">Fast money arbitrage lead-lag.</div>
     </div>
 
     <!-- CARD F: Open Interest % Change (MTF) -->
-    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
-        <span>🔓 OI % Change</span>
-        <div class="flex gap-1">
-          <button onclick="switchOiTf('5m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="oi-5m">5m</button>
-          <button onclick="switchOiTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-15m">15m</button>
-          <button onclick="switchOiTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-1h">1h</button>
-          <button onclick="switchOiTf('4h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-4h">4h</button>
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+      <div>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+          <span>🔓 OI % Change</span>
+          <div class="flex gap-1">
+            <button onclick="switchOiTf('5m')" class="pill-btn pill-active px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold" id="oi-5m">5m</button>
+            <button onclick="switchOiTf('15m')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="oi-15m">15m</button>
+            <button onclick="switchOiTf('1h')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="oi-1h">1h</button>
+            <button onclick="switchOiTf('4h')" class="pill-btn px-2.5 py-1 rounded border border-[#27272a] text-xs font-bold text-gray-400" id="oi-4h">4h</button>
+          </div>
         </div>
+        <div id="oiDelta" class="text-3xl font-black text-[#f59e0b] mb-1">+-.--<span class="text-base">%</span></div>
+        <div id="oiStatus" class="text-xs font-bold text-[#f59e0b] mb-1">—</div>
       </div>
-      <div id="oiDelta" class="text-3xl font-black text-amber-300 mb-1">+-.--<span class="text-base">%</span></div>
-      <div id="oiStatus" class="text-[11px] font-bold text-amber-400 mb-1">—</div>
-      <div id="oiNotional" class="text-[10px] text-gray-500 font-mono">Current OI: —</div>
+      <div id="oiNotional" class="text-xs text-gray-400 font-mono mt-1">Current OI: —</div>
     </div>
   </div>
 
   <!-- ===== ROW 3: PROXIMITY HEALTH BAR THREAT METER ===== -->
-  <div class="bg-[#101420] border border-[#1e2538] rounded-xl p-3 shadow-lg">
-    <div class="text-[10px] font-black tracking-widest uppercase text-gray-400 mb-2 flex items-center justify-between">
+  <div class="bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 shadow-2xl">
+    <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2.5 flex items-center justify-between flex-wrap gap-2">
       <div class="flex items-center gap-2">
-        <span class="text-sm">🎯</span>
-        <span class="text-gray-200 font-black">PROXIMITY HEALTH BAR THREAT METER</span>
-        <span class="text-[9px] text-gray-500 font-semibold">• High-Threat Wall &amp; Liquidity Proximity</span>
+        <span class="text-base">🎯</span>
+        <span class="text-[#f4f4f5] font-black">PROXIMITY HEALTH BAR THREAT METER</span>
+        <span class="text-xs text-gray-400 font-semibold">• High-Threat Wall &amp; Liquidity Proximity</span>
       </div>
-      <div class="flex items-center gap-2.5 text-[9px] font-mono">
-        <span class="flex items-center gap-1 text-emerald-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-[#10b981]"></span> SAFE BUFFER (&gt;2.5%)</span>
-        <span class="flex items-center gap-1 text-amber-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-[#f59e0b]"></span> APPROACHING (0.8-2.5%)</span>
-        <span class="flex items-center gap-1 text-red-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-[#ff1744]"></span> 🚨 AT LEVEL / TEST (&lt;0.5%)</span>
+      <div class="flex items-center gap-3 text-xs font-mono">
+        <span class="flex items-center gap-1.5 text-[#00e676] font-bold"><span class="w-2 h-2 rounded-full bg-[#00e676]"></span> SAFE BUFFER (&gt;2.5%)</span>
+        <span class="flex items-center gap-1.5 text-[#f59e0b] font-bold"><span class="w-2 h-2 rounded-full bg-[#f59e0b]"></span> APPROACHING (0.8-2.5%)</span>
+        <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744]"></span> 🚨 AT LEVEL / TEST (&lt;0.5%)</span>
       </div>
     </div>
-    <div id="radarMatrix" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[10.5px]">
-      <div class="text-gray-500 italic col-span-7 text-center py-2">Loading proximity threat bars...</div>
+    <div id="radarMatrix" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
+      <div class="text-gray-500 italic col-span-8 text-center py-3 text-xs">Loading proximity threat bars...</div>
     </div>
   </div>
 
   <!-- ===== ROW 4: CVD OSCILLATOR ===== -->
-  <div class="bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
-    <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center justify-between">
-      <span>〰️ CVD Oscillator</span>
-      <span id="cvdSlope" class="text-[10px] font-mono text-gray-400">—</span>
+  <div class="bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 shadow-2xl">
+    <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+      <span class="flex items-center gap-2">〰️ CVD Oscillator</span>
+      <span id="cvdSlope" class="text-xs sm:text-sm font-mono text-gray-300 font-bold">—</span>
     </div>
-    <div id="cvdChart" class="w-full overflow-hidden" style="height:60px;">
-      <svg id="cvdSvg" width="100%" height="60" preserveAspectRatio="none"></svg>
+    <div id="cvdChart" class="w-full overflow-hidden" style="height:64px;">
+      <svg id="cvdSvg" width="100%" height="64" preserveAspectRatio="none"></svg>
     </div>
-    <div class="flex items-center justify-between mt-1 text-[10px] font-mono">
-      <span id="cvdCurrent" class="text-cyan-300">CVD: —</span>
-      <span id="cvdDivergence" class="text-gray-400">—</span>
+    <div class="flex items-center justify-between mt-1.5 text-xs sm:text-sm font-mono">
+      <span id="cvdCurrent" class="text-[#00e5ff] font-bold">CVD: —</span>
+      <span id="cvdDivergence" class="text-gray-300 font-medium">—</span>
     </div>
   </div>
 
@@ -326,7 +338,7 @@ function switchCoin(val) {
         const opt = document.createElement('option');
         opt.value = val;
         opt.textContent = val + ' / USDT';
-        opt.className = 'bg-[#101420] text-white';
+        opt.className = 'bg-[#0a0a0c] text-white';
         select.insertBefore(opt, select.lastElementChild);
         opt.selected = true;
       }
@@ -354,12 +366,12 @@ function switchCoin(val) {
   const badge = document.getElementById('priceDeltaBadge');
   if (badge) {
     badge.textContent = `Switching to ${val}...`;
-    badge.style.color = '#00bcd4';
+    badge.style.color = '#00e5ff';
   }
   const topPrice = document.getElementById('topPrice');
   if (topPrice) {
     topPrice.textContent = `$Loading...`;
-    topPrice.style.color = '#64748b';
+    topPrice.style.color = '#71717a';
   }
 
   // Render resilient institutional fallback immediately for the new asset
@@ -378,8 +390,9 @@ function switchCoin(val) {
 function renderVolCard(vp) {
   if (!vp) return;
   const bp = vp.buy_pct || vp.buy_volume_pct || 50;
-  const col = bp > 55 ? '#00e676' : bp < 45 ? '#ff5252' : '#00bcd4';
+  const col = bp > 55 ? '#00e676' : bp < 45 ? '#ff1744' : '#00e5ff';
   document.getElementById('vpBuyPct').innerHTML = Math.round(bp) + '<span class="text-lg">%</span>';
+  document.getElementById('vpBuyPct').style.color = col;
   document.getElementById('vpLabel').textContent = bp > 55 ? 'Buying' : bp < 45 ? 'Selling' : 'Neutral';
   document.getElementById('vpLabel').style.color = col;
   document.getElementById('vpBar').style.width = bp + '%';
@@ -392,10 +405,11 @@ function renderLsCard(ls) {
   if (!ls) return;
   const lp = ls.global_long_account_pct || ls.long_pct || 50;
   const sp = ls.global_short_account_pct || ls.short_pct || (100 - lp);
-  const col = lp > 52 ? '#00e676' : lp < 48 ? '#ff5252' : '#00bcd4';
+  const col = lp > 52 ? '#00e676' : lp < 48 ? '#ff1744' : '#00e5ff';
   document.getElementById('lsLong').textContent = lp.toFixed(1) + '%';
-  document.getElementById('lsLong').style.color = col;
+  document.getElementById('lsLong').style.color = '#00e676';
   document.getElementById('lsShort').textContent = sp.toFixed(1) + '%';
+  document.getElementById('lsShort').style.color = '#ff1744';
   document.getElementById('lsBar').style.width = lp + '%';
   document.getElementById('lsBar').style.background = col;
   const bias = lp > 52 ? 'BULLISH BIAS — Longs crowded' : lp < 48 ? 'BEARISH BIAS — Shorts crowded' : 'BALANCED POSITIONING';
@@ -406,7 +420,7 @@ function renderLsCard(ls) {
 function renderOiCard(oi, tf) {
   if (!oi) return;
   const delta = oi.oi_delta_pct || oi.oi_pct_delta_5m || 0;
-  const col = delta > 0 ? '#f59e0b' : '#60a5fa';
+  const col = delta > 0 ? '#f59e0b' : '#38bdf8';
   const sign = delta >= 0 ? '+' : '';
   document.getElementById('oiDelta').innerHTML = sign + delta.toFixed(2) + '<span class="text-base">%</span>';
   document.getElementById('oiDelta').style.color = col;
@@ -428,12 +442,19 @@ function renderAlerts(alerts) {
   const reversed = [...alerts].reverse();
   reversed.forEach(a => {
     const row = document.createElement('div');
-    row.className = 'alert-row flex items-start gap-2 py-1 border-b border-[#1a2030]';
-    const typeColMap = { HAZARD:'#ff5252', ALARM:'#ff1744', ALERT:'#f59e0b', PROXIMITY:'#00bcd4', INFO:'#4a5568', CHAT:'#7c3aed' };
-    const col = typeColMap[a.type] || '#4a5568';
-    row.innerHTML = '<span style="color:' + col + ';min-width:14px;font-size:12px">' + (a.icon||'•') + '</span>'
-      + '<span class="text-gray-600 font-mono text-[9.5px] min-w-[80px]">' + (a.time||'') + '</span>'
-      + '<span class="flex-1 text-[10px] leading-tight" style="color:' + col + '">' + a.text + '</span>';
+    row.className = 'alert-row flex items-start gap-2.5 py-1.5 border-b border-[#18181b]';
+    const typeColMap = { 
+      HAZARD: '#ff1744', 
+      ALARM: '#ff1744', 
+      ALERT: '#f59e0b', 
+      PROXIMITY: '#00e5ff', 
+      INFO: '#a1a1aa', 
+      CHAT: '#a855f7' 
+    };
+    const col = typeColMap[a.type] || '#a1a1aa';
+    row.innerHTML = '<span style="color:' + col + ';min-width:16px;font-size:14px" class="shrink-0 leading-none mt-0.5">' + (a.icon || '•') + '</span>'
+      + '<span class="text-xs font-mono text-gray-400 shrink-0 min-w-[72px]">' + (a.time || '') + '</span>'
+      + '<span class="flex-1 text-xs sm:text-[13px] leading-snug font-medium" style="color:' + col + '">' + a.text + '</span>';
     if (a.type === 'HAZARD' || a.type === 'ALARM') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
@@ -451,8 +472,8 @@ function renderRadar(matrix) {
   const coin = currentCoin || 'BTC';
   const curPx = latestPrice || prevPrice || (coin === 'BTC' ? 84500 : (coin === 'ETH' ? 3150 : (coin === 'SOL' ? 175 : 100)));
 
-  // Target 7 key structural zones matching trader requirements:
-  // PDH, PDL, Asia High, Asia Low, Bull OB, Bear OB, Short Liq Pool
+  // Target 8 key structural zones matching trader requirements:
+  // 1. PDH, 2. PDL, 3. Asia High, 4. Asia Low, 5. Bull OB, 6. Bear OB, 7. Long Liq Pool, 8. Short Liq Pool
   const targetLevels = [
     { key: 'pdh', label: 'PDH', defaultOffset: 0.015 },
     { key: 'pdl', label: 'PDL', defaultOffset: -0.015 },
@@ -460,7 +481,8 @@ function renderRadar(matrix) {
     { key: 'asia_low', label: 'Asia Low', defaultOffset: -0.008 },
     { key: 'bull_ob', label: 'Bull OB', defaultOffset: -0.009 },
     { key: 'bear_ob', label: 'Bear OB', defaultOffset: 0.012 },
-    { key: 'short_liq', label: 'Short Liq Pool', defaultOffset: 0.018 }
+    { key: 'long_liq', label: 'Long Liq Pool', defaultOffset: -0.020 },
+    { key: 'short_liq', label: 'Short Liq Pool', defaultOffset: 0.020 }
   ];
 
   el.innerHTML = '';
@@ -485,12 +507,12 @@ function renderRadar(matrix) {
     let fillPct, barColor, threatLabel, isAlarm = false, statusBadgeClass = '';
 
     if (absDist < 0.5) {
-      // Distance < 0.5%: High Threat / Wall Test (bar fills 85-100% all the way to the right, HOT RED #ff1744 with an alarm-pulse animation, labeled 🚨 AT LEVEL / TEST)
+      // Distance < 0.5%: High Threat / Wall Test (bar fills 85-100%, HOT RED #ff1744 with alarm-pulse)
       fillPct = Math.min(100, Math.round(85 + ((0.5 - absDist) / 0.5) * 15));
       barColor = '#ff1744';
       threatLabel = '🚨 AT LEVEL / TEST';
       isAlarm = true;
-      statusBadgeClass = 'bg-[#ff1744]/25 text-[#ff5252] border border-[#ff1744]/50';
+      statusBadgeClass = 'bg-[#ff1744]/20 text-[#ff1744] border border-[#ff1744]/50';
     } else if (absDist <= 2.5) {
       if (absDist < 0.8) {
         // High proximity bridge zone
@@ -499,42 +521,42 @@ function renderRadar(matrix) {
         threatLabel = 'APPROACHING';
         statusBadgeClass = 'bg-[#f97316]/20 text-[#fb923c] border border-[#f97316]/40';
       } else {
-        // Distance 0.8% - 2.5%: Moderate Threat (bar fills 40-70%, amber/orange #f59e0b, labeled APPROACHING)
+        // Distance 0.8% - 2.5%: Moderate Threat (bar fills 40-70%, amber/orange #f59e0b)
         fillPct = Math.round(40 + ((2.5 - absDist) / 1.7) * 30);
         barColor = '#f59e0b';
         threatLabel = 'APPROACHING';
-        statusBadgeClass = 'bg-[#f59e0b]/20 text-[#fbbf24] border border-[#f59e0b]/40';
+        statusBadgeClass = 'bg-[#f59e0b]/20 text-[#f59e0b] border border-[#f59e0b]/40';
       }
     } else {
-      // Distance > 2.5%: Low Threat (bar at 0-20% on left, calm green/gray #10b981 or #4a5568, labeled SAFE BUFFER)
+      // Distance > 2.5%: Low Threat (bar at 0-20% on left, calm neon green #00e676)
       fillPct = Math.max(5, Math.round(20 - Math.min(15, (absDist - 2.5) * 3)));
-      barColor = '#10b981';
+      barColor = '#00e676';
       threatLabel = 'SAFE BUFFER';
-      statusBadgeClass = 'bg-[#10b981]/15 text-[#34d399] border border-[#10b981]/30';
+      statusBadgeClass = 'bg-[#00e676]/15 text-[#00e676] border border-[#00e676]/30';
     }
 
     const card = document.createElement('div');
-    card.className = `bg-[#0b0f19] border ${isAlarm ? 'border-[#ff1744] alarm-pulse ring-1 ring-[#ff1744]/40' : 'border-[#1e2538]'} rounded-xl p-2.5 flex flex-col justify-between transition-all hover:border-[#2e3c54] shadow-sm`;
+    card.className = `bg-[#000000] border ${isAlarm ? 'border-[#ff1744] alarm-pulse ring-1 ring-[#ff1744]/50' : 'border-[#27272a]'} rounded-xl p-3 flex flex-col justify-between transition-all hover:border-[#3f3f46] shadow-sm`;
 
     card.innerHTML = `
-      <div class="flex items-center justify-between gap-1 mb-1">
-        <span class="text-[10px] font-black tracking-wider text-gray-200 uppercase">${def.label}</span>
-        <span class="text-[7.5px] font-extrabold px-1.5 py-0.5 rounded font-mono ${statusBadgeClass}">${threatLabel}</span>
+      <div class="flex items-center justify-between gap-1 mb-1.5">
+        <span class="text-xs font-black tracking-wider text-[#f4f4f5] uppercase truncate">${def.label}</span>
+        <span class="text-xs font-bold px-1.5 py-0.5 rounded font-mono shrink-0 ${statusBadgeClass}">${threatLabel}</span>
       </div>
-      <div class="flex items-baseline justify-between gap-1 my-0.5">
-        <div class="text-[12px] font-black font-mono text-white tracking-tight">$${formatPrice(lvlPrice)}</div>
-        <div class="text-[10px] font-bold font-mono" style="color: ${barColor}">
+      <div class="flex items-baseline justify-between gap-1 my-1">
+        <div class="text-sm font-bold font-mono text-white tracking-tight">$${formatPrice(lvlPrice)}</div>
+        <div class="text-xs font-mono font-bold shrink-0" style="color: ${barColor}">
           ${distPct >= 0 ? '+' : ''}${distPct.toFixed(2)}%
-          <span class="text-[8.5px] font-normal text-gray-400">(${formatDeltaDollars(dollarDelta)})</span>
+          <span class="text-xs font-normal text-gray-400">(${formatDeltaDollars(dollarDelta)})</span>
         </div>
       </div>
-      <div class="mt-1">
-        <div class="flex justify-between items-center text-[8px] text-gray-400 font-mono mb-1">
-          <span class="text-gray-500 font-bold uppercase tracking-wider">PROXIMITY THREAT</span>
-          <span class="font-bold" style="color: ${barColor}">${fillPct}%</span>
+      <div class="mt-1.5">
+        <div class="flex justify-between items-center text-xs text-gray-400 font-mono mb-1">
+          <span class="text-gray-400 font-bold uppercase tracking-wider text-xs">PROXIMITY THREAT</span>
+          <span class="font-bold text-xs" style="color: ${barColor}">${fillPct}%</span>
         </div>
-        <div class="w-full h-1.5 bg-[#141a29] rounded-full overflow-hidden border border-[#232d42] relative">
-          <div class="h-full rounded-full transition-all duration-500 ease-out" 
+        <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden border border-[#27272a] relative">
+          <div class="h-2.5 rounded-full transition-all duration-500 ease-out" 
                style="width: ${fillPct}%; background-color: ${barColor}; box-shadow: 0 0 8px ${barColor}88;"></div>
         </div>
       </div>
@@ -556,18 +578,18 @@ function renderCvd(cvd) {
   if (!series.length) return;
   const svg = document.getElementById('cvdSvg');
   const w = svg.clientWidth || 800;
-  const h = 60;
+  const h = 64;
   const min = Math.min(...series);
   const max = Math.max(...series);
   const range = max - min || 1;
   const pts = series.map((v, i) => {
     const x = (i / (series.length - 1)) * w;
-    const y = h - ((v - min) / range) * (h - 6) - 3;
+    const y = h - ((v - min) / range) * (h - 8) - 4;
     return x + ',' + y;
   }).join(' ');
-  const zero = h - ((-min) / range) * (h - 6) - 3;
-  svg.innerHTML = '<line x1="0" y1="' + zero + '" x2="' + w + '" y2="' + zero + '" stroke="#1e2538" stroke-width="1"/>'
-    + '<polyline points="' + pts + '" fill="none" stroke="#00bcd4" stroke-width="1.5"/>';
+  const zero = h - ((-min) / range) * (h - 8) - 4;
+  svg.innerHTML = '<line x1="0" y1="' + zero + '" x2="' + w + '" y2="' + zero + '" stroke="#27272a" stroke-width="1"/>'
+    + '<polyline points="' + pts + '" fill="none" stroke="#00e5ff" stroke-width="2"/>';
 }
 
 // ============================================================
@@ -610,28 +632,28 @@ function renderGameplan(gp) {
   const isGo = (headline.includes('GO') || headline.includes('FRONT_RUN') || headline.includes('BUY') || headline.includes('LONG')) && !headline.includes('NO') && !headline.includes('STAND ASIDE');
   const isDanger = headline.includes('HAZARD') || headline.includes('ALARM') || headline.includes('EMERGENCY') || headline.includes('STAND ASIDE') || headline.includes('REJECTION') || headline.includes('VORTEX');
 
-  const col = isGo ? '#00e676' : isDanger ? '#ff5252' : '#f59e0b';
+  const col = isGo ? '#00e676' : isDanger ? '#ff1744' : '#f59e0b';
   const badgeText = isGo ? '🟢 EXECUTION PASSPORT VALID' : isDanger ? '🚨 STRICT RISK DEFENSE' : '⚠️ CONDITIONAL MONITORING';
-  const containerBg = isGo ? 'rgba(0, 230, 118, 0.08)' : isDanger ? 'rgba(255, 82, 82, 0.08)' : 'rgba(245, 158, 11, 0.08)';
-  const borderCol = isGo ? 'rgba(0, 230, 118, 0.35)' : isDanger ? 'rgba(255, 82, 82, 0.35)' : 'rgba(245, 158, 11, 0.35)';
+  const containerBg = isGo ? 'rgba(0, 230, 118, 0.08)' : isDanger ? 'rgba(255, 23, 68, 0.08)' : 'rgba(245, 158, 11, 0.08)';
+  const borderCol = isGo ? 'rgba(0, 230, 118, 0.35)' : isDanger ? 'rgba(255, 23, 68, 0.35)' : 'rgba(245, 158, 11, 0.35)';
 
   el.innerHTML = `
-    <div class="flex flex-col h-full justify-between gap-2 font-sans">
-      <div class="p-2 rounded-lg border shadow-sm" style="border-color: ${borderCol}; background: ${containerBg};">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <div class="font-black text-[11px] tracking-wide" style="color: ${col};">${headline}</div>
-          <span class="text-[8px] font-black uppercase px-1.5 py-0.5 rounded font-mono" style="background:${col}22; color:${col}; border:1px solid ${col}44;">${badgeText}</span>
+    <div class="flex flex-col h-full justify-between gap-2.5 font-sans">
+      <div class="p-2.5 rounded-lg border shadow-sm" style="border-color: ${borderCol}; background: ${containerBg};">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="font-black text-sm tracking-wide" style="color: ${col};">${headline}</div>
+          <span class="text-xs font-black uppercase px-2 py-0.5 rounded font-mono shrink-0" style="background:${col}22; color:${col}; border:1px solid ${col}44;">${badgeText}</span>
         </div>
-        <div class="text-[10px] text-gray-200 leading-relaxed font-normal">${detail}</div>
+        <div class="text-xs sm:text-[13px] text-[#f4f4f5] leading-relaxed font-normal">${detail}</div>
       </div>
-      <div class="space-y-1.5 font-mono text-[10px]">
-        <div class="bg-[#121826] border border-[#232c3f] rounded px-2.5 py-1.5 flex items-start gap-1.5">
-          <span class="text-cyan-400 font-bold shrink-0">🎯 Target:</span>
-          <span class="text-gray-300 font-medium leading-snug">${target}</span>
+      <div class="space-y-2 font-mono text-xs sm:text-[13px]">
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-start gap-2">
+          <span class="text-[#00e5ff] font-bold shrink-0">🎯 Target:</span>
+          <span class="text-[#f4f4f5] font-semibold leading-snug">${target}</span>
         </div>
-        <div class="bg-[#18151f] border border-[#3b2b3d] rounded px-2.5 py-1.5 flex items-start gap-1.5">
-          <span class="text-amber-400 font-bold shrink-0">⚠️ Mandate:</span>
-          <span class="text-amber-200 font-medium leading-snug">${mandate}</span>
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-start gap-2">
+          <span class="text-[#f59e0b] font-bold shrink-0">⚠️ Mandate:</span>
+          <span class="text-amber-200 font-semibold leading-snug">${mandate}</span>
         </div>
       </div>
     </div>
@@ -656,7 +678,7 @@ function updateGatekeeper(data) {
   } else if (dec === 'CAUTION' || dec === 'STAND_BY') {
     cls = 'status-caution'; icon = '⚠️'; label = 'STAND ASIDE — EVALUATING'; sub = 'Wall integrity & cascade risk monitoring';
   }
-  badge.className = cls + ' px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-md';
+  badge.className = cls + ' px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
   document.getElementById('gkIcon').textContent = icon;
   document.getElementById('gkDecision').textContent = label;
   document.getElementById('gkSub').textContent = sub;
@@ -668,7 +690,7 @@ function updateGatekeeper(data) {
 function updateOrderbookCard(ob) {
   if (!ob) return;
   const bp = ob.buy_pct || 50;
-  const col = bp > 60 ? '#00e676' : bp < 40 ? '#ff5252' : '#00bcd4';
+  const col = bp > 60 ? '#00e676' : bp < 40 ? '#ff1744' : '#00e5ff';
   document.getElementById('obBuyPct').innerHTML = Math.round(bp) + '<span class="text-lg">%</span>';
   document.getElementById('obBuyPct').style.color = col;
   document.getElementById('obSummary').textContent = ob.summary || '—';
@@ -699,11 +721,12 @@ function updateWhalesCard(wvr) {
 function updateBasisCard(ll) {
   if (!ll) return;
   const bps = ll.basis_bps || 0;
-  const col = bps > 5 ? '#00e676' : bps < -5 ? '#ff5252' : '#00bcd4';
+  const col = bps > 5 ? '#00e676' : bps < -5 ? '#ff1744' : '#00e5ff';
   const sign = bps >= 0 ? '+' : '';
   document.getElementById('basisBps').innerHTML = sign + bps.toFixed(2) + ' <span class="text-base">bps</span>';
   document.getElementById('basisBps').style.color = col;
   document.getElementById('basisLeader').textContent = 'Status: ' + (ll.lead_exchange||'—') + ' Leading';
+  document.getElementById('basisLeader').style.color = col;
   document.getElementById('basisDir').textContent = (ll.direction||'').replace(/_/g,' ');
 }
 
@@ -716,7 +739,7 @@ function updatePrice(price) {
   if (!price) return;
   latestPrice = price;
   const delta = price - prevPrice;
-  const col = delta > 0 ? '#00e676' : delta < 0 ? '#ff5252' : '#00e676';
+  const col = delta > 0 ? '#00e676' : delta < 0 ? '#ff1744' : '#00e676';
   el.textContent = '$' + formatPrice(price);
   el.style.color = col;
   if (prevPrice > 0) {
