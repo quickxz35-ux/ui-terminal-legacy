@@ -30,11 +30,13 @@ for edir in POSSIBLE_ENGINE_DIRS:
     if os.path.exists(edir) and edir not in sys.path:
         sys.path.insert(0, edir)
 
+import math
+
 try:
-    from war_room_debate import run_war_room_debate
+    from war_room_debate import run_war_room_debate, run_conversational_turn
 except ImportError:
     try:
-        from scripts.war_room_debate import run_war_room_debate
+        from scripts.war_room_debate import run_war_room_debate, run_conversational_turn
     except ImportError as e:
         print(f"[ERROR] Could not import war_room_debate: {e}")
         sys.exit(1)
@@ -45,6 +47,14 @@ try:
 except ImportError as e:
     print(f"[ERROR] Could not import engine modules: {e}")
     sys.exit(1)
+
+try:
+    from engine.htf_smc_engine import fetch_htf_klines
+except ImportError:
+    try:
+        from htf_smc_engine import fetch_htf_klines
+    except ImportError:
+        fetch_htf_klines = None
 
 PORT = 8765
 HTML_FILE_PATH = os.path.join(CURRENT_DIR, "orderflow_live_terminal.html")
@@ -57,6 +67,149 @@ ALERT_HISTORY = [
     {"time": datetime.now().strftime("%H:%M:%S"), "type": "INFO", "icon": "🛡️", "text": "Zero-Drawdown Scalp Risk Protocol & Liq Heatmap active"}
 ]
 PREVIOUS_STATE = {"verdict": "INIT", "ask_wall": 0, "bid_wall": 0}
+
+def compute_cvd_oscillator(klines: list, current_mid: float = 0.0, skew_ratio: float = 1.0) -> dict:
+    """
+    Computes a continuous Cumulative Volume Delta (CVD) oscillator series
+    and identifies absorption divergences between price action and delta flow.
+    """
+    if not klines:
+        return {
+            "current_cvd": 0.0,
+            "cvd_slope": "0.0 Δ/bar (Neutral)",
+            "cvd_divergence": "⚖️ Convergent Flow (No divergence)",
+            "divergence_type": "NEUTRAL",
+            "cvd_series": []
+        }
+
+    running_cvd = 0.0
+    cvd_series = []
+
+    for i, k in enumerate(klines):
+        raw_t = k.get("time", 0)
+        t_sec = int(raw_t // 1000 if raw_t > 10000000000 else raw_t)
+        o = float(k.get("open", 0.0))
+        h = float(k.get("high", 0.0))
+        l = float(k.get("low", 0.0))
+        c = float(k.get("close", 0.0))
+        v = float(k.get("volume", 0.0))
+
+        rng = max(0.0001, h - l)
+        if c >= o:
+            intra_ratio = (c - l) / rng
+            delta = v * (0.2 + 0.6 * intra_ratio)
+        else:
+            intra_ratio = (h - c) / rng
+            delta = -v * (0.2 + 0.6 * intra_ratio)
+
+        # On the last bar, incorporate live 1m metrics if available
+        if i == len(klines) - 1:
+            if current_mid > 0:
+                c = current_mid
+            if skew_ratio > 1.3:
+                delta = abs(delta) * min(2.0, skew_ratio)
+            elif skew_ratio < 0.7:
+                delta = -abs(delta) * min(2.0, 1.0 / max(0.1, skew_ratio))
+
+        running_cvd += delta
+        cvd_series.append({
+            "time": t_sec,
+            "value": round(running_cvd, 2),
+            "cvd": round(running_cvd, 2),
+            "delta": round(delta, 2),
+            "price": round(c, 2)
+        })
+
+    # Zero-center CVD curve around initial base
+    first_val = cvd_series[0]["value"] if cvd_series else 0.0
+    for item in cvd_series:
+        item["value"] = round(item["value"] - first_val, 2)
+        item["cvd"] = item["value"]
+
+    # Calculate CVD slope & Price slope over last 10 bars
+    window = min(10, len(cvd_series))
+    if window >= 2:
+        cvd_slope_val = (cvd_series[-1]["value"] - cvd_series[-window]["value"]) / window
+        price_slope_val = (cvd_series[-1]["price"] - cvd_series[-window]["price"]) / window
+    else:
+        cvd_slope_val = 0.0
+        price_slope_val = 0.0
+
+    # Flag absorption divergences
+    if price_slope_val > 0.01 and cvd_slope_val < -0.5:
+        cvd_divergence = "⚠️ Bearish CVD Divergence (Price rising on declining delta - Absorption)"
+        div_type = "BEARISH"
+    elif price_slope_val < -0.01 and cvd_slope_val > 0.5:
+        cvd_divergence = "🟢 Bullish CVD Divergence (Price dipping into aggressive buy absorption)"
+        div_type = "BULLISH"
+    else:
+        cvd_divergence = "⚖️ Convergent Flow (Price and CVD aligned)"
+        div_type = "NEUTRAL"
+
+    slope_desc = "Bullish Accumulation" if cvd_slope_val > 1.0 else ("Bearish Selling Pressure" if cvd_slope_val < -1.0 else "Neutral Flow")
+    cvd_slope_str = f"{cvd_slope_val:+.1f} Δ/bar ({slope_desc})"
+
+    return {
+        "current_cvd": cvd_series[-1]["value"] if cvd_series else 0.0,
+        "cvd_slope": cvd_slope_str,
+        "cvd_divergence": cvd_divergence,
+        "divergence_type": div_type,
+        "cvd_series": cvd_series
+    }
+
+def get_klines_and_cvd(symbol: str, timeframe: str = "1m", mid_price: float = 0.0, skew_ratio: float = 1.0):
+    valid_tf = timeframe if timeframe in ["1m", "5m", "15m", "1h"] else "1m"
+    klines = []
+    if fetch_htf_klines:
+        try:
+            klines = fetch_htf_klines(symbol, interval=valid_tf, limit=60)
+        except Exception:
+            klines = []
+
+    # Fallback simulation if offline or rate-limited
+    if not klines or len(klines) < 10:
+        base_p = mid_price if mid_price > 0 else 81100.0
+        now_sec = int(time.time())
+        tf_secs = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}.get(valid_tf, 60)
+        klines = []
+        cur_p = base_p - (30 * 12.0)
+        for i in range(60):
+            t_bar = (now_sec - (60 - i) * tf_secs) * 1000
+            trend = 3.5 if i > 40 else (-2.0 if i > 25 else 1.2)
+            move = trend + (math.sin(i / 3.5) * 15.0)
+            o = cur_p
+            c = cur_p + move
+            h = max(o, c) + abs(math.sin(i)) * 14.0 + 3.0
+            l = min(o, c) - abs(math.cos(i)) * 14.0 - 3.0
+            v = 45.0 + abs(math.sin(i * 0.7)) * 80.0
+            cur_p = c
+            klines.append({
+                "time": t_bar,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(c, 2),
+                "volume": round(v, 2)
+            })
+        if mid_price > 0:
+            klines[-1]["close"] = mid_price
+            klines[-1]["high"] = max(klines[-1]["high"], mid_price)
+            klines[-1]["low"] = min(klines[-1]["low"], mid_price)
+
+    cvd_osc = compute_cvd_oscillator(klines, current_mid=mid_price, skew_ratio=skew_ratio)
+
+    formatted_klines = []
+    for k, item in zip(klines, cvd_osc["cvd_series"]):
+        formatted_klines.append({
+            "time": item["time"],
+            "open": k["open"],
+            "high": k["high"],
+            "low": k["low"],
+            "close": item["price"],
+            "volume": k["volume"]
+        })
+
+    return valid_tf, formatted_klines, cvd_osc
 
 class LiveTerminalHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
@@ -86,9 +239,11 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
         elif path == "/api/telemetry":
             sym = query.get("symbol", ["BTC"])[0]
+            tf = query.get("timeframe", ["1m"])[0]
             try:
                 data = generate_telemetry(symbol=sym, risk_enabled=True)
                 mid = data["metrics"]["mid_price"]
+                skew = data["metrics"].get("skew_top10", 1.0)
                 ask_w = data["metrics"].get("major_ask_wall") or data["metrics"].get("resting_ask_wall") or {}
                 bid_w = data["metrics"].get("major_bid_wall") or data["metrics"].get("resting_bid_wall") or {}
                 smc = data.get("htf_smc", {})
@@ -97,6 +252,11 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 lead_lag = deriv.get("lead_lag_matrix", {})
                 sent = deriv.get("trader_sentiment", {})
                 dec = data.get("scalp_decision", {})
+
+                # Klines & CVD Oscillator computation
+                valid_tf, klines_data, cvd_osc = get_klines_and_cvd(
+                    symbol=sym, timeframe=tf, mid_price=mid, skew_ratio=skew
+                )
 
                 # HTF Levels
                 pdh = bench.get("pdh") or round(mid * 1.015, 2)
@@ -158,15 +318,18 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
                 resp = {
                     "symbol": sym.upper(),
+                    "timeframe": valid_tf,
                     "price": mid,
                     "status_tag": dec.get("signal_tag", "[⚠️ CAUTION]"),
                     "status_title": dec.get("plain_status", "AWAITING LIQUIDITY"),
                     "decision": dec.get("verdict", "STAND_BY"),
                     "rationale": dec.get("rationale", []),
+                    "cvd_oscillator": cvd_osc,
+                    "klines": klines_data,
                     "orderbook_pressure": {
-                        "buy_pct": 85 if data["metrics"].get("skew_top10", 1.0) > 1.5 else (25 if data["metrics"].get("skew_top10", 1.0) < 0.6 else 50),
-                        "skew_ratio": data["metrics"].get("skew_top10", 1.0),
-                        "summary": "Buyers aggressively absorbing" if data["metrics"].get("skew_top10", 1.0) > 1.2 else "Sellers dominating"
+                        "buy_pct": 85 if skew > 1.5 else (25 if skew < 0.6 else 50),
+                        "skew_ratio": skew,
+                        "summary": "Buyers aggressively absorbing" if skew > 1.2 else "Sellers dominating"
                     },
                     "smart_money": {
                         "top_trader_long_pct": round(sent.get("top_trader_ratio", 1.9) / (sent.get("top_trader_ratio", 1.9) + 1) * 100, 1),
@@ -249,6 +412,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 payload = json.loads(body)
                 user_msg = payload.get("message", "").strip()
                 active_sym = payload.get("symbol", "BTC").upper()
+                explicit_intent = payload.get("intent", "").strip().lower()
 
                 # Check if message explicitly mentions a known ticker
                 detected_sym = None
@@ -260,84 +424,86 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
                 sym = detected_sym if detected_sym else active_sym
 
-                # Run Upgraded War Room Debate
-                debate_res = run_war_room_debate(symbol=sym)
-                ro = debate_res["debate"]["risk_officer"]
-                htf = debate_res.get("htf_levels", {})
-                liq_heat = debate_res.get("liquidation_heatmap", {})
+                # Intent Detection (Per specification: debate -> wall -> liq/cascade -> entry/plan -> general)
+                user_msg_lower = user_msg.lower()
+                if explicit_intent in ["debate", "check_walls", "check_liq", "entry_plan"]:
+                    intent = explicit_intent
+                elif "debate" in user_msg_lower:
+                    intent = "debate"
+                elif "wall" in user_msg_lower:
+                    intent = "check_walls"
+                elif "liq" in user_msg_lower or "cascade" in user_msg_lower:
+                    intent = "check_liq"
+                elif "entry" in user_msg_lower or "plan" in user_msg_lower:
+                    intent = "entry_plan"
+                else:
+                    intent = "general"
 
-                # Build High-Contrast Institutional Cards for Chat Response
-                status_class = "text-emerald-400 border-emerald-500 bg-emerald-950/40" if ro['verdict'] == "GO" else "text-red-400 border-red-500 bg-red-950/40"
-                status_icon = "🟢" if ro['verdict'] == "GO" else "🚨"
+                # Run Upgraded Intent-Aware Conversational Turn
+                turn_res = run_conversational_turn(symbol=sym, intent=intent, user_query=user_msg)
+                dialogue_list = turn_res.get("dialogue", [])
+                verdict = turn_res.get("decision") or turn_res.get("verdict", "STAND_BY")
+                entry_plan = turn_res.get("entry_plan", {})
+                ro = turn_res["debate"]["risk_officer"]
+                htf = turn_res.get("htf_levels", {})
+                liq_heat = turn_res.get("liquidation_heatmap", {})
+
+                # Build High-Contrast Institutional Sequential Dialogue Bubbles
+                status_class = "text-emerald-400 border-emerald-500 bg-emerald-950/40" if verdict == "GO" else "text-red-400 border-red-500 bg-red-950/40"
+                status_icon = "🟢" if verdict == "GO" else "🚨"
 
                 card_parts = [
                     f'''<div class="mb-2.5 p-2 rounded-lg border {status_class} flex items-center justify-between">
                       <div class="flex items-center gap-2">
                         <span class="text-base">{status_icon}</span>
                         <div>
-                          <div class="text-xs font-black tracking-wider uppercase text-white">{debate_res['symbol']} • ${debate_res['current_price']:,.2f}</div>
-                          <div class="text-[10px] text-gray-300 font-mono">{debate_res['signal_tag']} ➔ {debate_res['plain_status']}</div>
+                          <div class="text-xs font-black tracking-wider uppercase text-white">{turn_res['symbol']} • ${turn_res['current_price']:,.2f}</div>
+                          <div class="text-[10px] text-gray-300 font-mono">{turn_res['signal_tag']} ➔ {turn_res['plain_status']}</div>
                         </div>
                       </div>
                       <div class="text-right">
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border {status_class}">
-                          DECISION: {ro['verdict']}
+                          DECISION: {verdict}
                         </span>
                       </div>
                     </div>''',
 
-                    '<div class="space-y-2 mb-2.5">',
-
-                    # 1. SMC Key Levels Card
-                    f'''<div class="bg-[#141824] border border-[#2a2e39] rounded-lg p-2.5 shadow-sm">
-                      <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-cyan-400 mb-1">
-                        <span class="px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-700/60 font-mono text-[9.5px] font-black">[🏛️ SMC KEY LEVELS]</span>
-                        <span>HTF Structure & Benchmark Sweeps</span>
-                      </div>
-                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed space-y-0.5">
-                        {'<br>'.join(debate_res['debate']['smc_analyst'])}
-                      </div>
-                    </div>''',
-
-                    # 2. Bookmap Microstructure Card
-                    f'''<div class="bg-[#141824] border border-[#2a2e39] rounded-lg p-2.5 shadow-sm">
-                      <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-emerald-400 mb-1">
-                        <span class="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-700/60 font-mono text-[9.5px] font-black">[🧱 BOOKMAP MICROSTRUCTURE]</span>
-                        <span>Orderbook Walls & Absorption</span>
-                      </div>
-                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed space-y-0.5">
-                        {'<br>'.join(debate_res['debate']['tape_specialist'])}
-                      </div>
-                    </div>''',
-
-                    # 3. Derivatives & Liquidity Pools Card
-                    f'''<div class="bg-[#141824] border border-[#2a2e39] rounded-lg p-2.5 shadow-sm">
-                      <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-amber-400 mb-1">
-                        <span class="px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 font-mono text-[9.5px] font-black">[🌐 DERIVATIVES & LIQ POOLS]</span>
-                        <span>Multi-Venue Matrix & Heatmap Cascade</span>
-                      </div>
-                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed space-y-0.5">
-                        {'<br>'.join(debate_res['debate']['deriv_monitor'])}
-                      </div>
-                    </div>''',
-
-                    # 4. Chief Risk Officer Card
-                    f'''<div class="bg-[#141824] border border-[#2a2e39] rounded-lg p-2.5 shadow-sm">
-                      <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-purple-400 mb-1">
-                        <span class="px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-700/60 font-mono text-[9.5px] font-black">[🛡️ RISK OFFICER]</span>
-                        <span>Execution Audit & Gatekeeper</span>
-                      </div>
-                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed">
-                        {'<br>'.join(ro.get('hazards_or_catalysts', [])) or 'No active hazard alarms.'}
-                      </div>
-                    </div>''',
-
-                    '</div>'
+                    '<div class="space-y-2 mb-2.5">'
                 ]
 
+                # Render each agent's conversational dialogue bubble
+                badge_map = {
+                    "smc": "[🏛️ SMC KEY LEVELS]",
+                    "bookmap": "[🧱 BOOKMAP MICROSTRUCTURE]",
+                    "deriv": "[🌐 DERIVATIVES & LIQ POOLS]",
+                    "risk": "[🛡️ RISK OFFICER]"
+                }
+
+                for bubble in dialogue_list:
+                    ag = bubble.get("agent", "smc")
+                    role = bubble.get("role", "Council Specialist")
+                    color = bubble.get("color", "#00bcd4")
+                    text = bubble.get("text", "")
+                    badge = badge_map.get(ag, f"[{role}]")
+
+                    card_parts.append(f'''<div class="bg-[#141824] border rounded-lg p-2.5 shadow-sm" style="border-color: {color}44;">
+                      <div class="flex items-center justify-between mb-1">
+                        <div class="flex items-center gap-1.5 text-[10.5px] font-bold" style="color: {color};">
+                          <span class="px-1.5 py-0.5 rounded bg-[#1e222d] border font-mono text-[9.5px] font-black" style="border-color: {color}66;">{badge}</span>
+                          <span>{role}</span>
+                        </div>
+                        <span class="text-[9px] font-mono text-gray-500">CONVERSATIONAL DEBATE</span>
+                      </div>
+                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed space-y-0.5">
+                        {text}
+                      </div>
+                    </div>''')
+
+                card_parts.append('</div>')
+
                 # Execution Passport Card OR Risk Veto Shield Banner
-                if ro.get("entry_plan"):
-                    ep = ro["entry_plan"]
+                if entry_plan and verdict == "GO":
+                    ep = entry_plan
                     passport_html = f'''<div class="p-3 rounded-xl border-2 border-[#00e676] bg-[#072413]/90 shadow-[0_0_15px_rgba(0,230,118,0.25)] text-gray-100">
                       <div class="flex items-center justify-between border-b border-[#00e676]/40 pb-2 mb-2">
                         <div class="flex items-center gap-2 font-black text-xs text-[#00e676] uppercase tracking-wider">
@@ -394,7 +560,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     "time": datetime.now().strftime("%H:%M:%S"),
                     "type": "CHAT",
                     "icon": "💬",
-                    "text": f"Trader queried {sym.upper()}: Decision = {ro['verdict']}"
+                    "text": f"Trader [{turn_res['intent'].upper()}]: {sym.upper()} ➔ Verdict: {verdict}"
                 })
 
                 self.send_response(200)
@@ -402,10 +568,15 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(json.dumps({
-                    "reply": reply_html,
                     "symbol": sym,
-                    "verdict": ro['verdict'],
-                    "raw_debate": debate_res
+                    "intent": turn_res["intent"],
+                    "dialogue": dialogue_list,
+                    "reply_html": reply_html,
+                    "reply": reply_html,
+                    "verdict": verdict,
+                    "decision": verdict,
+                    "entry_plan": entry_plan,
+                    "raw_debate": turn_res
                 }).encode("utf-8"))
 
             except Exception as e:

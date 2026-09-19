@@ -81,9 +81,18 @@
           </select>
         </div>
 
+        <!-- Clean Timeframe Selector Pills -->
+        <div class="flex items-center gap-1 bg-[#181c27] border border-[#37474f] rounded-lg p-0.5">
+          <span class="text-[9.5px] text-gray-400 font-bold uppercase px-1.5">TF:</span>
+          <button id="tf-1m" onclick="switchTimeframe('1m')" class="tf-btn px-2 py-0.5 rounded text-xs font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-500 shadow-sm transition">1m</button>
+          <button id="tf-5m" onclick="switchTimeframe('5m')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">5m</button>
+          <button id="tf-15m" onclick="switchTimeframe('15m')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">15m</button>
+          <button id="tf-1h" onclick="switchTimeframe('1h')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">1h</button>
+        </div>
+
         <span id="topPrice" class="text-xl font-bold font-mono text-[#089981]">$81,149.95</span>
         <span id="liveIndicator" class="text-[11px] px-2 py-0.5 rounded bg-[#1e222d] border border-[#2a2e39] text-gray-400 flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Streaming Live (1.5s)
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> <span id="activeTimeframe" class="font-mono font-bold text-cyan-400">1m</span> Live (1.5s)
         </span>
       </div>
 
@@ -149,11 +158,30 @@
           </div>
         </div>
 
+        <!-- Sleek Key Levels Distance Radar Strip (Macro Levels at a Glance) -->
+        <div id="radarStrip" class="bg-[#131722] border border-[#2a2e39] rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-mono shadow-sm">
+          <div class="flex items-center gap-1 text-gray-400 text-[10px] font-bold uppercase tracking-wider">
+            <span>📡</span> DISTANCE RADAR:
+          </div>
+          <div id="radarAsiaH" class="px-2 py-0.5 rounded bg-[#00bcd4]/10 border border-[#00bcd4]/30 text-[#00bcd4]">🌐 Asia High: --</div>
+          <div id="radarAsiaL" class="px-2 py-0.5 rounded bg-[#00bcd4]/10 border border-[#00bcd4]/30 text-[#00bcd4]">🌐 Asia Low: --</div>
+          <div id="radarPDH" class="px-2 py-0.5 rounded bg-[#e040fb]/10 border border-[#e040fb]/30 text-[#e040fb]">📅 PDH: --</div>
+          <div id="radarPDL" class="px-2 py-0.5 rounded bg-[#e040fb]/10 border border-[#e040fb]/30 text-[#e040fb]">📅 PDL: --</div>
+          <div id="radarLongLiq" class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold">🔥 Long Liq: --</div>
+          <div id="radarShortLiq" class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-bold">🔥 Short Liq: --</div>
+        </div>
+
         <!-- Interactive Chart Controls & Dynamic Multi-Timeframe Toggles -->
         <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39] space-y-2">
           <div class="flex flex-wrap items-center justify-between text-xs gap-2">
             <!-- Dynamic Level Toggles -->
             <div class="flex flex-wrap gap-1.5 items-center">
+              <button onclick="scalpFocus()" title="Tight focus on active candles and resting Bookmap walls" class="pill-btn px-2.5 py-1 rounded bg-cyan-950/80 border border-cyan-500 text-cyan-300 hover:text-white text-[11px] font-bold flex items-center gap-1 shadow-[0_0_8px_rgba(6,182,212,0.25)]">
+                <span>🎯</span> Scalp Focus
+              </button>
+              <button onclick="macroFit()" title="Fit macro levels (PDH, Liq pools, Asia range)" class="pill-btn px-2.5 py-1 rounded bg-purple-950/80 border border-purple-500 text-purple-300 hover:text-white text-[11px] font-bold flex items-center gap-1">
+                <span>🌐</span> Macro Fit
+              </button>
               <button id="btnWalls" class="pill-btn px-2.5 py-1 rounded bg-[#ff1744]/20 border border-[#ff1744] text-[#ff5252] font-semibold text-[11px] flex items-center gap-1">
                 <span>🧱</span> Bookmap Walls
               </button>
@@ -166,10 +194,10 @@
               <button id="btnAsia" class="pill-btn px-2.5 py-1 rounded bg-[#00bcd4]/20 border border-[#00bcd4] text-[#00bcd4] font-semibold text-[11px] flex items-center gap-1">
                 <span>🌐</span> Asia Range
               </button>
-              <button id="btnPDH" class="pill-btn px-2.5 py-1 rounded bg-[#e040fb]/20 border border-[#e040fb] text-[#e040fb] font-semibold text-[11px] flex items-center gap-1">
+              <button id="btnPDH" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#e040fb]/20 border border-[#e040fb] text-[#e040fb] font-semibold text-[11px] flex items-center gap-1" title="Off on 1m default to keep chart clean">
                 <span>📅</span> PDH / PDL
               </button>
-              <button id="btnH4" class="pill-btn px-2.5 py-1 rounded bg-[#ffd700]/20 border border-[#ffd700] text-[#ffd700] font-semibold text-[11px] flex items-center gap-1">
+              <button id="btnH4" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#ffd700]/20 border border-[#ffd700] text-[#ffd700] font-semibold text-[11px] flex items-center gap-1" title="Off on 1m default to keep chart clean">
                 <span>⏱️</span> 4H High/Low
               </button>
               <button id="btnVWAP" class="pill-btn px-2.5 py-1 rounded bg-[#ff9800]/20 border border-[#ff9800] text-[#ff9800] font-semibold text-[11px] flex items-center gap-1">
@@ -220,10 +248,10 @@
             </div>
 
             <!-- Mini Sub-Chart Indicator Label -->
-            <div class="absolute bottom-2 left-2 pointer-events-none z-10 bg-[#131722]/80 border border-[#2a2e39] rounded px-1.5 py-0.5 text-[9px] font-mono text-gray-400 flex items-center gap-1.5">
-              <span>📊 1M CVD DELTA:</span>
-              <span class="text-[#089981] font-bold">■ Buy Delta</span>
-              <span class="text-[#f23645] font-bold">■ Sell Delta</span>
+            <div class="absolute bottom-2 left-2 pointer-events-none z-10 bg-[#131722]/90 border border-[#2a2e39] rounded px-2 py-1 text-[9.5px] font-mono text-gray-300 flex items-center gap-2 shadow-md">
+              <span>📊 CVD OSCILLATOR (<span id="activeCvdTf" class="text-cyan-400 font-bold">1m</span>):</span>
+              <span id="cvdSlopeBadge" class="font-bold text-cyan-300">+0.0 Δ/bar</span>
+              <span id="cvdDivergenceBadge" class="font-bold text-emerald-400">⚖️ Convergent Flow</span>
             </div>
           </div>
         </div>
@@ -339,12 +367,14 @@
     // Global State & Toggles
     // -------------------------------------------------------------
     let currentCoin = 'BTC';
+    let currentTimeframe = '1m';
+    let activeLoadedTf = '';
     let showWalls = true;
     let showLiq = true;
     let showOB = true;
     let showAsia = true;
-    let showPDH = true;
-    let showH4 = true;
+    let showPDH = false; // Turned OFF by default on 1m to keep chart clean!
+    let showH4 = false;  // Turned OFF by default on 1m to keep chart clean!
     let showVWAP = true;
 
     // Levels Data
@@ -378,6 +408,7 @@
 
     // Toggle button handlers
     function toggleBtnStyle(btn, state) {
+      if (!btn) return;
       if (state) {
         btn.classList.remove('pill-inactive');
       } else {
@@ -399,6 +430,120 @@
       document.querySelectorAll('.activeCoinTag').forEach(el => el.innerText = currentCoin);
     }
 
+    // Timeframe Switcher
+    function switchTimeframe(tf) {
+      currentTimeframe = tf;
+      ['1m', '5m', '15m', '1h'].forEach(t => {
+        const btn = document.getElementById('tf-' + t);
+        if (btn) {
+          if (t === tf) {
+            btn.className = 'tf-btn px-2 py-0.5 rounded text-xs font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-500 shadow-sm transition';
+          } else {
+            btn.className = 'tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition';
+          }
+        }
+      });
+      const atEl = document.getElementById('activeTimeframe');
+      if (atEl) atEl.innerText = tf;
+      const cvdTfEl = document.getElementById('activeCvdTf');
+      if (cvdTfEl) cvdTfEl.innerText = tf;
+
+      // When switching to higher timeframe, auto-enable macro lines
+      if (tf !== '1m') {
+        showPDH = true;
+        showH4 = true;
+        toggleBtnStyle(document.getElementById('btnPDH'), true);
+        toggleBtnStyle(document.getElementById('btnH4'), true);
+        updateLevelLines();
+      }
+
+      pollTelemetryAndAlerts(true);
+    }
+
+    // Scalp Focus (Tight Auto-Scaling to active candles and immediate Bookmap walls)
+    function scalpFocus() {
+      // Turn OFF distant lines if on 1m so scale is focused on candles
+      showPDH = false;
+      showH4 = false;
+      toggleBtnStyle(document.getElementById('btnPDH'), false);
+      toggleBtnStyle(document.getElementById('btnH4'), false);
+      updateLevelLines();
+
+      if (tvChart && candleSeries) {
+        tvChart.priceScale('right').applyOptions({
+          autoScale: true,
+          scaleMargins: { top: 0.08, bottom: 0.28 }
+        });
+        const len = candlesData.length;
+        if (len > 35) {
+          tvChart.timeScale().setVisibleLogicalRange({ from: len - 35, to: len + 3 });
+        } else {
+          tvChart.timeScale().fitContent();
+        }
+        setTimeout(positionLiqBands, 50);
+      } else {
+        drawCanvas();
+      }
+    }
+
+    // Macro Fit (Scales to include macro levels: PDH, Liq pools, Asia range)
+    function macroFit() {
+      showPDH = true;
+      showH4 = true;
+      showAsia = true;
+      showLiq = true;
+      toggleBtnStyle(document.getElementById('btnPDH'), true);
+      toggleBtnStyle(document.getElementById('btnH4'), true);
+      toggleBtnStyle(document.getElementById('btnAsia'), true);
+      toggleBtnStyle(document.getElementById('btnLiq'), true);
+      updateLevelLines();
+
+      if (tvChart) {
+        tvChart.priceScale('right').applyOptions({ autoScale: true });
+        tvChart.timeScale().fitContent();
+        setTimeout(positionLiqBands, 50);
+      } else {
+        drawCanvas();
+      }
+    }
+
+    // Sleek Key Levels Distance Radar Strip Updater
+    function updateRadarStrip(price, htf, liq) {
+      if (!price) return;
+      const p = price;
+      const ah = (htf && htf.asia_high) ? htf.asia_high : asiaHigh;
+      const al = (htf && htf.asia_low) ? htf.asia_low : asiaLow;
+      const ph = (htf && htf.pdh) ? htf.pdh : pdh;
+      const pl = (htf && htf.pdl) ? htf.pdl : pdl;
+      const ll = (liq && liq.long_liq) ? liq.long_liq : longLiq;
+      const sl = (liq && liq.short_liq) ? liq.short_liq : shortLiq;
+
+      const d_ah = ((ah - p) / p) * 100;
+      const d_al = ((al - p) / p) * 100;
+      const d_ph = ((ph - p) / p) * 100;
+      const d_pl = ((pl - p) / p) * 100;
+      const d_ll = ((ll - p) / p) * 100;
+      const d_sl = ((sl - p) / p) * 100;
+
+      const elAH = document.getElementById('radarAsiaH');
+      if (elAH) elAH.innerText = `🌐 Asia High: $${ah.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ah >= 0 ? '+' : ''}${d_ah.toFixed(2)}%)`;
+
+      const elAL = document.getElementById('radarAsiaL');
+      if (elAL) elAL.innerText = `🌐 Asia Low: $${al.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_al >= 0 ? '+' : ''}${d_al.toFixed(2)}%)`;
+
+      const elPH = document.getElementById('radarPDH');
+      if (elPH) elPH.innerText = `📅 PDH: $${ph.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ph >= 0 ? '+' : ''}${d_ph.toFixed(2)}%)`;
+
+      const elPL = document.getElementById('radarPDL');
+      if (elPL) elPL.innerText = `📅 PDL: $${pl.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_pl >= 0 ? '+' : ''}${d_pl.toFixed(2)}%)`;
+
+      const elLL = document.getElementById('radarLongLiq');
+      if (elLL) elLL.innerText = `🔥 Long Liq: $${ll.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ll >= 0 ? '+' : ''}${d_ll.toFixed(2)}%)`;
+
+      const elSL = document.getElementById('radarShortLiq');
+      if (elSL) elSL.innerText = `🔥 Short Liq: $${sl.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_sl >= 0 ? '+' : ''}${d_sl.toFixed(2)}%)`;
+    }
+
     // Switch Coin Function
     function switchCoin(coin) {
       if (coin === 'CUSTOM') {
@@ -406,7 +551,7 @@
         return;
       }
       updateCoinTags(coin);
-      pollTelemetryAndAlerts();
+      pollTelemetryAndAlerts(true);
     }
 
     function scanAnotherCoin() {
@@ -430,37 +575,38 @@
           assetSelect.value = clean;
         }
         updateCoinTags(clean);
-        pollTelemetryAndAlerts();
-        sendPromptToCouncil(`Scan and debate ${clean} setup right now`);
+        pollTelemetryAndAlerts(true);
+        sendPromptToCouncil(`Scan and debate ${clean} setup right now`, 'debate');
       } else {
         assetSelect.value = currentCoin;
       }
     }
 
-    // Quick Action Functions
+    // Quick Action Functions with Intent-Aware Routing
     function debateSelectedCoin() {
-      sendPromptToCouncil(`Debate ${currentCoin} institutional setup with strict stop loss parameters`);
+      sendPromptToCouncil(`Debate ${currentCoin} institutional setup with strict stop loss parameters`, 'debate');
     }
 
     function checkWallsSelectedCoin() {
-      sendPromptToCouncil(`Check resting walls and tape absorption for ${currentCoin}`);
+      sendPromptToCouncil(`Check resting walls and tape absorption for ${currentCoin}`, 'check_walls');
     }
 
     function checkLiqCascadeSelectedCoin() {
-      sendPromptToCouncil(`Evaluate Liquidation Heatmap cascade risk and magnet clusters for ${currentCoin}`);
+      sendPromptToCouncil(`Evaluate Liquidation Heatmap cascade risk and magnet clusters for ${currentCoin}`, 'check_liq');
     }
 
     function entryPlanSelectedCoin() {
-      sendPromptToCouncil(`What is the exact position entry plan and 45s scratch rule for ${currentCoin}?`);
+      sendPromptToCouncil(`What is the exact position entry plan and 45s scratch rule for ${currentCoin}?`, 'entry_plan');
     }
 
     // -------------------------------------------------------------
-    // Data Generation (60 1-Minute Bars with Realistic CVD Delta)
+    // Data Generation (60 Initial Bars with Continuous CVD Series)
     // -------------------------------------------------------------
     const numBars = 60;
-    const candlesData = [];
-    const deltaData = [];
+    let candlesData = [];
+    let cvdData = [];
     let curP = 81110.0;
+    let runningCvd = 0;
     const nowSec = Math.floor(Date.now() / 1000) - (numBars * 60);
 
     for (let i = 0; i < numBars; i++) {
@@ -474,13 +620,14 @@
       const v = Math.floor(Math.random() * 85 + 25);
       const deltaSign = c >= o ? 1 : -1;
       const netDelta = deltaSign * Math.floor(v * (0.3 + Math.random() * 0.6));
+      runningCvd += netDelta;
 
       candlesData.push({ time: t, open: o, high: h, low: l, close: c });
-      deltaData.push({
+      cvdData.push({
         time: t,
-        value: Math.abs(netDelta),
-        color: netDelta >= 0 ? '#089981' : '#f23645',
-        netDelta: netDelta,
+        value: runningCvd,
+        cvd: runningCvd,
+        delta: netDelta,
         volume: v
       });
       curP = c;
@@ -492,7 +639,7 @@
     // -------------------------------------------------------------
     let tvChart = null;
     let candleSeries = null;
-    let deltaSeries = null;
+    let cvdSeries = null;
     let activePriceLines = {};
 
     function initTVChart() {
@@ -537,7 +684,7 @@
           autoScale: true,
           scaleMargins: {
             top: 0.08,    // Ample room for candle wicks
-            bottom: 0.28, // Reserves bottom 28% for Volume & CVD Delta sub-chart!
+            bottom: 0.28, // Reserves bottom 28% for Continuous CVD Line Oscillator!
           },
           alignLabels: true,
           entireTextOnly: false,
@@ -581,20 +728,29 @@
       });
       candleSeries.setData(candlesData);
 
-      // Mini Sub-Chart at Bottom: Volume & 1-Minute CVD Delta Bars
-      deltaSeries = tvChart.addHistogramSeries({
+      // Continuous CVD Line Oscillator Sub-Chart at Bottom
+      cvdSeries = tvChart.addBaselineSeries({
+        baseValue: { type: 'price', price: 0 },
+        topLineColor: '#00e676',
+        topFillColor1: 'rgba(0, 230, 118, 0.28)',
+        topFillColor2: 'rgba(0, 230, 118, 0.02)',
+        bottomLineColor: '#ff5252',
+        bottomFillColor1: 'rgba(255, 82, 82, 0.02)',
+        bottomFillColor2: 'rgba(255, 82, 82, 0.28)',
+        lineWidth: 2,
         priceFormat: {
-          type: 'volume',
+          type: 'custom',
+          formatter: (val) => (val >= 0 ? '+' : '') + val.toFixed(1) + ' Δ'
         },
-        priceScaleId: 'delta_scale',
+        priceScaleId: 'cvd_scale',
       });
-      tvChart.priceScale('delta_scale').applyOptions({
+      tvChart.priceScale('cvd_scale').applyOptions({
         scaleMargins: {
-          top: 0.78, // Sits nicely in the bottom 22%
+          top: 0.76, // Reserves bottom 24% for CVD Oscillator
           bottom: 0.02,
         },
       });
-      deltaSeries.setData(deltaData);
+      cvdSeries.setData(cvdData);
 
       // Auto-fit visible candles so wicks and bodies are clearly visible!
       tvChart.timeScale().fitContent();
@@ -606,10 +762,10 @@
           return;
         }
         const data = param.seriesData.get(candleSeries);
-        const dItem = deltaData.find(d => d.time === param.time);
-        const deltaVal = dItem ? dItem.netDelta : 0;
-        const deltaCol = deltaVal >= 0 ? '#089981' : '#f23645';
-        candleInspect.innerHTML = `O: <b>$${data.open.toFixed(1)}</b> │ H: <b>$${data.high.toFixed(1)}</b> │ L: <b>$${data.low.toFixed(1)}</b> │ C: <b>$${data.close.toFixed(1)}</b> │ CVD Δ: <b style="color:${deltaCol}">${deltaVal >= 0 ? '+' : ''}${deltaVal}</b>`;
+        const cvdItem = cvdData.find(d => d.time === param.time);
+        const cvdVal = cvdItem ? (cvdItem.value ?? cvdItem.cvd ?? 0) : 0;
+        const cvdCol = cvdVal >= 0 ? '#00e676' : '#ff5252';
+        candleInspect.innerHTML = `O: <b>$${data.open.toFixed(1)}</b> │ H: <b>$${data.high.toFixed(1)}</b> │ L: <b>$${data.low.toFixed(1)}</b> │ C: <b>$${data.close.toFixed(1)}</b> │ CVD: <b style="color:${cvdCol}">${cvdVal >= 0 ? '+' : ''}${cvdVal.toFixed(1)} Δ</b>`;
       });
 
       // Update price lines and heatmap overlays
@@ -963,10 +1119,10 @@
     // -------------------------------------------------------------
     // REAL-TIME AUTO-STREAMING & ALERTS POLLER
     // -------------------------------------------------------------
-    async function pollTelemetryAndAlerts() {
+    async function pollTelemetryAndAlerts(forceFullUpdate = false) {
       if (!window.location.protocol.startsWith('http')) return;
       try {
-        const resp = await fetch('/api/telemetry?symbol=' + currentCoin);
+        const resp = await fetch(`/api/telemetry?symbol=${encodeURIComponent(currentCoin)}&timeframe=${encodeURIComponent(currentTimeframe)}`);
         if (!resp.ok) return;
         const data = await resp.json();
         
@@ -1040,17 +1196,69 @@
             }
           }
 
-          // Update Live Ticking Candle
-          const lastC = candlesData[candlesData.length - 1];
-          lastC.close = data.price;
-          lastC.high = Math.max(lastC.high, data.price);
-          lastC.low = Math.min(lastC.low, data.price);
+          // Update Key Levels Distance Radar Strip
+          updateRadarStrip(data.price, data.htf_levels, data.liquidation_heatmap);
 
-          if (candleSeries) {
-            candleSeries.update(lastC);
+          // Update CVD Oscillator Badges
+          if (data.cvd_oscillator) {
+            const slope = data.cvd_oscillator.cvd_slope || 0;
+            const div = data.cvd_oscillator.cvd_divergence || 'Convergent Flow';
+            const slopeEl = document.getElementById('cvdSlopeBadge');
+            const divEl = document.getElementById('cvdDivergenceBadge');
+            if (slopeEl) {
+              slopeEl.innerText = (slope >= 0 ? '+' : '') + slope.toFixed(1) + ' Δ/bar';
+              slopeEl.className = slope >= 0 ? 'font-bold text-emerald-400' : 'font-bold text-red-400';
+            }
+            if (divEl) {
+              divEl.innerText = div;
+              if (div.includes('Bullish')) {
+                divEl.className = 'font-bold text-emerald-400';
+              } else if (div.includes('Bearish')) {
+                divEl.className = 'font-bold text-red-400';
+              } else {
+                divEl.className = 'font-bold text-cyan-300';
+              }
+            }
+          }
+
+          // Update Candlestick and CVD Chart Data
+          if (data.klines && data.klines.length > 0) {
+            if (forceFullUpdate || Math.abs(candlesData.length - data.klines.length) > 5 || candlesData.length === 0) {
+              candlesData = data.klines;
+              if (candleSeries) {
+                candleSeries.setData(candlesData);
+              }
+              if (data.cvd_oscillator && data.cvd_oscillator.cvd_series && cvdSeries) {
+                cvdData = data.cvd_oscillator.cvd_series;
+                cvdSeries.setData(cvdData);
+              }
+              if (tvChart) {
+                tvChart.timeScale().fitContent();
+              }
+            } else {
+              // Update Live Ticking Candle
+              const lastC = candlesData[candlesData.length - 1];
+              if (lastC) {
+                lastC.close = data.price;
+                lastC.high = Math.max(lastC.high, data.price);
+                lastC.low = Math.min(lastC.low, data.price);
+                if (candleSeries) {
+                  candleSeries.update(lastC);
+                }
+              }
+              // Update CVD Series Ticking Point
+              if (data.cvd_oscillator && data.cvd_oscillator.cvd_series && cvdSeries && cvdData.length > 0) {
+                const lastCvd = data.cvd_oscillator.cvd_series[data.cvd_oscillator.cvd_series.length - 1];
+                if (lastCvd) {
+                  cvdData[cvdData.length - 1] = lastCvd;
+                  cvdSeries.update(lastCvd);
+                }
+              }
+            }
           }
 
           updateLevelLines();
+          positionLiqBands();
         }
       } catch (e) {
         console.error('Telemetry fetch error:', e);
@@ -1083,11 +1291,12 @@
       sendPromptToCouncil(msg);
     }
 
-    async function sendPromptToCouncil(promptText) {
+    async function sendPromptToCouncil(promptText, explicitIntent = '') {
       // 1. Append User Message
+      const intentTag = explicitIntent ? `<span class="px-1.5 py-0.5 rounded bg-cyan-800/60 text-[9.5px] font-mono uppercase font-bold mr-1">${explicitIntent.replace('_', ' ')}</span>` : '';
       const userBubble = `<div class="flex items-start gap-2 justify-end">
         <div class="bg-cyan-900/40 border border-cyan-700/60 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
-          <span class="font-bold text-cyan-300 text-[11px] font-mono">You:</span> ${promptText}
+          <span class="font-bold text-cyan-300 text-[11px] font-mono">You:</span> ${intentTag}${promptText}
         </div>
       </div>`;
       chatTranscript.innerHTML += userBubble;
@@ -1107,7 +1316,7 @@
         const resp = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: promptText, symbol: currentCoin })
+          body: JSON.stringify({ message: promptText, symbol: currentCoin, intent: explicitIntent })
         });
         const data = await resp.json();
         
@@ -1117,8 +1326,8 @@
 
         // Append Upgraded High-Contrast Council Response Card
         const councilBubble = `<div class="flex items-start gap-2">
-          <div class="bg-[#131722] border border-[#37474f] p-3 rounded-xl text-gray-200 text-xs leading-relaxed max-w-[98%] shadow-xl">
-            ${data.reply}
+          <div class="bg-[#131722] border border-[#37474f] p-3 rounded-xl text-gray-200 text-xs leading-relaxed max-w-[98%] shadow-xl w-full">
+            ${data.reply || data.reply_html}
           </div>
         </div>`;
         chatTranscript.innerHTML += councilBubble;

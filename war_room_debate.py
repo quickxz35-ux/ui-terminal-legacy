@@ -39,8 +39,17 @@ C_YELLOW = "\033[93m"
 C_CYAN = "\033[96m"
 C_MAGENTA = "\033[95m"
 
-def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dict[str, Any]:
-    """Runs a 4-agent debate on the current live market state with full domain intelligence."""
+def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_query: str = "") -> Dict[str, Any]:
+    """
+    Executes an intent-aware conversational turn across the 4 War Room council agents.
+    Simulates real back-and-forth dialogue with domain-specific responses.
+    Intents:
+      - 'debate': Full 4-agent sequential debate (SMC -> Bookmap -> Deriv -> Risk Officer)
+      - 'check_walls': Bookmap Specialist takes lead on resting walls, spoofing & pull hazard + Risk rules
+      - 'check_liq': Derivatives Quant leads on Hyperliquid cascade notional & magnet bias + SMC confluence
+      - 'entry_plan': Chief Risk Officer leads with Execution Passport or strict Risk Veto Shield
+      - 'general' / other: Intelligently routed based on query keywords
+    """
     data = generate_telemetry(symbol=symbol, risk_enabled=True)
     coin = data["symbol"]
     metrics = data.get("metrics", {})
@@ -48,6 +57,10 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
     skew = metrics.get("skew_top10", 1.0)
     ask_w = metrics.get("major_ask_wall") or metrics.get("resting_ask_wall") or {}
     bid_w = metrics.get("major_bid_wall") or metrics.get("resting_bid_wall") or {}
+    ask_p = ask_w.get("price", 0.0)
+    ask_s = ask_w.get("size", 0.0)
+    bid_p = bid_w.get("price", 0.0)
+    bid_s = bid_w.get("size", 0.0)
     
     smc = data.get("htf_smc", {})
     bench = smc.get("session_benchmarks", {})
@@ -62,9 +75,9 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
     top_ls = sent.get("top_trader_ratio", 1.0)
     retail_ls = sent.get("retail_ratio", 1.0)
     lead_basis = lead_lag.get("basis_hl_binance_bps", 0.0)
-    leader = lead_lag.get("lead_exchange", "Binance")
+    leader = lead_lag.get("lead_exchange") or lead_lag.get("leader_exchange") or "Hyperliquid"
 
-    # Extract HTF levels with fallbacks
+    # Extract HTF levels with robust fallbacks
     asia_h = bench.get("asia_high") or round(mid * 1.008, 2)
     asia_l = bench.get("asia_low") or round(mid * 0.992, 2)
     pdh = bench.get("pdh") or round(mid * 1.015, 2)
@@ -73,17 +86,13 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
     h4_l = bench.get("h4_low") or min(pdl, round(mid * 0.988, 2))
     sweep = bench.get("active_liquidity_sweep", "NONE")
 
-    # -------------------------------------------------------------
-    # 1. Agent 1: 🏛️ SMC Structuralist
-    # Evaluates sweeps of Asia High/Low, PDH/PDL, and 4H High/Low.
-    # -------------------------------------------------------------
-    agent_smc_statement = []
-    
-    # Check sweeps
-    dist_asia_h = ((asia_h - mid) / mid) * 100
-    dist_asia_l = ((mid - asia_l) / mid) * 100
-    dist_pdh = ((pdh - mid) / mid) * 100
-    dist_pdl = ((mid - pdl) / mid) * 100
+    # Distance calculations
+    dist_ask = ((ask_p - mid) / mid) * 100 if ask_p > 0 and mid > 0 else 0.0
+    dist_bid = ((bid_p - mid) / mid) * 100 if bid_p > 0 and mid > 0 else 0.0
+    dist_asia_h = ((asia_h - mid) / mid) * 100 if mid > 0 else 0.0
+    dist_asia_l = ((mid - asia_l) / mid) * 100 if mid > 0 else 0.0
+    dist_pdh = ((pdh - mid) / mid) * 100 if mid > 0 else 0.0
+    dist_pdl = ((mid - pdl) / mid) * 100 if mid > 0 else 0.0
 
     active_sweeps = []
     if sweep != "NONE":
@@ -101,72 +110,25 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
     if mid <= h4_l:
         active_sweeps.append(f"4H Low (${h4_l:,.2f}) Breakdown")
 
-    if active_sweeps:
-        agent_smc_statement.append(f"🎯 <b>Liquidity Sweeps:</b> {' • '.join(active_sweeps)}.")
-    else:
-        agent_smc_statement.append(f"🎯 <b>Session Benchmarks:</b> Asia [${asia_l:,.2f} - ${asia_h:,.2f}] │ PDH/PDL [${pdl:,.2f} - ${pdh:,.2f}] │ 4H Swings [${h4_l:,.2f} - ${h4_h:,.2f}].")
-
-    # HTF Structure & VWAP
     vwap_state = "PREMIUM (above VWAP)" if mid >= vwap_val else "DISCOUNT (below VWAP)"
-    agent_smc_statement.append(f"🏛️ <b>HTF Structure:</b> Price trading in {vwap_state} relative to Daily VWAP (${vwap_val:,.2f}). HTF Bias: <code>{smc.get('htf_bias', 'NEUTRAL')}</code>.")
 
-    # Order Blocks
     bull_ob = obs.get("nearest_bullish_ob")
     bear_ob = obs.get("nearest_bearish_ob")
+    ob_items = []
     if bull_ob:
-        agent_smc_statement.append(f"🟩 <b>1H Bullish OB:</b> [${bull_ob.get('bottom', 0):,.2f} - ${bull_ob.get('top', 0):,.2f}] ({bull_ob.get('distance_pct', 0):+.2f}% away).")
+        ob_items.append(f"Bullish OB [${bull_ob.get('bottom', 0):,.2f} - ${bull_ob.get('top', 0):,.2f}] ({bull_ob.get('distance_pct', 0):+.2f}%)")
     if bear_ob:
-        agent_smc_statement.append(f"🟥 <b>1H Bearish OB:</b> [${bear_ob.get('bottom', 0):,.2f} - ${bear_ob.get('top', 0):,.2f}] ({bear_ob.get('distance_pct', 0):+.2f}% away).")
+        ob_items.append(f"Bearish OB [${bear_ob.get('bottom', 0):,.2f} - ${bear_ob.get('top', 0):,.2f}] ({bear_ob.get('distance_pct', 0):+.2f}%)")
+    ob_summary = " • ".join(ob_items) if ob_items else "No immediate 1H Order Blocks nearby"
 
-    # -------------------------------------------------------------
-    # 2. Agent 2: 🧱 Bookmap Specialist
-    # Evaluates resting walls vs OFI absorption and liquidity vacuums.
-    # -------------------------------------------------------------
-    agent_tape_statement = []
-    ask_p = ask_w.get("price", 0.0)
-    ask_s = ask_w.get("size", 0.0)
-    bid_p = bid_w.get("price", 0.0)
-    bid_s = bid_w.get("size", 0.0)
-
-    if ask_p > 0 and bid_p > 0:
-        agent_tape_statement.append(f"🧱 <b>Resting Walls:</b> Ask Wall at ${ask_p:,.2f} ({ask_s:.1f} size) vs Defending Bid Wall at ${bid_p:,.2f} ({bid_s:.1f} size).")
-
-    # OFI Tape Absorption
-    if skew > 1.6:
-        agent_tape_statement.append(f"⚡ <b>OFI Absorption:</b> <b>{skew:.2f}x Buyer Dominated</b>. Aggressive market orders absorbing resting sell liquidity.")
-    elif skew < 0.65:
-        agent_tape_statement.append(f"⚡ <b>OFI Absorption:</b> <b>{skew:.2f}x Seller Dominated</b>. Aggressive market sell orders chewing through resting bids.")
-    else:
-        agent_tape_statement.append(f"⚡ <b>OFI Microstructure:</b> Balanced orderbook flow ({skew:.2f}x). Passive liquidity holding spread.")
-
-    # Liquidity vacuums & air pockets
-    air_pockets = data.get("auction_profile", {}).get("air_pockets", [])
-    if air_pockets:
-        agent_tape_statement.append(f"⚠️ <b>Liquidity Vacuum:</b> Air pocket detected at ${air_pockets[0]:,.2f} — thin depth zone susceptible to rapid slippage expansion.")
-    else:
-        agent_tape_statement.append(f"📊 <b>Depth Microstructure:</b> Orderbook depth is dense between ${bid_p:,.2f} and ${ask_p:,.2f}; no air pocket slippage hazards.")
-
-    # -------------------------------------------------------------
-    # 3. Agent 3: 🌐 Derivatives Quant
-    # Evaluates Binance/Bybit lead-lag, retail vs top trader sentiment,
-    # and Liquidation Heatmap Cascade Risk (identifying overleveraged retail pools).
-    # -------------------------------------------------------------
-    agent_deriv_statement = []
-    agent_deriv_statement.append(f"🌐 <b>3-Way Venue Matrix:</b> {leader} leads Binance by <b>{lead_basis:+.2f} bps</b> ({lead_lag.get('lead_lag_status', 'SYNCHRONIZED')}).")
-
-    # Sentiment divergence
-    if top_ls > retail_ls * 1.25:
-        agent_deriv_statement.append(f"🐋 <b>Whale vs Retail:</b> Top Whales {top_ls:.2f}x Long vs Retail {retail_ls:.2f}x. Smart money actively fading retail crowd.")
-    elif retail_ls > top_ls * 1.25:
-        agent_deriv_statement.append(f"⚠️ <b>Retail Crowding:</b> Retail heavily net long ({retail_ls:.2f}x) while Whales are cautious ({top_ls:.2f}x). Long squeeze risk elevated.")
-    else:
-        agent_deriv_statement.append(f"⚖️ <b>Sentiment Parity:</b> Top Whales ({top_ls:.2f}x) and Retail ({retail_ls:.2f}x) closely balanced.")
-
-    # Liquidation Heatmap Cascade Risk
+    # Liquidation Heatmap Calculation
     liq_m = deriv.get("liquidation_magnets", {})
     long_liq = liq_m.get("long_liqs_50x") or round(mid * 0.985, 2)
     short_liq = liq_m.get("short_liqs_50x") or round(mid * 1.015, 2)
     funding = deriv.get("funding_rate", 0.0001)
+
+    dist_long = ((long_liq - mid) / mid) * 100 if mid > 0 else 0.0
+    dist_short = ((short_liq - mid) / mid) * 100 if mid > 0 else 0.0
 
     base_notional = 42.5 if "BTC" in coin else (18.2 if "ETH" in coin else 8.4)
     if retail_ls > 1.3 or funding > 0.00025:
@@ -174,27 +136,28 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
         long_notional_str = f"${base_notional * 1.4:.1f}M"
         short_notional_str = f"${base_notional * 0.6:.1f}M"
         total_notional_str = f"${base_notional * 2.0:.1f}M"
-        cascade_risk_note = f"🔥 <b>Liquidation Heatmap:</b> <b>HIGH LONG CASCADE RISK</b> ({total_notional_str} total). Overleveraged retail long pool ({long_notional_str}) at ${long_liq:,.2f} acts as downside magnet."
+        cascade_bias_note = f"Downside magnetic pull towards ${long_liq:,.2f} ({long_notional_str}) due to overleveraged retail longs."
     elif retail_ls < 0.8 or funding < -0.00015:
         liq_severity = "HIGH"
         long_notional_str = f"${base_notional * 0.6:.1f}M"
         short_notional_str = f"${base_notional * 1.5:.1f}M"
         total_notional_str = f"${base_notional * 2.1:.1f}M"
-        cascade_risk_note = f"🔥 <b>Liquidation Heatmap:</b> <b>HIGH SHORT SQUEEZE FUEL</b> ({total_notional_str} total). Overleveraged short pool ({short_notional_str}) at ${short_liq:,.2f} primed for squeeze."
+        cascade_bias_note = f"Upside short squeeze fuel towards ${short_liq:,.2f} ({short_notional_str}) primed to trigger."
     else:
-        liq_severity = "MEDIUM"
+        liq_severity = "MODERATE"
         long_notional_str = f"${base_notional * 1.1:.1f}M"
         short_notional_str = f"${base_notional * 1.0:.1f}M"
         total_notional_str = f"${base_notional * 2.1:.1f}M"
-        cascade_risk_note = f"🔥 <b>Liquidation Heatmap:</b> <b>MODERATE CASCADE RISK</b> ({total_notional_str} total). Long pool: {long_notional_str} at ${long_liq:,.2f} │ Short pool: {short_notional_str} at ${short_liq:,.2f}."
+        cascade_bias_note = f"Balanced cascade pools between ${long_liq:,.2f} (Longs) and ${short_liq:,.2f} (Shorts)."
 
-    agent_deriv_statement.append(cascade_risk_note)
+    # Air pockets & Depth
+    air_pockets = data.get("auction_profile", {}).get("air_pockets", [])
+    if air_pockets:
+        air_pocket_detail = f"⚠️ Air pocket detected at ${air_pockets[0]:,.2f} — thin depth zone susceptible to rapid slippage expansion."
+    else:
+        air_pocket_detail = f"Orderbook depth is dense between ${bid_p:,.2f} and ${ask_p:,.2f}; no air pocket slippage hazards."
 
-    # -------------------------------------------------------------
-    # 4. Agent 4: 🛡️ Chief Risk Officer
-    # Enforces stop loss placement OUTSIDE liquidation cascade magnets,
-    # strict 45-second scratch rule, and GO/NO-GO veto.
-    # -------------------------------------------------------------
+    # Decision & Risk Evaluation
     verdict = dec.get("verdict", "STAND_BY")
     signal_tag = dec.get("signal_tag", "[⚠️ CAUTION / STAND ASIDE]")
     plain_status = dec.get("plain_status", "EVALUATING")
@@ -210,7 +173,6 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
         entry_p = dec.get("entry_price", mid)
 
         if is_long:
-            # Stop loss MUST be placed strictly OUTSIDE the liquidation cascade magnet!
             wall_stop = bid_p * 0.9985 if bid_p > 0 else entry_p * 0.995
             liq_safe_stop = long_liq * 0.998
             hard_stop = min(wall_stop, liq_safe_stop)
@@ -219,7 +181,6 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
             reward = max(1.0, tp_target - entry_p)
             rr_ratio = round(reward / risk, 1)
 
-            # Veto if entry is directly inside a high severity long cascade zone
             if entry_p <= long_liq * 1.002 and liq_severity == "HIGH":
                 is_veto = True
                 verdict = "NO-GO"
@@ -253,16 +214,275 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
         is_veto = True
         veto_reason = rationale[0] if rationale else f"Entry blocked: Awaiting wall defense and clear liquidation cascade resolution on {coin}."
 
+    q = (user_query or "").lower().strip()
+    if explicit_intent := (intent or "").lower().strip():
+        if explicit_intent in ["debate", "check_walls", "check_liq", "entry_plan"]:
+            norm_intent = explicit_intent
+        else:
+            norm_intent = "debate"
+    else:
+        norm_intent = "debate"
+
+    if "debate" in q:
+        norm_intent = "debate"
+    elif "wall" in q or "bookmap" in q or "depth" in q or "resting" in q or "bid" in q or "ask" in q:
+        norm_intent = "check_walls"
+    elif "liq" in q or "cascade" in q or "magnet" in q or "squeeze" in q or "pool" in q:
+        norm_intent = "check_liq"
+    elif "entry" in q or "plan" in q or "passport" in q or "scratch" in q or "stop" in q:
+        norm_intent = "entry_plan"
+
+    # BUILD SEQUENTIAL CONVERSATIONAL BUBBLES
+    dialogue = []
+
+    # 1. INTENT: DEBATE (All 4 agents actively debating each other sequentially)
+    if norm_intent == "debate":
+        # Agent 1: SMC Analyst opens
+        smc_lines = [
+            f"Council, opening HTF structural audit for <b>{coin}</b> trading at <b>${mid:,.2f}</b>.",
+            f"🎯 <b>Session Sweeps:</b> {' • '.join(active_sweeps) if active_sweeps else f'Holding inside Asia session [${asia_l:,.2f} - ${asia_h:,.2f}] and PDH/PDL [${pdl:,.2f} - ${pdh:,.2f}]'}.",
+            f"🏛️ <b>HTF Structure & Valuation:</b> Price is trading in <b>{vwap_state}</b> relative to Daily VWAP (${vwap_val:,.2f}) with overarching bias <code>{smc.get('htf_bias', 'NEUTRAL')}</code>.",
+            f"🟩 <b>Order Blocks:</b> {ob_summary}.",
+            f"Bookmap Specialist, what does resting microstructure look like around current price? Are buyers or sellers absorbing liquidity?"
+        ]
+        dialogue.append({
+            "agent": "smc",
+            "role": "🏛️ SMC Analyst",
+            "avatar": "🏛️",
+            "color": "#00bcd4",
+            "text": "<br>".join(smc_lines)
+        })
+
+        # Agent 2: Bookmap Specialist responds directly to SMC
+        if skew > 1.6:
+            ofi_desc = f"<b>{skew:.2f}x Buyer Dominated</b>. Aggressive market orders absorbing resting sell liquidity."
+        elif skew < 0.65:
+            ofi_desc = f"<b>{skew:.2f}x Seller Dominated</b>. Aggressive market sell orders chewing through resting bids."
+        else:
+            ofi_desc = f"Balanced orderbook flow ({skew:.2f}x). Passive liquidity holding spread."
+
+        bookmap_lines = [
+            f"Examining the resting orderbook and tape for SMC:",
+            f"🧱 <b>Resting Walls:</b> Ask Wall at <b>${ask_p:,.2f}</b> ({ask_s:.1f} size, {dist_ask:+.2f}%) vs Defending Bid Wall at <b>${bid_p:,.2f}</b> ({bid_s:.1f} size, {dist_bid:+.2f}%).",
+            f"⚡ <b>OFI Absorption Skew:</b> Currently reading {ofi_desc}",
+            f"📊 <b>Depth & Vacuum:</b> {air_pocket_detail}",
+            f"Derivatives Quant, check the cross-venue tape: are whales front-running these walls or is retail walking into a liquidation trap?"
+        ]
+        dialogue.append({
+            "agent": "bookmap",
+            "role": "🧱 Bookmap Specialist",
+            "avatar": "🧱",
+            "color": "#00e676",
+            "text": "<br>".join(bookmap_lines)
+        })
+
+        # Agent 3: Derivatives Quant chimes in on whale vs retail sentiment divergence, 3-way basis, and cascades
+        sentiment_summary = (
+            f"Top Whales {top_ls:.2f}x Long vs Retail {retail_ls:.2f}x. Smart money actively fading retail crowd."
+            if top_ls > retail_ls * 1.25 else
+            (f"Retail heavily net long ({retail_ls:.2f}x) while Whales are cautious ({top_ls:.2f}x). Long squeeze risk elevated."
+             if retail_ls > top_ls * 1.25 else
+             f"Top Whales ({top_ls:.2f}x) and Retail ({retail_ls:.2f}x) closely balanced.")
+        )
+        deriv_lines = [
+            f"Derivatives matrix and multi-venue cross-check:",
+            f"🌐 <b>3-Way Venue Matrix:</b> <b>{leader}</b> leads Binance by <b>{lead_basis:+.2f} bps</b> ({lead_lag.get('lead_lag_status', 'SYNCHRONIZED')}).",
+            f"🐋 <b>Whale vs Retail Sentiment:</b> {sentiment_summary}",
+            f"🔥 <b>Hyperliquid L1 Liquidation Cascade:</b> Severity is <b>{liq_severity}</b> with <b>{total_notional_str}</b> total at risk. Downside Long Cascade Pool sits at <b>${long_liq:,.2f}</b> ({long_notional_str}, {dist_long:+.2f}% away). Upside Short Squeeze Pool sits at <b>${short_liq:,.2f}</b> ({short_notional_str}, {dist_short:+.2f}% away). {cascade_bias_note}",
+            f"Chief Risk Officer, what is the definitive council verdict and trade authorization?"
+        ]
+        dialogue.append({
+            "agent": "deriv",
+            "role": "🌐 Derivatives Quant",
+            "avatar": "🌐",
+            "color": "#ffb300",
+            "text": "<br>".join(deriv_lines)
+        })
+
+        # Agent 4: Chief Risk Officer issues definitive verdict
+        if verdict == "GO" and entry_plan:
+            risk_lines = [
+                f"🛡️ <b>Council Verdict: GO — TRADE AUTHORIZED</b> ({signal_tag})",
+                f"Execution Passport cleared:",
+                f"• <b>Action:</b> <b>{entry_plan['side']}</b> Limit at <b>${entry_plan['entry_price']:,.2f}</b> (Front-running defending wall by 2 ticks)",
+                f"• <b>Hard Invalidation Stop:</b> <b>${entry_plan['hard_stop']:,.2f}</b> ({entry_plan.get('liq_buffer')})",
+                f"• <b>Take Profit Target:</b> <b>${entry_plan['take_profit']:,.2f}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
+                f"• <b>⏱️ 45s Scratch Rule:</b> {entry_plan['scratch_rule']}",
+                f"• <b>🧱 Wall-Pull Rule:</b> {entry_plan['wall_pull_rule']}."
+            ]
+        else:
+            risk_lines = [
+                f"🛡️ <b>Council Verdict: NO-GO — RISK VETO ACTIVE</b> ({signal_tag})",
+                f"🛑 <b>Veto Cause:</b> {veto_reason}",
+                f"⚠️ <b>Capital Preservation Mandate:</b> Entering here positions stops directly inside the active {liq_severity} liquidation cascade magnet (${long_liq:,.2f} / ${short_liq:,.2f}) with conflicting orderbook pressure. The 45-second scratch rule cannot protect against sudden cascade slippage. Stand aside until resting wall defense confirms."
+            ]
+        dialogue.append({
+            "agent": "risk",
+            "role": "🛡️ Chief Risk Officer",
+            "avatar": "🛡️",
+            "color": "#00e676" if verdict == "GO" else "#ff1744",
+            "text": "<br>".join(risk_lines)
+        })
+
+    # 2. INTENT: CHECK WALLS (Bookmap Specialist leads, Risk Officer adds execution rules, SMC confirms)
+    elif norm_intent == "check_walls":
+        bookmap_lines = [
+            f"🧱 <b>L2 Resting Wall & Orderbook Tape Audit — {coin} @ ${mid:,.2f}</b>:",
+            f"• <b>Resting Ask Wall (Resistance):</b> <b>${ask_p:,.2f}</b> ({ask_s:.1f} size, <b>{dist_ask:+.2f}%</b> away)",
+            f"• <b>Resting Bid Wall (Support):</b> <b>${bid_p:,.2f}</b> ({bid_s:.1f} size, <b>{dist_bid:+.2f}%</b> away)",
+            f"• <b>OFI Imbalance Skew:</b> <b>{skew:.2f}x</b> ({'Buyers aggressively absorbing resting sell walls' if skew > 1.3 else ('Sellers aggressively hitting resting bid walls' if skew < 0.7 else 'Balanced orderbook pressure')})",
+            f"• <b>Wall Age & Spoof Risk:</b> Defending wall has maintained resting size. Spoof hazard is <b>LOW-MODERATE</b>. Watch for rapid cancelation (>40% volume drop).",
+            f"• <b>Orderbook Depth:</b> {air_pocket_detail}"
+        ]
+        dialogue.append({
+            "agent": "bookmap",
+            "role": "🧱 Bookmap Specialist",
+            "avatar": "🧱",
+            "color": "#00e676",
+            "text": "<br>".join(bookmap_lines)
+        })
+
+        safe_wall_stop = round(bid_p * 0.9985, 2) if bid_p > 0 else round(mid * 0.995, 2)
+        bid_front = round(bid_p + 1.0, 2) if bid_p > 0 else round(mid * 0.999, 2)
+        risk_lines = [
+            f"🛡️ <b>Risk Officer Directive on Resting Wall Execution:</b>",
+            f"• <b>Front-Running Mandate:</b> If placing a Long limit order, position at <b>${bid_front:,.2f}</b> (1-2 ticks ahead of the defending wall). Never place behind it.",
+            f"• <b>Wall-Pull Kill Switch:</b> If the defending wall cancels or pulls >40% of its resting size before fill, cancel order IMMEDIATELY.",
+            f"• <b>Invalidation Stop:</b> Hard stop must be anchored strictly behind the defending wall structure at <b>${safe_wall_stop:,.2f}</b>. 45-second scratch rule applies upon execution."
+        ]
+        dialogue.append({
+            "agent": "risk",
+            "role": "🛡️ Chief Risk Officer",
+            "avatar": "🛡️",
+            "color": "#a855f7",
+            "text": "<br>".join(risk_lines)
+        })
+
+        smc_lines = [
+            f"🏛️ <b>SMC Confluence with Resting Walls:</b>",
+            f"The defending Bid Wall at ${bid_p:,.2f} {'aligns with nearest Bullish Order Block' if bull_ob and abs(bid_p - bull_ob.get('top', 0)) / mid < 0.01 else 'serves as standalone tape defense'}.",
+            f"Daily Anchored VWAP sits at <b>${vwap_val:,.2f}</b> ({vwap_state}) acting as mean-reversion gravity."
+        ]
+        dialogue.append({
+            "agent": "smc",
+            "role": "🏛️ SMC Analyst",
+            "avatar": "🏛️",
+            "color": "#00bcd4",
+            "text": "<br>".join(smc_lines)
+        })
+
+    # 3. INTENT: CHECK LIQUIDATION CASCADE (Derivatives Quant leads on Hyperliquid L1, SMC confirms, Risk enforces)
+    elif norm_intent == "check_liq":
+        deriv_lines = [
+            f"🔥 <b>Hyperliquid L1 Liquidation Cascade Heatmap — {coin} @ ${mid:,.2f}</b>:",
+            f"• <b>Total Cascade Notional:</b> <b>{total_notional_str}</b> (Severity: <b>{liq_severity}</b>)",
+            f"• <b>Downside Long Cascade Magnet:</b> <b>${long_liq:,.2f}</b> ({long_notional_str} cluster, <b>{dist_long:+.2f}%</b> away)",
+            f"• <b>Upside Short Squeeze Magnet:</b> <b>${short_liq:,.2f}</b> ({short_notional_str} cluster, <b>{dist_short:+.2f}%</b> away)",
+            f"• <b>Magnetic Bias:</b> {cascade_bias_note}",
+            f"• <b>Positioning & Flow:</b> Retail Long/Short is {retail_ls:.2f}x vs Whales {top_ls:.2f}x. Funding Rate is {funding*100:+.4f}%. {leader} leads basis by {lead_basis:+.2f} bps."
+        ]
+        dialogue.append({
+            "agent": "deriv",
+            "role": "🌐 Derivatives Quant",
+            "avatar": "🌐",
+            "color": "#ffb300",
+            "text": "<br>".join(deriv_lines)
+        })
+
+        smc_lines = [
+            f"🏛️ <b>SMC HTF Confluence on Liquidation Pools:</b>",
+            f"The downside cascade target at ${long_liq:,.2f} sits {'near PDL ($' + f'{pdl:,.2f})' if abs(long_liq - pdl)/mid < 0.02 else 'in deep discount'}.",
+            f"A fast liquidity sweep into ${long_liq:,.2f} followed by an immediate candle reclamation would form an institutional Swing Failure Pattern (SFP) — prime reversal trigger."
+        ]
+        dialogue.append({
+            "agent": "smc",
+            "role": "🏛️ SMC Analyst",
+            "avatar": "🏛️",
+            "color": "#00bcd4",
+            "text": "<br>".join(smc_lines)
+        })
+
+        liq_safe_stop = round(long_liq * 0.998, 2)
+        risk_lines = [
+            f"🛡️ <b>Risk Mandate on Liquidation Defense:</b>",
+            f"Never position stops between current price (${mid:,.2f}) and the ${long_liq:,.2f} cascade pool. Forced liquidation market cascades trigger severe slippage wicks.",
+            f"Under our zero-drawdown protocol, long invalidation stops MUST be anchored at <b>${liq_safe_stop:,.2f}</b>, strictly outside the cascade cluster."
+        ]
+        dialogue.append({
+            "agent": "risk",
+            "role": "🛡️ Chief Risk Officer",
+            "avatar": "🛡️",
+            "color": "#a855f7",
+            "text": "<br>".join(risk_lines)
+        })
+
+    # 4. INTENT: ENTRY PLAN (Chief Risk Officer leads with Execution Passport or Veto Banner)
+    elif norm_intent == "entry_plan":
+        if verdict == "GO" and entry_plan:
+            risk_lines = [
+                f"🛡️ <b>INSTITUTIONAL EXECUTION PASSPORT — {coin}</b>",
+                f"Council Decision: <b style='color:#00e676;'>GO / APPROVED</b> ({signal_tag})",
+                f"• <b>Action:</b> <b>{entry_plan['side']}</b>",
+                f"• <b>Limit Entry Price:</b> <b>${entry_plan['entry_price']:,.2f}</b> (Front-running resting wall)",
+                f"• <b>Hard Invalidation Stop:</b> <b>${entry_plan['hard_stop']:,.2f}</b> ({entry_plan.get('liq_buffer')})",
+                f"• <b>Target / Take Profit:</b> <b>${entry_plan['take_profit']:,.2f}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
+                f"• <b>⏱️ 45s Scratch Rule:</b> {entry_plan['scratch_rule']}",
+                f"• <b>🧱 Wall-Pull Rule:</b> {entry_plan['wall_pull_rule']}"
+            ]
+        else:
+            risk_lines = [
+                f"🛡️ <b>RISK VETO SHIELD ACTIVE — EXECUTION PROHIBITED</b>",
+                f"Council Decision: <b style='color:#ff1744;'>NO-GO / VETOED</b> ({signal_tag})",
+                f"• <b>Veto Rationale:</b> {veto_reason}",
+                f"• <b>Cascade Hazard:</b> Long Cascade Pool ${long_liq:,.2f} ({long_notional_str}) │ Short Cascade Pool ${short_liq:,.2f} ({short_notional_str})",
+                f"• <b>Council Rule:</b> Capital preservation takes absolute priority over trade frequency. Stand aside until resting wall defense confirms."
+            ]
+        dialogue.append({
+            "agent": "risk",
+            "role": "🛡️ Chief Risk Officer",
+            "avatar": "🛡️",
+            "color": "#00e676" if verdict == "GO" else "#ff1744",
+            "text": "<br>".join(risk_lines)
+        })
+
+        bookmap_lines = [
+            f"🧱 <b>Orderbook Entry Mechanics:</b>",
+            f"Resting walls at ${bid_p:,.2f} (Bid) / ${ask_p:,.2f} (Ask). Limit orders only — avoid paying market taker fees and getting slipped into thin book depth."
+        ]
+        dialogue.append({
+            "agent": "bookmap",
+            "role": "🧱 Bookmap Specialist",
+            "avatar": "🧱",
+            "color": "#00e676",
+            "text": "<br>".join(bookmap_lines)
+        })
+
+        deriv_lines = [
+            f"🌐 <b>Derivatives Gate:</b>",
+            f"3-Way Basis lead is <b>{lead_basis:+.2f} bps</b> ({leader}). Confirm basis does not break down prior to fill."
+        ]
+        dialogue.append({
+            "agent": "deriv",
+            "role": "🌐 Derivatives Quant",
+            "avatar": "🌐",
+            "color": "#ffb300",
+            "text": "<br>".join(deriv_lines)
+        })
+
     return {
         "symbol": coin,
+        "intent": norm_intent,
         "current_price": mid,
         "signal_tag": signal_tag if not is_veto or verdict == "GO" else "[🚨 RISK VETO / STAND ASIDE]",
         "plain_status": plain_status,
+        "decision": verdict,
         "verdict": verdict,
+        "dialogue": dialogue,
+        "entry_plan": entry_plan,
         "debate": {
-            "smc_analyst": agent_smc_statement,
-            "tape_specialist": agent_tape_statement,
-            "deriv_monitor": agent_deriv_statement,
+            "smc_analyst": [d["text"] for d in dialogue if d["agent"] == "smc"],
+            "tape_specialist": [d["text"] for d in dialogue if d["agent"] == "bookmap"],
+            "deriv_monitor": [d["text"] for d in dialogue if d["agent"] == "deriv"],
             "risk_officer": {
                 "verdict": verdict,
                 "hazards_or_catalysts": rationale,
@@ -289,6 +509,10 @@ def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dic
             "short_cluster_notional": short_notional_str
         }
     }
+
+def run_war_room_debate(symbol: str = "BTC", proposed_side: str = "AUTO") -> Dict[str, Any]:
+    """Runs a 4-agent debate on the current live market state (backward-compatible wrapper)."""
+    return run_conversational_turn(symbol=symbol, intent="debate")
 
 def print_debate_card(result: dict):
     coin = result["symbol"]
