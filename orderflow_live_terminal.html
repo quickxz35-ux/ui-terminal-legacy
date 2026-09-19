@@ -27,15 +27,26 @@
 <body class="bg-[#0d1117] antialiased">
   <div class="max-w-[1700px] mx-auto space-y-3">
     
-    <!-- 1. TOP GLOBAL HEADER BAR -->
+    <!-- 1. TOP GLOBAL HEADER BAR (With Active Coin Selector) -->
     <div class="bg-[#131722] border border-[#2a2e39] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
       <div class="flex items-center gap-3">
         <span class="text-xl font-black tracking-wide text-white flex items-center gap-2">
           <span>🏛️</span> WAR ROOM COCKPIT
         </span>
-        <span class="text-xs px-2.5 py-0.5 rounded bg-[#1e222d] border border-[#37474f] text-cyan-400 font-mono font-semibold">
-          BTC / USDT Perp
-        </span>
+
+        <!-- Active Coin Selector -->
+        <div class="flex items-center gap-1.5 bg-[#181c27] border border-[#37474f] rounded-lg px-2.5 py-1">
+          <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Asset:</span>
+          <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-cyan-400 font-bold text-xs focus:outline-none cursor-pointer">
+            <option value="BTC" class="bg-[#131722] text-white" selected>BTC / USDT</option>
+            <option value="SOL" class="bg-[#131722] text-white">SOL / USDT</option>
+            <option value="ETH" class="bg-[#131722] text-white">ETH / USDT</option>
+            <option value="DOGE" class="bg-[#131722] text-white">DOGE / USDT</option>
+            <option value="XRP" class="bg-[#131722] text-white">XRP / USDT</option>
+            <option value="CUSTOM" class="bg-[#131722] text-cyan-300">+ Other Coin...</option>
+          </select>
+        </div>
+
         <span id="topPrice" class="text-xl font-bold font-mono text-[#089981]">$81,128.95</span>
         <span id="liveIndicator" class="text-[11px] px-2 py-0.5 rounded bg-[#1e222d] border border-[#2a2e39] text-gray-400 flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Streaming Live (1.5s)
@@ -93,12 +104,12 @@
           <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39]">
             <div class="flex items-center justify-between text-xs mb-1">
               <span class="font-bold text-gray-300 flex items-center gap-1">
-                <span class="w-1.5 h-1.5 rounded-full bg-[#ff9800]"></span> Hyperliquid Basis
+                <span class="w-1.5 h-1.5 rounded-full bg-[#ff9800]"></span> Basis Lead
               </span>
-              <span class="font-mono font-bold text-[#089981]">+$76.40 Lead</span>
+              <span id="leadBasisText" class="font-mono font-bold text-[#089981]">+$76.40 Lead</span>
             </div>
             <div class="text-[10.5px] text-gray-300 mb-0.5">
-              <span>Status: <b class="text-[#089981]">Hyperliquid Leading Bullish</b></span>
+              <span>Status: <b id="leadStatusText" class="text-[#089981]">Hyperliquid Leading</b></span>
             </div>
             <p class="text-[10px] text-gray-400">Fast money paying up ahead of spot.</p>
           </div>
@@ -136,9 +147,9 @@
         <div class="bg-[#131722] border border-[#2a2e39] rounded-lg p-2.5 text-xs flex items-start gap-2">
           <span class="text-base">🎯</span>
           <div class="space-y-0.5">
-            <div class="font-bold text-white">Current Tactical Gameplan:</div>
-            <p class="text-gray-300 text-[11px] leading-relaxed">
-              Price is currently contesting the resting sell wall. <b>Do NOT short</b> into aggressive bid absorption. Wait for a clean 1-minute close above <b>$81,165</b> to trigger a high-probability breakout Long targeting <b>$81,732 (Asia High)</b> with a protective stop at <b>$81,118</b>.
+            <div class="font-bold text-white">Current Tactical Gameplan (<span class="activeCoinTag">BTC</span>):</div>
+            <p id="gameplanText" class="text-gray-300 text-[11px] leading-relaxed">
+              Price is currently contesting the resting sell wall. <b>Do NOT short</b> into aggressive bid absorption. Wait for a clean 1-minute close above the wall to trigger a high-probability breakout Long targeting Asia High with a tight protective stop behind the bid wall.
             </p>
           </div>
         </div>
@@ -171,7 +182,7 @@
               <span class="text-base">🏛️</span>
               <div>
                 <div class="font-bold text-xs text-white">4-Agent Council Room</div>
-                <div class="text-[10px] text-gray-400">SMC Analyst • Tape Specialist • Derivatives • Risk Officer</div>
+                <div class="text-[10px] text-gray-400">Active Asset: <b class="text-cyan-400 activeCoinTag">BTC</b> • Synchronized Multi-Venue</div>
               </div>
             </div>
             <button onclick="clearChat()" class="text-[10px] text-gray-500 hover:text-gray-300">Clear Chat</button>
@@ -182,29 +193,29 @@
             <!-- Intro Message from Council -->
             <div class="bg-[#1e222d] border border-[#2a2e39] p-2.5 rounded-lg text-gray-300 leading-relaxed">
               <span class="font-bold text-cyan-400">🏛️ Council Moderator:</span><br>
-              Welcome to the War Room Session. All 4 specialist agents are live and synchronized with Binance, Bybit, and Hyperliquid. Ask any question or click a quick action below to debate any setup.
+              Welcome to the War Room Session. All 4 specialist agents are live and analyzing <b class="text-white activeCoinTag">BTC</b>. Click any action below or type a query to debate any coin.
             </div>
           </div>
 
-          <!-- Quick Action Buttons -->
+          <!-- DYNAMIC ACTION CHIPS (Configured for Selected Coin & Scan Another Coin) -->
           <div class="flex flex-wrap gap-1.5 mb-2">
-            <button onclick="sendQuickPrompt('Debate BTC long right now')" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-cyan-300 text-[10.5px]">
-              💬 Debate BTC
+            <button onclick="debateSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-cyan-300 text-[10.5px] font-medium">
+              💬 Debate Selected Coin (<span class="activeCoinTag">BTC</span>)
             </button>
-            <button onclick="sendQuickPrompt('Check defending walls and liquidity on BTC')" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-emerald-300 text-[10.5px]">
-              🛡️ Check Walls
+            <button onclick="checkWallsSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-emerald-300 text-[10.5px] font-medium">
+              🛡️ Check Walls (<span class="activeCoinTag">BTC</span>)
             </button>
-            <button onclick="sendQuickPrompt('What is the position entry plan for BTC?')" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-amber-300 text-[10.5px]">
-              🎯 Entry Plan
+            <button onclick="entryPlanSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-amber-300 text-[10.5px] font-medium">
+              🎯 Entry Plan (<span class="activeCoinTag">BTC</span>)
             </button>
-            <button onclick="sendQuickPrompt('Debate SOL setup')" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-purple-300 text-[10.5px]">
-              🔍 Scan SOL
+            <button onclick="scanAnotherCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#2e1065] border border-purple-500 text-purple-200 text-[10.5px] font-bold hover:bg-purple-900/50 transition">
+              🔍 Scan Another Coin...
             </button>
           </div>
 
           <!-- Interactive Chat Input Form -->
           <form id="chatForm" class="flex gap-2" onsubmit="handleChatSubmit(event)">
-            <input id="chatInput" type="text" placeholder="Ask Council (e.g. 'Debate BTC', 'Is SOL safe to enter?')..."
+            <input id="chatInput" type="text" placeholder="Ask Council (e.g. 'Is this long safe?', 'Debate SOL', 'Check walls')..."
                    class="flex-1 bg-[#181c27] border border-[#2a2e39] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500">
             <button type="submit" id="sendBtn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs transition flex items-center gap-1">
               <span>Send</span> <span>➔</span>
@@ -226,8 +237,9 @@
     const alertContainer = document.getElementById('alertContainer');
     const chatTranscript = document.getElementById('chatTranscript');
     const chatInput = document.getElementById('chatInput');
-    const sendBtn = document.getElementById('sendBtn');
+    const assetSelect = document.getElementById('assetSelect');
 
+    let currentCoin = 'BTC';
     let showWalls = true;
     let showOB = true;
     let showAsia = true;
@@ -242,6 +254,70 @@
     document.getElementById('btnOB').onclick = function() { showOB = !showOB; toggleBtn(this, showOB); draw(); };
     document.getElementById('btnAsia').onclick = function() { showAsia = !showAsia; toggleBtn(this, showAsia); draw(); };
     document.getElementById('btnVWAP').onclick = function() { showVWAP = !showVWAP; toggleBtn(this, showVWAP); draw(); };
+
+    // Update Coin Tag across all buttons and labels
+    function updateCoinTags(coin) {
+      currentCoin = coin.toUpperCase();
+      document.querySelectorAll('.activeCoinTag').forEach(el => el.innerText = currentCoin);
+    }
+
+    // Switch Coin Function
+    function switchCoin(coin) {
+      if (coin === 'CUSTOM') {
+        scanAnotherCoin();
+        return;
+      }
+      updateCoinTags(coin);
+      pollTelemetryAndAlerts();
+    }
+
+    // Scan Another Coin Prompt
+    function scanAnotherCoin() {
+      const custom = prompt('Enter coin symbol to scan and analyze (e.g. SOL, ETH, SUI, DOGE, AVAX, LINK):', '');
+      if (custom && custom.trim().length > 0) {
+        const clean = custom.trim().toUpperCase().replace('USDT', '').replace('PERP', '');
+        
+        // Add to dropdown if not present
+        let exists = false;
+        for (let i = 0; i < assetSelect.options.length; i++) {
+          if (assetSelect.options[i].value === clean) {
+            assetSelect.selectedIndex = i;
+            exists = true;
+            break;
+          }
+        }
+        if (!exists) {
+          const opt = document.createElement('option');
+          opt.value = clean;
+          opt.text = clean + ' / USDT';
+          opt.className = 'bg-[#131722] text-white';
+          assetSelect.add(opt, assetSelect.options.length - 1);
+          assetSelect.value = clean;
+        }
+
+        updateCoinTags(clean);
+        pollTelemetryAndAlerts();
+
+        // Immediately trigger debate for the new coin
+        sendPromptToCouncil(`Scan and debate ${clean} setup right now`);
+      } else {
+        // Reset dropdown back to current coin
+        assetSelect.value = currentCoin;
+      }
+    }
+
+    // Quick Action Functions
+    function debateSelectedCoin() {
+      sendPromptToCouncil(`Debate ${currentCoin} long/short setup right now`);
+    }
+
+    function checkWallsSelectedCoin() {
+      sendPromptToCouncil(`Check defending walls and orderbook liquidity for ${currentCoin}`);
+    }
+
+    function entryPlanSelectedCoin() {
+      sendPromptToCouncil(`What is the exact position entry plan for ${currentCoin}?`);
+    }
 
     // Candlestick Data
     const numBars = 50;
@@ -408,7 +484,7 @@
       const idx = Math.floor((mouseX - 10) / candleW);
       if (idx >= 0 && idx < candles.length) {
         const c = candles[idx];
-        candleInspect.innerHTML = `Bar #${idx+1} │ Open: <b>$${c.open.toFixed(1)}</b> │ High: <b>$${c.high.toFixed(1)}</b> │ Low: <b>$${c.low.toFixed(1)}</b> │ Close: <b>$${c.close.toFixed(1)}</b> │ Vol: <b>${c.vol} BTC</b>`;
+        candleInspect.innerHTML = `Bar #${idx+1} │ Open: <b>$${c.open.toFixed(1)}</b> │ High: <b>$${c.high.toFixed(1)}</b> │ Low: <b>$${c.low.toFixed(1)}</b> │ Close: <b>$${c.close.toFixed(1)}</b> │ Vol: <b>${c.vol}</b>`;
       }
     });
 
@@ -418,7 +494,7 @@
     async function pollTelemetryAndAlerts() {
       if (!window.location.protocol.startsWith('http')) return;
       try {
-        const resp = await fetch('/api/telemetry?symbol=BTC');
+        const resp = await fetch('/api/telemetry?symbol=' + currentCoin);
         if (!resp.ok) return;
         const data = await resp.json();
         
@@ -446,6 +522,17 @@
           // Update Alerts Feed
           if (data.recent_alerts && data.recent_alerts.length > 0) {
             renderAlerts(data.recent_alerts);
+          }
+
+          // Update Levels
+          if (data.levels) {
+            if (data.levels.ask_wall) askWall = data.levels.ask_wall;
+            if (data.levels.bid_wall) bidWall = data.levels.bid_wall;
+            if (data.levels.bull_ob_top) obTop = data.levels.bull_ob_top;
+            if (data.levels.bull_ob_bot) obBottom = data.levels.bull_ob_bot;
+            if (data.levels.asia_high) asiaHigh = data.levels.asia_high;
+            if (data.levels.asia_low) asiaLow = data.levels.asia_low;
+            if (data.levels.vwap) vwap = data.levels.vwap;
           }
 
           // Ticking Candle
@@ -483,10 +570,6 @@
       sendPromptToCouncil(msg);
     }
 
-    function sendQuickPrompt(promptText) {
-      sendPromptToCouncil(promptText);
-    }
-
     async function sendPromptToCouncil(promptText) {
       // 1. Append User Message to Transcript
       const userBubble = `<div class="flex items-start gap-2 justify-end">
@@ -501,7 +584,7 @@
       const thinkId = 'think_' + Date.now();
       const thinkingBubble = `<div id="${thinkId}" class="flex items-start gap-2">
         <div class="bg-[#1e222d] border border-[#2a2e39] p-2.5 rounded-lg text-gray-400 text-xs flex items-center gap-2">
-          <span class="animate-spin">⏳</span> Council is reviewing exchange feeds...
+          <span class="animate-spin">⏳</span> Council is evaluating ${currentCoin}...
         </div>
       </div>`;
       chatTranscript.innerHTML += thinkingBubble;
@@ -511,7 +594,7 @@
         const resp = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: promptText })
+          body: JSON.stringify({ message: promptText, symbol: currentCoin })
         });
         const data = await resp.json();
         

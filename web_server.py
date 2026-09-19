@@ -181,13 +181,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             try:
                 payload = json.loads(body)
                 user_msg = payload.get("message", "").strip()
+                active_sym = payload.get("symbol", "BTC").upper()
                 
-                # Determine requested symbol from message
-                sym = "BTC"
-                for potential in ["SOL", "ETH", "BTC", "XRP", "DOGE", "AVAX", "BNB"]:
-                    if potential in user_msg.upper():
-                        sym = potential
+                # Check if message explicitly mentions a known or typed ticker
+                detected_sym = None
+                tokens = user_msg.upper().replace("?", "").replace(",", "").replace(".", "").split()
+                for t in tokens:
+                    if len(t) in [3, 4, 5] and t in ["BTC", "SOL", "ETH", "DOGE", "XRP", "AVAX", "SUI", "BNB", "LINK", "PEPE", "NEAR", "APT", "ADA", "WIF"]:
+                        detected_sym = t
                         break
+
+                sym = detected_sym if detected_sym else active_sym
 
                 # Run War Room Debate
                 debate_res = run_war_room_debate(symbol=sym)
