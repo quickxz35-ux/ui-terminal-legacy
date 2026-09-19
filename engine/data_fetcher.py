@@ -1,0 +1,972 @@
+"""
+Data Fetcher Module: Multi-Venue Orderbook, Tape, and Derivatives API Client
+Connects to Binance USD-M, Bybit Linear, and Hyperliquid L1 without credentials.
+Supports resilient multi-venue failover and multibook depth aggregation.
+"""
+
+import json
+import time
+import urllib.request
+import urllib.parse
+import concurrent.futures
+from typing import Dict, List, Tuple, Any, Optional
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+}
+
+def clean_symbol(symbol: str) -> Tuple[str, str]:
+    """Returns (base_coin, standard_pair), e.g. ('SOL', 'SOLUSDT')"""
+    s = symbol.upper().replace("/", "").replace("-", "").replace("PERP", "")
+    if s.endswith("USDT"):
+        coin = s[:-4]
+    elif s.endswith("USD"):
+        coin = s[:-3]
+    else:
+        coin = s
+    return coin, f"{coin}USDT"
+
+# -------------------------------------------------------------------------
+# L2 Orderbook Depth Fetchers
+# -------------------------------------------------------------------------
+
+def fetch_bybit_depth(symbol: str = "SOLUSDT", limit: int = 50) -> Tuple[List[List[float]], List[List[float]], float]:
+    """Fetches L2 orderbook from Bybit Linear Perps. Returns (bids, asks, latency_ms)."""
+    _, pair = clean_symbol(symbol)
+    url = f"https://api.bybit.com/v5/market/orderbook?category=linear&symbol={pair}&limit={limit}"
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latency = (time.time() - t0) * 1000
+        res = data.get("result", {})
+        bids = [[float(p), float(q)] for p, q in res.get("b", [])]
+        asks = [[float(p), float(q)] for p, q in res.get("a", [])]
+        return bids, asks, latency
+    except Exception:
+        return [], [], (time.time() - t0) * 1000
+
+def fetch_hyperliquid_depth(symbol: str = "SOL") -> Tuple[List[List[float]], List[List[float]], float]:
+    """Fetches L2 orderbook from Hyperliquid L1 Perps. Returns (bids, asks, latency_ms)."""
+    coin, _ = clean_symbol(symbol)
+    url = "https://api.hyperliquid.xyz/info"
+    payload = json.dumps({"type": "l2Book", "coin": coin}).encode("utf-8")
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", **HEADERS})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latency = (time.time() - t0) * 1000
+        levels = data.get("levels", [[], []])
+        bids = [[float(x["px"]), float(x["sz"])] for x in levels[0]]
+        asks = [[float(x["px"]), float(x["sz"])] for x in levels[1]]
+        return bids, asks, latency
+    except Exception:
+        return [], [], (time.time() - t0) * 1000
+
+def fetch_binance_depth(symbol: str = "SOLUSDT", limit: int = 50) -> Tuple[List[List[float]], List[List[float]], float]:
+    """Fetches L2 orderbook from Binance USD-M Futures. Returns (bids, asks, latency_ms)."""
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/fapi/v1/depth?symbol={pair}&limit={limit}"
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latency = (time.time() - t0) * 1000
+        bids = [[float(p), float(q)] for p, q in data.get("bids", [])]
+        asks = [[float(p), float(q)] for p, q in data.get("asks", [])]
+        return bids, asks, latency
+    except Exception:
+        return [], [], (time.time() - t0) * 1000
+
+def fetch_multibook_depth(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches depth from Bybit, Hyperliquid, and Binance.
+    Aggregates multi-venue depth with resilient failover to eliminate single-venue spoofing.
+    """
+    b_bids, b_asks, b_lat = fetch_bybit_depth(symbol, limit=50)
+    h_bids, h_asks, h_lat = fetch_hyperliquid_depth(symbol)
+    bin_bids, bin_asks, bin_lat = fetch_binance_depth(symbol, limit=50)
+
+    primary = "Bybit"
+    bids = b_bids
+    asks = b_asks
+
+    if not bids and bin_bids:
+        primary = "Binance"
+        bids = bin_bids
+        asks = bin_asks
+    elif not bids and h_bids:
+        primary = "Hyperliquid"
+        bids = h_bids
+        asks = h_asks
+
+    p_bybit = round((b_bids[0][0] + b_asks[0][0]) / 2.0, 4) if (b_bids and b_asks) else 0.0
+    p_hl = round((h_bids[0][0] + h_asks[0][0]) / 2.0, 4) if (h_bids and h_asks) else 0.0
+    p_binance = round((bin_bids[0][0] + bin_asks[0][0]) / 2.0, 4) if (bin_bids and bin_asks) else 0.0
+
+    return {
+        "primary_venue": primary,
+        "primary_bids": bids,
+        "primary_asks": asks,
+        "bybit_mid": p_bybit,
+        "hyperliquid_mid": p_hl,
+        "binance_mid": p_binance,
+        "bybit_available": len(b_bids) > 0,
+        "hyperliquid_available": len(h_bids) > 0,
+        "binance_available": len(bin_bids) > 0,
+        "venue_latencies_ms": {
+            "bybit": round(b_lat, 1),
+            "hyperliquid": round(h_lat, 1),
+            "binance": round(bin_lat, 1)
+        }
+    }
+
+# -------------------------------------------------------------------------
+# Public Trades & Tape Fetchers with Failover
+# -------------------------------------------------------------------------
+
+def fetch_binance_trades(symbol: str = "SOLUSDT", limit: int = 100) -> List[Dict[str, Any]]:
+    """
+    Fetches recent public trades from Binance USD-M Futures.
+    Returns normalized trades ordered NEWEST FIRST:
+    [{"price": float, "size": float, "side": "Buy"|"Sell", "time": ms_timestamp}]
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/fapi/v1/trades?symbol={pair}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        trades = []
+        for t in data:
+            # isBuyerMaker: True -> maker is buyer, taker is seller ('Sell')
+            # isBuyerMaker: False -> maker is seller, taker is buyer ('Buy')
+            side = "Sell" if t.get("isBuyerMaker", False) else "Buy"
+            trades.append({
+                "price": float(t["price"]),
+                "size": float(t.get("qty", t.get("size", 0.0))),
+                "side": side,
+                "time": int(t["time"])
+            })
+        # Ensure chronological order: NEWEST FIRST
+        trades.sort(key=lambda x: x["time"], reverse=True)
+        return trades
+    except Exception:
+        return []
+
+def fetch_bybit_trades(symbol: str = "SOLUSDT", limit: int = 100) -> List[Dict[str, Any]]:
+    """
+    Fetches recent public trades from Bybit Linear Perps.
+    Returns normalized trades ordered NEWEST FIRST.
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://api.bybit.com/v5/market/recent-trade?category=linear&symbol={pair}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        raw = data.get("result", {}).get("list", [])
+        trades = []
+        for t in raw:
+            trades.append({
+                "price": float(t["price"]),
+                "size": float(t["size"]),
+                "side": t["side"], # 'Buy' or 'Sell'
+                "time": int(t["time"])
+            })
+        # Ensure newest first
+        trades.sort(key=lambda x: x["time"], reverse=True)
+        return trades
+    except Exception:
+        return []
+
+def fetch_raw_trades_with_failover(symbol: str = "SOLUSDT", limit: int = 100) -> Tuple[List[Dict[str, Any]], str]:
+    """
+    Resilient failover trade fetcher.
+    Tries Binance USD-M -> Bybit Linear. Returns (trades, venue_name).
+    """
+    # 1. Try Binance
+    trades = fetch_binance_trades(symbol, limit=limit)
+    if trades:
+        return trades, "Binance"
+
+    # 2. Fallback to Bybit
+    trades = fetch_bybit_trades(symbol, limit=limit)
+    if trades:
+        return trades, "Bybit"
+
+    return [], "None"
+
+# -------------------------------------------------------------------------
+# 1-Minute Kline / Candlestick Fetchers with Multi-Venue Failover
+# -------------------------------------------------------------------------
+
+def fetch_binance_klines(symbol: str = "SOLUSDT", interval: str = "1m", limit: int = 30) -> List[Dict[str, Any]]:
+    """
+    Fetches 1m Klines from Binance USD-M Futures:
+    https://fapi.binance.com/fapi/v1/klines?symbol=SOLUSDT&interval=1m&limit=30
+    Returns list of dicts ordered chronologically (OLDEST to NEWEST).
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/fapi/v1/klines?symbol={pair}&interval={interval}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        klines = []
+        for k in data:
+            base_vol = float(k[5])
+            taker_buy_vol = float(k[9])
+            taker_sell_vol = max(0.0, base_vol - taker_buy_vol)
+            klines.append({
+                "open_time": int(k[0]),
+                "open": float(k[1]),
+                "high": float(k[2]),
+                "low": float(k[3]),
+                "close": float(k[4]),
+                "volume": base_vol,
+                "close_time": int(k[6]),
+                "quote_volume": float(k[7]),
+                "trades_count": int(k[8]),
+                "taker_buy_volume": taker_buy_vol,
+                "taker_sell_volume": taker_sell_vol
+            })
+        # Ensure chronological order (oldest to newest)
+        klines.sort(key=lambda x: x["open_time"])
+        return klines
+    except Exception:
+        return []
+
+def fetch_bybit_klines(symbol: str = "SOLUSDT", interval: str = "1", limit: int = 30) -> List[Dict[str, Any]]:
+    """
+    Fetches Klines from Bybit Linear Perps.
+    Fallback when Binance is unavailable.
+    """
+    _, pair = clean_symbol(symbol)
+    bybit_interval_map = {
+        "1m": "1", "5m": "5", "15m": "15", "1h": "60", "60m": "60", "4h": "240", "1d": "D",
+        "1": "1", "5": "5", "15": "15", "60": "60"
+    }
+    bybit_interval = bybit_interval_map.get(str(interval).lower(), interval)
+    interval_ms_map = {
+        "1": 60_000, "1m": 60_000,
+        "5": 300_000, "5m": 300_000,
+        "15": 900_000, "15m": 900_000,
+        "60": 3_600_000, "1h": 3_600_000
+    }
+    dur_ms = interval_ms_map.get(str(interval).lower(), 60_000)
+
+    url = f"https://api.bybit.com/v5/market/kline?category=linear&symbol={pair}&interval={bybit_interval}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        raw = data.get("result", {}).get("list", [])
+        klines = []
+        for k in raw:
+            # Bybit format: [startTime, openPrice, highPrice, lowPrice, closePrice, volume, turnover]
+            vol = float(k[5])
+            klines.append({
+                "open_time": int(k[0]),
+                "open": float(k[1]),
+                "high": float(k[2]),
+                "low": float(k[3]),
+                "close": float(k[4]),
+                "volume": vol,
+                "close_time": int(k[0]) + dur_ms - 1,
+                "quote_volume": float(k[6]),
+                "trades_count": 0,
+                "taker_buy_volume": vol * 0.5, # Estimated neutral split if not broken down
+                "taker_sell_volume": vol * 0.5
+            })
+        klines.sort(key=lambda x: x["open_time"])
+        return klines
+    except Exception:
+        return []
+
+def fetch_hyperliquid_klines(symbol: str = "SOL", interval: str = "1m", limit: int = 30) -> List[Dict[str, Any]]:
+    """
+    Fetches Klines from Hyperliquid L1 Perps.
+    Additional decentralized fallback.
+    """
+    coin, _ = clean_symbol(symbol)
+    url = "https://api.hyperliquid.xyz/info"
+    interval_minutes = {
+        "1m": 1,
+        "5m": 5,
+        "15m": 15,
+        "1h": 60,
+    }.get(str(interval).lower(), 1)
+    start_ms = int((time.time() - (limit + 5) * interval_minutes * 60) * 1000)
+    payload = json.dumps({
+        "type": "candleSnapshot",
+        "req": {"coin": coin, "interval": interval, "startTime": start_ms}
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", **HEADERS})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        klines = []
+        for k in data[-limit:]:
+            vol = float(k.get("v", 0.0))
+            klines.append({
+                "open_time": int(k.get("t", 0)),
+                "open": float(k.get("o", 0.0)),
+                "high": float(k.get("h", 0.0)),
+                "low": float(k.get("l", 0.0)),
+                "close": float(k.get("c", 0.0)),
+                "volume": vol,
+                "close_time": int(k.get("T", 0)),
+                "quote_volume": 0.0,
+                "trades_count": int(k.get("n", 0)),
+                "taker_buy_volume": vol * 0.5,
+                "taker_sell_volume": vol * 0.5
+            })
+        klines.sort(key=lambda x: x["open_time"])
+        return klines
+    except Exception:
+        return []
+
+def fetch_klines_by_interval(
+    symbol: str = "SOLUSDT",
+    interval: str = "1m",
+    limit: int = 60
+) -> Tuple[List[Dict[str, Any]], str]:
+    """
+    Resilient multi-venue failover for multi-timeframe Klines.
+    Supports intervals: "1m", "5m", "15m", "1h".
+    Hierarchy: Binance USD-M -> Bybit Linear -> Hyperliquid L1.
+    Returns (klines_list, venue_source).
+    Each kline dict includes:
+    - open_time, open, high, low, close, volume, taker_buy_volume, taker_sell_volume
+    """
+    valid_intervals = ["1m", "5m", "15m", "1h"]
+    norm_interval = interval.lower()
+    if norm_interval not in valid_intervals:
+        norm_map = {"1": "1m", "5": "5m", "15": "15m", "60": "1h", "1hour": "1h"}
+        norm_interval = norm_map.get(norm_interval, "1m")
+
+    threshold = max(5, min(15, limit // 2))
+
+    # 1. Binance USD-M
+    klines = fetch_binance_klines(symbol, interval=norm_interval, limit=limit)
+    if len(klines) >= threshold:
+        return klines, "Binance"
+
+    # 2. Bybit Linear
+    bybit_iv_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60"}
+    klines = fetch_bybit_klines(symbol, interval=bybit_iv_map.get(norm_interval, "1"), limit=limit)
+    if len(klines) >= threshold:
+        return klines, "Bybit"
+
+    # 3. Hyperliquid L1
+    klines = fetch_hyperliquid_klines(symbol, interval=norm_interval, limit=limit)
+    if len(klines) >= threshold:
+        return klines, "Hyperliquid"
+
+    # Return whatever was retrieved or empty
+    return klines, "None"
+
+def fetch_1m_klines(symbol: str = "SOLUSDT", limit: int = 30) -> Tuple[List[Dict[str, Any]], str]:
+    """
+    Resilient multi-venue failover for 1m Klines.
+    Hierarchy: Binance USD-M -> Bybit Linear -> Hyperliquid L1.
+    Returns (klines_list, venue_source).
+    """
+    return fetch_klines_by_interval(symbol, interval="1m", limit=limit)
+
+# -------------------------------------------------------------------------
+# Binance Long / Short Sentiment Ratios
+# -------------------------------------------------------------------------
+
+def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5m", limit: int = 2) -> Dict[str, Any]:
+    """
+    Fetches top trader long/short position ratio from Binance Futures API:
+    https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=SOLUSDT&period=5m&limit=2
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={pair}&period={period}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data and isinstance(data, list):
+            latest = data[-1]
+            return {
+                "symbol": pair,
+                "top_long_account_pct": round(float(latest.get("longAccount", 0.5)) * 100.0, 2),
+                "top_short_account_pct": round(float(latest.get("shortAccount", 0.5)) * 100.0, 2),
+                "top_long_short_ratio": round(float(latest.get("longShortRatio", 1.0)), 4),
+                "timestamp": int(latest.get("timestamp", 0)),
+                "available": True
+            }
+    except Exception:
+        pass
+    return {
+        "symbol": pair,
+        "top_long_account_pct": 50.0,
+        "top_short_account_pct": 50.0,
+        "top_long_short_ratio": 1.0,
+        "timestamp": 0,
+        "available": False
+    }
+
+def fetch_binance_global_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5m", limit: int = 2) -> Dict[str, Any]:
+    """
+    Fetches global accounts long/short ratio from Binance Futures API:
+    https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=SOLUSDT&period=5m&limit=2
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={pair}&period={period}&limit={limit}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data and isinstance(data, list):
+            latest = data[-1]
+            return {
+                "symbol": pair,
+                "global_long_account_pct": round(float(latest.get("longAccount", 0.5)) * 100.0, 2),
+                "global_short_account_pct": round(float(latest.get("shortAccount", 0.5)) * 100.0, 2),
+                "global_long_short_ratio": round(float(latest.get("longShortRatio", 1.0)), 4),
+                "timestamp": int(latest.get("timestamp", 0)),
+                "available": True
+            }
+    except Exception:
+        pass
+    return {
+        "symbol": pair,
+        "global_long_account_pct": 50.0,
+        "global_short_account_pct": 50.0,
+        "global_long_short_ratio": 1.0,
+        "timestamp": 0,
+        "available": False
+    }
+
+def fetch_long_short_ratios_by_timeframe(symbol: str = "SOLUSDT", timeframe: str = "5m") -> Dict[str, Any]:
+    """
+    Aggregates Top Trader vs. Retail Global Long/Short ratios by timeframe ("5m", "15m", "1h", "4h")
+    from Binance USD-M with resilient period fallback logic.
+    """
+    valid_periods = {
+        "5m": "5m", "5": "5m",
+        "15m": "15m", "15": "15m",
+        "1h": "1h", "60m": "1h", "60": "1h",
+        "4h": "4h", "240m": "4h", "240": "4h"
+    }
+    period = valid_periods.get(str(timeframe).lower(), "5m")
+
+    # Primary fetch with requested period
+    top = fetch_binance_top_long_short_ratio(symbol, period=period, limit=2)
+    glo = fetch_binance_global_long_short_ratio(symbol, period=period, limit=2)
+
+    # Resilient fallback to 5m if requested period returned unavailable and was not 5m
+    if not top.get("available", False) and period != "5m":
+        top = fetch_binance_top_long_short_ratio(symbol, period="5m", limit=2)
+    if not glo.get("available", False) and period != "5m":
+        glo = fetch_binance_global_long_short_ratio(symbol, period="5m", limit=2)
+
+    top_ratio = top.get("top_long_short_ratio", 1.0)
+    glo_ratio = glo.get("global_long_short_ratio", 1.0)
+
+    # Detect institutional vs retail positioning divergence
+    if top_ratio > 1.3 and glo_ratio < 0.9:
+        divergence = "BULLISH_SMART_MONEY_ACCUMULATION"
+    elif top_ratio < 0.8 and glo_ratio > 1.2:
+        divergence = "BEARISH_SMART_MONEY_DISTRIBUTION"
+    elif top_ratio > 1.5 and glo_ratio > 1.5:
+        divergence = "CROWDED_LONGS_SQUEEZE_HAZARD"
+    elif top_ratio < 0.7 and glo_ratio < 0.7:
+        divergence = "CROWDED_SHORTS_SQUEEZE_HAZARD"
+    else:
+        divergence = "BALANCED_POSITIONING"
+
+    _, pair = clean_symbol(symbol)
+    return {
+        "timeframe": period,
+        "symbol": pair,
+        "top_trader": top,
+        "global_account": glo,
+        "top_ls_ratio": top_ratio,
+        "global_ls_ratio": glo_ratio,
+        "top_long_account_pct": top.get("top_long_account_pct", 50.0),
+        "top_short_account_pct": top.get("top_short_account_pct", 50.0),
+        "global_long_account_pct": glo.get("global_long_account_pct", 50.0),
+        "global_short_account_pct": glo.get("global_short_account_pct", 50.0),
+        "positioning_divergence": divergence,
+        "available": top.get("available", False) or glo.get("available", False),
+        "smart_money": {
+            "top_trader_long_pct": top.get("top_long_account_pct", 50.0),
+            "retail_long_pct": glo.get("global_long_account_pct", 50.0),
+            "summary": divergence,
+            "divergence": divergence,
+            "top_trader_ratio": top_ratio,
+            "retail_ratio": glo_ratio
+        },
+        "global_long_short_mtf": {
+            "timeframe": period,
+            "long_pct": glo.get("global_long_account_pct", 50.0),
+            "short_pct": glo.get("global_short_account_pct", 50.0),
+            "ratio": glo_ratio
+        }
+    }
+
+def fetch_long_short_ratios(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Aggregates Top Trader vs. Retail Global Long/Short ratios with sentiment divergence detection.
+    Default 5m timeframe.
+    """
+    return fetch_long_short_ratios_by_timeframe(symbol, timeframe="5m")
+
+def compute_volume_pressure_by_timeframe(symbol: str = "SOLUSDT", timeframe: str = "1m") -> Dict[str, Any]:
+    """
+    Fetches Klines for the specified timeframe ("1m", "5m", "15m", "1h")
+    and calculates volume pressure metrics:
+    - buy_volume, sell_volume, net_volume_delta, buy_volume_pct, sell_volume_pct, dominance_status.
+    """
+    valid_map = {
+        "1m": "1m", "1": "1m",
+        "5m": "5m", "5": "5m",
+        "15m": "15m", "15": "15m",
+        "1h": "1h", "60m": "1h", "60": "1h"
+    }
+    tf = valid_map.get(str(timeframe).lower(), "1m")
+    klines, venue = fetch_klines_by_interval(symbol, interval=tf, limit=30)
+
+    if not klines:
+        return {
+            "timeframe": tf,
+            "buy_volume": 0.0,
+            "sell_volume": 0.0,
+            "net_volume_delta": 0.0,
+            "buy_volume_pct": 50.0,
+            "sell_volume_pct": 50.0,
+            "dominance_status": "BALANCED",
+            "total_volume": 0.0,
+            "kline_venue": venue
+        }
+
+    latest = klines[-1]
+    vol = float(latest.get("volume", 0.0))
+    buy_vol = float(latest.get("taker_buy_volume", 0.0))
+    sell_vol = float(latest.get("taker_sell_volume", 0.0))
+
+    if buy_vol == 0.0 and sell_vol == 0.0 and vol > 0.0:
+        buy_vol = vol * 0.5
+        sell_vol = vol * 0.5
+
+    total_vol = buy_vol + sell_vol
+    if total_vol > 0.0:
+        buy_pct = round((buy_vol / total_vol) * 100.0, 2)
+        sell_pct = round((sell_vol / total_vol) * 100.0, 2)
+    else:
+        buy_pct = 50.0
+        sell_pct = 50.0
+
+    net_delta = round(buy_vol - sell_vol, 4)
+
+    if buy_pct >= 55.0:
+        dominance = "BUYER_DOMINANT"
+    elif sell_pct >= 55.0:
+        dominance = "SELLER_DOMINANT"
+    else:
+        dominance = "BALANCED"
+
+    return {
+        "timeframe": tf,
+        "buy_volume": round(buy_vol, 4),
+        "sell_volume": round(sell_vol, 4),
+        "net_volume_delta": net_delta,
+        "buy_volume_pct": buy_pct,
+        "sell_volume_pct": sell_pct,
+        "dominance_status": dominance,
+        "total_volume": round(total_vol, 4),
+        "kline_venue": venue
+    }
+
+# -------------------------------------------------------------------------
+# Open Interest & Funding Rate Fetchers with Failover
+# -------------------------------------------------------------------------
+
+def fetch_bybit_open_interest(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """Fetches 5m Open Interest snapshots from Bybit to compute 5m OI % Delta."""
+    _, pair = clean_symbol(symbol)
+    url = f"https://api.bybit.com/v5/market/open-interest?category=linear&symbol={pair}&intervalTime=5min&limit=3"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        records = data.get("result", {}).get("list", [])
+        if len(records) >= 2:
+            latest = float(records[0]["openInterest"])
+            prior = float(records[1]["openInterest"])
+            pct_delta = ((latest - prior) / prior) * 100 if prior > 0 else 0.0
+            return {
+                "latest_oi": latest,
+                "prior_oi": prior,
+                "oi_pct_delta_5m": round(pct_delta, 2),
+                "timestamp": int(records[0]["timestamp"]),
+                "venue": "Bybit"
+            }
+        elif len(records) == 1:
+            val = float(records[0]["openInterest"])
+            return {"latest_oi": val, "prior_oi": val, "oi_pct_delta_5m": 0.0, "timestamp": int(records[0]["timestamp"]), "venue": "Bybit"}
+    except Exception:
+        pass
+    return {"latest_oi": 0.0, "prior_oi": 0.0, "oi_pct_delta_5m": 0.0, "timestamp": 0, "venue": "None"}
+
+def fetch_binance_open_interest(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """Fetches Open Interest from Binance USD-M Futures."""
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/fapi/v1/openInterest?symbol={pair}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        oi = float(data.get("openInterest", 0.0))
+        ts = int(data.get("time", 0))
+        return {
+            "latest_oi": oi,
+            "prior_oi": oi,
+            "oi_pct_delta_5m": 0.0,
+            "timestamp": ts,
+            "venue": "Binance"
+        }
+    except Exception:
+        return {"latest_oi": 0.0, "prior_oi": 0.0, "oi_pct_delta_5m": 0.0, "timestamp": 0, "venue": "None"}
+
+def fetch_open_interest_with_failover(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """Fetches Open Interest with primary Bybit (for 5m delta) and Binance fallback."""
+    oi_data = fetch_bybit_open_interest(symbol)
+    if oi_data["latest_oi"] > 0:
+        return oi_data
+    bin_oi = fetch_binance_open_interest(symbol)
+    if bin_oi["latest_oi"] > 0:
+        return bin_oi
+    return oi_data
+
+def fetch_funding_rate(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches funding rate and predicted next rate with Bybit -> Binance failover.
+    """
+    _, pair = clean_symbol(symbol)
+    # 1. Try Bybit
+    url_bybit = f"https://api.bybit.com/v5/market/tickers?category=linear&symbol={pair}"
+    try:
+        req = urllib.request.Request(url_bybit, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        tickers = data.get("result", {}).get("list", [])
+        if tickers:
+            t = tickers[0]
+            return {
+                "funding_rate": float(t.get("fundingRate", 0.0)),
+                "predicted_funding_rate": float(t.get("predictedDeliveryPrice", 0.0) or t.get("fundingRate", 0.0)),
+                "next_funding_time": t.get("nextFundingTime", ""),
+                "turnover_24h": float(t.get("turnover24h", 0.0)),
+                "volume_24h": float(t.get("volume24h", 0.0)),
+                "mark_price": float(t.get("markPrice", 0.0)),
+                "index_price": float(t.get("indexPrice", 0.0)),
+                "venue": "Bybit"
+            }
+    except Exception:
+        pass
+
+    # 2. Try Binance fallback
+    url_binance = f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={pair}"
+    try:
+        req = urllib.request.Request(url_binance, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            t = json.loads(resp.read().decode("utf-8"))
+        if t and "lastFundingRate" in t:
+            return {
+                "funding_rate": float(t.get("lastFundingRate", 0.0)),
+                "predicted_funding_rate": float(t.get("lastFundingRate", 0.0)),
+                "next_funding_time": str(t.get("nextFundingTime", "")),
+                "turnover_24h": 0.0,
+                "volume_24h": 0.0,
+                "mark_price": float(t.get("markPrice", 0.0)),
+                "index_price": float(t.get("indexPrice", 0.0)),
+                "venue": "Binance"
+            }
+    except Exception:
+        pass
+
+    return {"funding_rate": 0.0, "mark_price": 0.0, "index_price": 0.0, "venue": "None"}
+
+# -------------------------------------------------------------------------
+# Rolling Open Interest History & Scalp Feed Metrics
+# -------------------------------------------------------------------------
+
+_OI_CACHE: Dict[str, List[Tuple[float, float]]] = {}
+
+def fetch_open_interest_deltas(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches Open Interest and computes both 1m and 5m OI % Delta.
+    Maintains rolling in-memory snapshots to track real-time 1m shifts.
+    """
+    _, pair = clean_symbol(symbol)
+    base_oi = fetch_open_interest_with_failover(symbol)
+    latest_oi = base_oi.get("latest_oi", 0.0)
+    oi_pct_5m = base_oi.get("oi_pct_delta_5m", 0.0)
+    now = time.time()
+
+    if pair not in _OI_CACHE:
+        _OI_CACHE[pair] = []
+
+    if latest_oi > 0:
+        _OI_CACHE[pair].append((now, latest_oi))
+        # Keep last 15 minutes of snapshots
+        _OI_CACHE[pair] = [(t, v) for t, v in _OI_CACHE[pair] if now - t <= 900]
+
+    # Look for a snapshot approximately 60s ago (between 30s and 90s)
+    history = _OI_CACHE[pair]
+    oi_1m_ago = None
+    for t, v in history:
+        if 30 <= (now - t) <= 90:
+            oi_1m_ago = v
+            break
+
+    if oi_1m_ago and oi_1m_ago > 0 and latest_oi > 0:
+        oi_pct_1m = round(((latest_oi - oi_1m_ago) / oi_1m_ago) * 100.0, 2)
+    else:
+        # Initial call fallback: estimate 1m delta proportional to 5m delta
+        oi_pct_1m = round(oi_pct_5m / 5.0, 2)
+
+    return {
+        "latest_oi": latest_oi,
+        "prior_oi": base_oi.get("prior_oi", latest_oi),
+        "oi_pct_delta_5m": oi_pct_5m,
+        "oi_pct_delta_1m": oi_pct_1m,
+        "timestamp": base_oi.get("timestamp", int(now * 1000)),
+        "venue": base_oi.get("venue", "None")
+    }
+
+def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches Open Interest across multiple timeframes: 5m, 15m, 1h, 4h.
+    Uses Bybit Linear API with Binance Futures failover.
+    """
+    _, pair = clean_symbol(symbol)
+    bybit_map = {"5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h"}
+    out = {
+        "symbol": pair,
+        "venue": "Bybit",
+        "selected": "5m"
+    }
+
+    def _get_bybit_single(tf: str, btf: str):
+        url = f"https://api.bybit.com/v5/market/open-interest?category=linear&symbol={pair}&intervalTime={btf}&limit=3"
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            items = d.get("result", {}).get("list", [])
+            if len(items) >= 2:
+                cur = float(items[0]["openInterest"])
+                prev = float(items[1]["openInterest"])
+                delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
+                return tf, {"oi_delta_pct": delta, "current_oi": cur, "prior_oi": prev}
+            elif len(items) == 1:
+                cur = float(items[0]["openInterest"])
+                return tf, {"oi_delta_pct": 0.0, "current_oi": cur, "prior_oi": cur}
+        except Exception:
+            pass
+        return tf, None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(_get_bybit_single, tf, btf) for tf, btf in bybit_map.items()]
+        for f in concurrent.futures.as_completed(futs):
+            tf, res = f.result()
+            if res is not None:
+                pct = res["oi_delta_pct"]
+                if pct >= 3.0:
+                    st = "⚡ INSTITUTIONAL OI SURGE"
+                elif pct >= 1.0:
+                    st = "📈 ACCUMULATION EXPANSION"
+                elif pct <= -3.0:
+                    st = "🚨 RAPID FLUSH / MASS UNWIND"
+                elif pct <= -1.0:
+                    st = "📉 LIQUIDATION CONTRACTION"
+                else:
+                    st = "⚖️ STABLE OPEN INTEREST"
+                res["status"] = st
+                out[tf] = res
+
+    # If any timeframe missing from Bybit, try Binance failover
+    missing_tfs = [t for t in ["5m", "15m", "1h", "4h"] if t not in out]
+    if missing_tfs:
+        def _get_binance_single(tf: str):
+            url = f"https://fapi.binance.com/futures/data/openInterestHist?symbol={pair}&period={tf}&limit=3"
+            try:
+                req = urllib.request.Request(url, headers=HEADERS)
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    d = json.loads(resp.read().decode("utf-8"))
+                if len(d) >= 2:
+                    cur = float(d[-1]["sumOpenInterest"])
+                    prev = float(d[-2]["sumOpenInterest"])
+                    val = float(d[-1].get("sumOpenInterestValue", 0.0))
+                    delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
+                    return tf, {"oi_delta_pct": delta, "current_oi": cur, "prior_oi": prev, "usd": val}
+            except Exception:
+                pass
+            return tf, None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(_get_binance_single, tf) for tf in missing_tfs]
+            for f in concurrent.futures.as_completed(futs):
+                tf, res = f.result()
+                if res is not None:
+                    pct = res["oi_delta_pct"]
+                    if pct >= 3.0:
+                        st = "⚡ INSTITUTIONAL OI SURGE"
+                    elif pct >= 1.0:
+                        st = "📈 ACCUMULATION EXPANSION"
+                    elif pct <= -3.0:
+                        st = "🚨 RAPID FLUSH / MASS UNWIND"
+                    elif pct <= -1.0:
+                        st = "📉 LIQUIDATION CONTRACTION"
+                    else:
+                        st = "⚖️ STABLE OPEN INTEREST"
+                    res["status"] = st
+                    out[tf] = res
+                    out["venue"] = "Binance"
+
+    # Baseline fallback for any remaining missing
+    for t in ["5m", "15m", "1h", "4h"]:
+        if t not in out:
+            out[t] = {
+                "oi_delta_pct": 0.0,
+                "current_oi": 0.0,
+                "prior_oi": 0.0,
+                "status": "⚖️ STABLE OPEN INTEREST"
+            }
+
+    latest = out.get("5m", {}).get("current_oi", 0.0)
+    out["latest_oi"] = latest
+    return out
+
+def fetch_all_volume_pressures(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches volume pressure for all timeframes in parallel: 1m, 5m, 15m, 1h.
+    """
+    tfs = ["1m", "5m", "15m", "1h"]
+    res = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(compute_volume_pressure_by_timeframe, symbol, tf): tf for tf in tfs}
+        for f in concurrent.futures.as_completed(futs):
+            tf = futs[f]
+            try:
+                res[tf] = f.result()
+            except Exception:
+                res[tf] = {
+                    "timeframe": tf,
+                    "buy_volume": 0.0, "sell_volume": 0.0,
+                    "net_volume_delta": 0.0,
+                    "buy_volume_pct": 50.0, "sell_volume_pct": 50.0,
+                    "dominance_status": "BALANCED"
+                }
+    res["selected"] = "1m"
+    return res
+
+def fetch_all_long_short_ratios(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches long/short ratios for all timeframes in parallel: 5m, 15m, 1h, 4h.
+    """
+    tfs = ["5m", "15m", "1h", "4h"]
+    res = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(fetch_long_short_ratios_by_timeframe, symbol, tf): tf for tf in tfs}
+        for f in concurrent.futures.as_completed(futs):
+            tf = futs[f]
+            try:
+                res[tf] = f.result()
+            except Exception:
+                res[tf] = {
+                    "timeframe": tf,
+                    "global_ls_ratio": 1.0,
+                    "global_long_account_pct": 50.0,
+                    "global_short_account_pct": 50.0,
+                    "positioning_divergence": "BALANCED_POSITIONING"
+                }
+    res["selected"] = "5m"
+    return res
+
+def fetch_1m_scalp_metrics(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches 1m klines and calculates:
+    - 1m Total Volume, Taker Buy Volume, Taker Sell Volume
+    - 1m Relative Volume (RVOL relative to 20-period SMA)
+    - 1m Fast Stochastic (%K, %D with 14-period lookback, 3-period SMA)
+    - Stochastic state (OVERSOLD, OVERBOUGHT, NEUTRAL)
+    """
+    klines, venue = fetch_1m_klines(symbol, limit=25)
+    if not klines or len(klines) < 5:
+        return {
+            "volume_1m": 0.0,
+            "buy_volume_1m": 0.0,
+            "sell_volume_1m": 0.0,
+            "rvol_1m": 1.0,
+            "stoch_k_1m": 50.0,
+            "stoch_d_1m": 50.0,
+            "stoch_state": "NEUTRAL",
+            "kline_venue": venue
+        }
+
+    latest = klines[-1]
+    vol_1m = float(latest.get("volume", 0.0))
+    buy_vol_1m = float(latest.get("taker_buy_volume", vol_1m * 0.5))
+    sell_vol_1m = float(latest.get("taker_sell_volume", vol_1m - buy_vol_1m))
+
+    # Calculate RVOL against past 20 bars
+    past_vols = [float(k.get("volume", 0.0)) for k in klines[:-1]]
+    avg_vol = (sum(past_vols) / len(past_vols)) if past_vols else vol_1m
+    rvol = round(vol_1m / max(0.001, avg_vol), 2) if avg_vol > 0 else 1.0
+
+    # Calculate 14-period Stochastic
+    lookback = min(14, len(klines))
+    recent = klines[-lookback:]
+    highs = [float(k["high"]) for k in recent]
+    lows = [float(k["low"]) for k in recent]
+    hh = max(highs)
+    ll = min(lows)
+    current_close = float(latest["close"])
+
+    if hh > ll:
+        stoch_k = round(((current_close - ll) / (hh - ll)) * 100.0, 1)
+    else:
+        stoch_k = 50.0
+
+    # 3-period %D smoothing
+    stoch_k_list = []
+    for i in range(max(0, len(klines) - 3), len(klines)):
+        sub = klines[max(0, i - lookback + 1): i + 1]
+        sub_hh = max([float(x["high"]) for x in sub])
+        sub_ll = min([float(x["low"]) for x in sub])
+        c = float(klines[i]["close"])
+        val = ((c - sub_ll) / (sub_hh - sub_ll) * 100.0) if sub_hh > sub_ll else 50.0
+        stoch_k_list.append(val)
+
+    stoch_d = round(sum(stoch_k_list) / len(stoch_k_list), 1) if stoch_k_list else stoch_k
+
+    if stoch_k >= 80.0:
+        stoch_state = "OVERBOUGHT"
+    elif stoch_k <= 20.0:
+        stoch_state = "OVERSOLD"
+    else:
+        stoch_state = "NEUTRAL"
+
+    return {
+        "volume_1m": round(vol_1m, 2),
+        "buy_volume_1m": round(buy_vol_1m, 2),
+        "sell_volume_1m": round(sell_vol_1m, 2),
+        "rvol_1m": rvol,
+        "stoch_k_1m": stoch_k,
+        "stoch_d_1m": stoch_d,
+        "stoch_state": stoch_state,
+        "kline_venue": venue
+    }
+

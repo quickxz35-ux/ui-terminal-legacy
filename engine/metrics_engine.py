@@ -1,0 +1,823 @@
+"""
+Metrics Engine Module: Quantitative Orderbook, Tape, and Microstructure Calculations
+Synthesizes the Bookmap 63-Lesson Knowledge Base:
+- Order Book Skew (OFI) across 5, 10, 20 ticks
+- Microprice (Volume-Weighted Fair Value) & Spread Deviation
+- Effort vs. Result (Absorption Index = Taker Vol / Ticks Displaced)
+- CVD Acceleration (d²Δ/dt²) & Delta Flip
+- Relative Volume Bubble Clustering
+- Iceberg Reload Ratio (V_executed / V_visible)
+- 1-Minute Microstructure & Momentum Matrix:
+  * 1m Buy vs. Sell Volume Ratio
+  * 1m RVOL (Current 1m volume / 20-period average 1m volume)
+  * 1m Stochastic Oscillator (14-period Fast %K, %D)
+  * 1m Local High & Local Low (over last 15 candles)
+- Microprice Divergence Trap (WALL_BREAK_HAZARD)
+- Sweep Velocity & Flow Toxicity Filter (TOXIC_SWEEP_IN_PROGRESS: >= 4 ticks in < 150ms)
+- Persistent Rolling Memory Buffer (60-snapshot log, wall cancel protection, burst rhythm)
+"""
+
+import math
+import time
+from collections import deque
+from typing import Dict, List, Tuple, Any, Optional
+
+# Persistent wall cache to measure wall age (seconds) and cancellation velocity
+_WALL_CACHE: Dict[str, Dict[str, Any]] = {}
+
+# -------------------------------------------------------------------------
+# Persistent Rolling Memory Buffer (60 Snapshots per Symbol)
+# -------------------------------------------------------------------------
+
+class RollingMemoryBuffer:
+    """
+    Maintains a rolling history log of the last 60 market snapshots per symbol.
+    Ensures metrics are NEVER wiped if a wall cancels.
+    Tracks trade burst rhythm (e.g. bursts every 30s vs 3 mins).
+    """
+    def __init__(self, maxlen: int = 60):
+        self.maxlen = maxlen
+        self._history: Dict[str, deque] = {}
+        self._last_walls: Dict[str, Dict[str, Any]] = {}
+        self._burst_timestamps: Dict[str, deque] = {}
+        self._canceled_walls_history: Dict[str, List[Dict[str, Any]]] = {}
+
+    def _get_history(self, symbol: str) -> deque:
+        if symbol not in self._history:
+            self._history[symbol] = deque(maxlen=self.maxlen)
+        return self._history[symbol]
+
+    def _get_bursts(self, symbol: str) -> deque:
+        if symbol not in self._burst_timestamps:
+            self._burst_timestamps[symbol] = deque(maxlen=30)
+        return self._burst_timestamps[symbol]
+
+    def record_snapshot(self, symbol: str, metrics: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Appends a snapshot into the 60-slot rolling buffer.
+        Detects wall cancellations and tracks trade burst rhythms.
+        """
+        now = time.time()
+        sym = symbol.upper()
+        history = self._get_history(sym)
+        bursts = self._get_bursts(sym)
+
+        # 1. Inspect Wall Changes & Detect Wall Cancellations
+        current_bid_wall = metrics.get("major_bid_wall", {})
+        current_ask_wall = metrics.get("major_ask_wall", {})
+
+        last_known = self._last_walls.get(sym, {})
+        last_bid = last_known.get("bid_wall")
+        last_ask = last_known.get("ask_wall")
+
+        canceled_events: List[Dict[str, Any]] = []
+
+        # Check if previous real bid wall vanished or shrank > 50%
+        if last_bid and last_bid.get("qty", 0) > 0 and last_bid.get("status") in ["CONFIRMED_REAL", "STABLE"]:
+            bid_px = last_bid.get("price", 0.0)
+            curr_bid_px = current_bid_wall.get("price", 0.0)
+            curr_bid_qty = current_bid_wall.get("qty", 0.0)
+
+            # If the current top wall price changed or size dropped by > 50%
+            if abs(curr_bid_px - bid_px) > 0.05 or curr_bid_qty < (last_bid["qty"] * 0.5):
+                cancel_event = {
+                    "wall_side": "BID",
+                    "price": bid_px,
+                    "previous_qty": last_bid["qty"],
+                    "lifetime_sec": last_bid.get("age_seconds", 0),
+                    "canceled_at": now,
+                    "reason": "WALL_VANISHED_OR_SHRUNK_OVER_50PCT"
+                }
+                canceled_events.append(cancel_event)
+                if sym not in self._canceled_walls_history:
+                    self._canceled_walls_history[sym] = []
+                self._canceled_walls_history[sym].append(cancel_event)
+                # Keep last 10 canceled walls
+                self._canceled_walls_history[sym] = self._canceled_walls_history[sym][-10:]
+
+        # Update last known walls
+        self._last_walls[sym] = {
+            "bid_wall": current_bid_wall.copy() if current_bid_wall else last_bid,
+            "ask_wall": current_ask_wall.copy() if current_ask_wall else last_ask,
+            "updated_at": now
+        }
+
+        # 2. Track Trade Burst Events
+        # High burst triggered by high trades/sec, high RVOL, or HIGH_BURST clustering
+        tps = metrics.get("trades_per_second", 0.0)
+        clustering = metrics.get("bubble_clustering", "NORMAL")
+        rvol = metrics.get("rvol_1m", 1.0)
+
+        is_burst = (clustering == "HIGH_BURST" or tps >= 12.0 or rvol >= 1.8)
+        if is_burst:
+            # Avoid recording bursts within 5 seconds of the last recorded burst
+            if not bursts or (now - bursts[-1]) >= 5.0:
+                bursts.append(now)
+
+        # 3. Compute Burst Rhythm Interval
+        rhythm_info = self.calculate_burst_rhythm(sym)
+
+        # 4. Snapshot record
+        snapshot = {
+            "timestamp": now,
+            "mid_price": metrics.get("mid_price", 0.0),
+            "microprice": metrics.get("microprice", 0.0),
+            "skew_top10": metrics.get("skew_top10", 1.0),
+            "net_delta": metrics.get("net_delta", 0.0),
+            "delta_acceleration": metrics.get("delta_acceleration", 0.0),
+            "absorption_index": metrics.get("absorption_index", 0.0),
+            "trades_per_second": tps,
+            "rvol_1m": rvol,
+            "major_bid_wall": current_bid_wall,
+            "major_ask_wall": current_ask_wall,
+            "wall_break_hazard": metrics.get("wall_break_hazard", False),
+            "toxic_sweep": metrics.get("toxic_sweep_in_progress", False)
+        }
+        history.append(snapshot)
+
+        # Clean recent canceled walls (within last 60 seconds)
+        recent_cancels = [
+            c for c in self._canceled_walls_history.get(sym, [])
+            if (now - c["canceled_at"]) <= 60.0
+        ]
+        self._canceled_walls_history[sym] = recent_cancels
+
+        return {
+            "buffer_depth": len(history),
+            "burst_rhythm": rhythm_info["rhythm_label"],
+            "avg_burst_interval_sec": rhythm_info["avg_interval_sec"],
+            "total_bursts_logged": len(bursts),
+            "time_since_last_burst_sec": rhythm_info["time_since_last_burst_sec"],
+            "recent_canceled_walls": recent_cancels,
+            "has_recent_bid_wall_pull": any(c["wall_side"] == "BID" for c in recent_cancels),
+            "last_known_bid_wall": self._last_walls[sym].get("bid_wall"),
+            "last_known_ask_wall": self._last_walls[sym].get("ask_wall")
+        }
+
+    def calculate_burst_rhythm(self, symbol: str) -> Dict[str, Any]:
+        """
+        Calculates trade burst interval rhythm (e.g. bursts every 30s vs 3 mins).
+        """
+        sym = symbol.upper()
+        bursts = list(self._get_bursts(sym))
+        now = time.time()
+
+        if not bursts:
+            return {
+                "rhythm_label": "QUIET_CONTINUOUS",
+                "avg_interval_sec": 0.0,
+                "time_since_last_burst_sec": 999.0
+            }
+
+        time_since_last = round(now - bursts[-1], 1)
+
+        if len(bursts) < 2:
+            return {
+                "rhythm_label": "INITIAL_BURST_RECORDED",
+                "avg_interval_sec": 0.0,
+                "time_since_last_burst_sec": time_since_last
+            }
+
+        # Calculate deltas between consecutive bursts
+        intervals = [bursts[i] - bursts[i - 1] for i in range(1, len(bursts))]
+        avg_interval = sum(intervals) / len(intervals)
+
+        if avg_interval <= 45.0:
+            label = "BURSTS_EVERY_30S"
+        elif avg_interval <= 100.0:
+            label = "BURSTS_EVERY_1M"
+        elif avg_interval <= 220.0:
+            label = "BURSTS_EVERY_3M"
+        else:
+            label = "SPORADIC_BURSTS"
+
+        return {
+            "rhythm_label": label,
+            "avg_interval_sec": round(avg_interval, 1),
+            "time_since_last_burst_sec": time_since_last
+        }
+
+    def get_history(self, symbol: str) -> List[Dict[str, Any]]:
+        """Returns the list of recorded snapshots for a symbol."""
+        return list(self._get_history(symbol.upper()))
+
+    def clear(self, symbol: Optional[str] = None):
+        """Clears buffer for testing or reset."""
+        if symbol:
+            sym = symbol.upper()
+            if sym in self._history:
+                self._history[sym].clear()
+            if sym in self._burst_timestamps:
+                self._burst_timestamps[sym].clear()
+            if sym in self._canceled_walls_history:
+                self._canceled_walls_history[sym].clear()
+            if sym in self._last_walls:
+                del self._last_walls[sym]
+        else:
+            self._history.clear()
+            self._burst_timestamps.clear()
+            self._canceled_walls_history.clear()
+            self._last_walls.clear()
+
+# Global Singleton Rolling Memory Buffer
+_GLOBAL_ROLLING_BUFFER = RollingMemoryBuffer(maxlen=60)
+
+def get_rolling_buffer() -> RollingMemoryBuffer:
+    """Returns the global persistent rolling memory buffer."""
+    return _GLOBAL_ROLLING_BUFFER
+
+def update_rolling_memory(symbol: str, metrics: Dict[str, Any]) -> Dict[str, Any]:
+    """Helper to record snapshot into the global rolling memory buffer."""
+    return _GLOBAL_ROLLING_BUFFER.record_snapshot(symbol, metrics)
+
+# -------------------------------------------------------------------------
+# Pillar 1: Orderbook Microstructure & L2 Metrics
+# -------------------------------------------------------------------------
+
+def calculate_order_book_skew(bids: List[List[float]], asks: List[List[float]]) -> Dict[str, float]:
+    """
+    Computes Order Book Skew Ratio (OFI) across top 5, 10, 20 ticks.
+    Skew = sum(Bids) / sum(Asks).
+    > 2.0 = Strong Bid Pressure | < 0.5 = Strong Ask Pressure.
+    """
+    if not bids or not asks:
+        return {"skew_top5": 1.0, "skew_top10": 1.0, "skew_top20": 1.0, "bid_vol_top10": 0.0, "ask_vol_top10": 0.0}
+
+    def sum_vol(book: List[List[float]], n: int) -> float:
+        return sum(x[1] for x in book[:n])
+
+    bid5 = sum_vol(bids, 5)
+    ask5 = sum_vol(asks, 5)
+    bid10 = sum_vol(bids, 10)
+    ask10 = sum_vol(asks, 10)
+    bid20 = sum_vol(bids, 20)
+    ask20 = sum_vol(asks, 20)
+
+    skew5 = round(bid5 / ask5, 2) if ask5 > 0 else 9.99
+    skew10 = round(bid10 / ask10, 2) if ask10 > 0 else 9.99
+    skew20 = round(bid20 / ask20, 2) if ask20 > 0 else 9.99
+
+    return {
+        "skew_top5": skew5,
+        "skew_top10": skew10,
+        "skew_top20": skew20,
+        "bid_vol_top10": round(bid10, 2),
+        "ask_vol_top10": round(ask10, 2)
+    }
+
+def calculate_microprice(bids: List[List[float]], asks: List[List[float]]) -> Dict[str, float]:
+    """
+    Computes Volume-Weighted Microprice (Fair Value) from top of book.
+    Microprice = (P_bid * Q_ask + P_ask * Q_bid) / (Q_bid + Q_ask)
+    Positive spread deviation implies institutional buy pressure.
+    """
+    if not bids or not asks:
+        return {"microprice": 0.0, "mid_price": 0.0, "spread": 0.0, "spread_deviation_bps": 0.0}
+
+    best_bid, bid_qty = bids[0][0], bids[0][1]
+    best_ask, ask_qty = asks[0][0], asks[0][1]
+    mid = (best_bid + best_ask) / 2.0
+    spread = best_ask - best_bid
+
+    tot_qty = bid_qty + ask_qty
+    if tot_qty > 0:
+        micro = (best_bid * ask_qty + best_ask * bid_qty) / tot_qty
+    else:
+        micro = mid
+
+    dev_bps = ((micro - mid) / mid) * 10000 if mid > 0 else 0.0
+    return {
+        "microprice": round(micro, 4),
+        "mid_price": round(mid, 4),
+        "spread": round(spread, 4),
+        "spread_deviation_bps": round(dev_bps, 2)
+    }
+
+def analyze_resting_walls(symbol: str, bids: List[List[float]], asks: List[List[float]]) -> Dict[str, Any]:
+    """
+    Identifies major institutional resting bid/ask walls within 1.5% of price.
+    Calculates Wall Persistence / Age (seconds) and flags spoofing/flashing orders.
+    Preserves historical walls even if current book dips.
+    """
+    if not bids or not asks:
+        return {}
+
+    mid = (bids[0][0] + asks[0][0]) / 2.0
+    # Average level size for baseline
+    avg_bid_sz = sum(x[1] for x in bids[:30]) / max(1, min(30, len(bids)))
+    avg_ask_sz = sum(x[1] for x in asks[:30]) / max(1, min(30, len(asks)))
+
+    # Find maximum bid wall and ask wall (threshold >= 2.2x average)
+    major_bids = [x for x in bids if x[1] >= avg_bid_sz * 2.2 and abs(x[0] - mid)/mid <= 0.015]
+    major_asks = [x for x in asks if x[1] >= avg_ask_sz * 2.2 and abs(x[0] - mid)/mid <= 0.015]
+
+    top_bid_wall = max(major_bids, key=lambda x: x[1]) if major_bids else bids[0]
+    top_ask_wall = max(major_asks, key=lambda x: x[1]) if major_asks else asks[0]
+
+    now = time.time()
+    cache_key_bid = f"{symbol}_bid_{round(top_bid_wall[0], 2)}"
+    cache_key_ask = f"{symbol}_ask_{round(top_ask_wall[0], 2)}"
+
+    # Track persistence
+    if cache_key_bid not in _WALL_CACHE:
+        _WALL_CACHE[cache_key_bid] = {"first_seen": now, "last_seen": now, "max_qty": top_bid_wall[1]}
+    else:
+        _WALL_CACHE[cache_key_bid]["last_seen"] = now
+        _WALL_CACHE[cache_key_bid]["max_qty"] = max(_WALL_CACHE[cache_key_bid]["max_qty"], top_bid_wall[1])
+
+    if cache_key_ask not in _WALL_CACHE:
+        _WALL_CACHE[cache_key_ask] = {"first_seen": now, "last_seen": now, "max_qty": top_ask_wall[1]}
+    else:
+        _WALL_CACHE[cache_key_ask]["last_seen"] = now
+        _WALL_CACHE[cache_key_ask]["max_qty"] = max(_WALL_CACHE[cache_key_ask]["max_qty"], top_ask_wall[1])
+
+    bid_age_sec = int(now - _WALL_CACHE[cache_key_bid]["first_seen"])
+    ask_age_sec = int(now - _WALL_CACHE[cache_key_ask]["first_seen"])
+
+    max_bid_qty = _WALL_CACHE[cache_key_bid]["max_qty"]
+    bid_pull_pct = round(((max_bid_qty - top_bid_wall[1]) / max_bid_qty) * 100.0, 1) if max_bid_qty > 0 else 0.0
+
+    max_ask_qty = _WALL_CACHE[cache_key_ask]["max_qty"]
+    ask_pull_pct = round(((max_ask_qty - top_ask_wall[1]) / max_ask_qty) * 100.0, 1) if max_ask_qty > 0 else 0.0
+
+    # Classification: Age >= 45s -> Real Institutional Shelf
+    bid_status = "CONFIRMED_REAL" if bid_age_sec >= 45 else ("STABLE" if bid_age_sec >= 15 else "NEW_OR_FLASHING")
+    ask_status = "CONFIRMED_REAL" if ask_age_sec >= 45 else ("STABLE" if ask_age_sec >= 15 else "NEW_OR_FLASHING")
+
+    # Tick size estimate
+    tick_size = round(abs(bids[0][0] - bids[1][0]), 4) if len(bids) > 1 else 0.01
+
+    return {
+        "major_bid_wall": {
+            "price": top_bid_wall[0],
+            "qty": round(top_bid_wall[1], 2),
+            "multiple_of_avg": round(top_bid_wall[1] / max(0.001, avg_bid_sz), 1),
+            "distance_pct": round(((top_bid_wall[0] - mid) / mid) * 100, 2),
+            "age_seconds": bid_age_sec,
+            "status": bid_status,
+            "pull_pct": bid_pull_pct
+        },
+        "major_ask_wall": {
+            "price": top_ask_wall[0],
+            "qty": round(top_ask_wall[1], 2),
+            "multiple_of_avg": round(top_ask_wall[1] / max(0.001, avg_ask_sz), 1),
+            "distance_pct": round(((top_ask_wall[0] - mid) / mid) * 100, 2),
+            "age_seconds": ask_age_sec,
+            "status": ask_status,
+            "pull_pct": ask_pull_pct
+        },
+        "estimated_tick_size": tick_size
+    }
+
+# -------------------------------------------------------------------------
+# Microprice Divergence Trap (WALL_BREAK_HAZARD)
+# -------------------------------------------------------------------------
+
+def detect_microprice_divergence_trap(
+    micro_metrics: Dict[str, float],
+    wall_metrics: Dict[str, Any]
+) -> Dict[str, Any]:
+    """
+    Microprice Divergence Trap:
+    If P_micro < Mid while a large bid wall is resting -> Flag WALL_BREAK_HAZARD (veto long).
+    If P_micro > Mid while a large ask wall is resting -> Flag ASK_WALL_BREAK_HAZARD (veto short).
+
+    Rationale: When aggressive selling overwhelms best bid queue, Microprice tilts below Mid
+    despite a resting bid shelf beneath. This divergence indicates the wall is being penetrated
+    or is about to cancel, causing a 'trapdoor flush'.
+    """
+    microprice = micro_metrics.get("microprice", 0.0)
+    mid_price = micro_metrics.get("mid_price", 0.0)
+    bid_wall = wall_metrics.get("major_bid_wall", {})
+    ask_wall = wall_metrics.get("major_ask_wall", {})
+
+    wall_break_hazard = False
+    ask_wall_break_hazard = False
+    reasons = []
+
+    # Check Bid Wall Break Hazard (Veto Long)
+    if bid_wall and bid_wall.get("multiple_of_avg", 0) >= 1.5 and abs(bid_wall.get("distance_pct", 99)) <= 1.5:
+        # Microprice leaning lower into the resting bid wall
+        if microprice < mid_price - 1e-4:
+            wall_break_hazard = True
+            reasons.append(
+                f"WALL_BREAK_HAZARD: Microprice (${microprice}) < Mid (${mid_price}) into resting Bid Wall "
+                f"${bid_wall.get('price')} ({bid_wall.get('qty')} sz). Orderbook leaning down, high probability of wall collapse."
+            )
+
+    # Check Ask Wall Break Hazard (Veto Short)
+    if ask_wall and ask_wall.get("multiple_of_avg", 0) >= 1.5 and abs(ask_wall.get("distance_pct", 99)) <= 1.5:
+        # Microprice leaning higher into the resting ask wall
+        if microprice > mid_price + 1e-4:
+            ask_wall_break_hazard = True
+            reasons.append(
+                f"ASK_WALL_BREAK_HAZARD: Microprice (${microprice}) > Mid (${mid_price}) into resting Ask Wall "
+                f"${ask_wall.get('price')} ({ask_wall.get('qty')} sz). Orderbook leaning up, high probability of upward squeeze."
+            )
+
+    return {
+        "wall_break_hazard": wall_break_hazard,
+        "ask_wall_break_hazard": ask_wall_break_hazard,
+        "veto_long_divergence": wall_break_hazard,
+        "veto_short_divergence": ask_wall_break_hazard,
+        "hazard_reasons": reasons
+    }
+
+# -------------------------------------------------------------------------
+# Sweep Velocity & Flow Toxicity Filter (TOXIC_SWEEP_IN_PROGRESS)
+# -------------------------------------------------------------------------
+
+def detect_sweep_velocity_and_toxicity(
+    trades: List[Dict[str, Any]],
+    tick_size: float = 0.01
+) -> Dict[str, Any]:
+    """
+    Sweep Velocity & Flow Toxicity Filter:
+    Detects if >= 4 ticks are swept in < 150ms -> Flags TOXIC_SWEEP_IN_PROGRESS.
+    Computes sweep direction (BUY_SWEEP vs SELL_SWEEP) and ticks-per-second velocity.
+    """
+    if not trades or len(trades) < 2:
+        return {
+            "toxic_sweep_in_progress": False,
+            "sweep_direction": "NONE",
+            "ticks_swept": 0,
+            "sweep_duration_ms": 0,
+            "sweep_velocity_ticks_per_sec": 0.0,
+            "toxicity_state": "BENIGN"
+        }
+
+    # Normalize trades chronologically (oldest to newest)
+    sorted_trades = sorted(trades, key=lambda x: x["time"])
+    t_latest = sorted_trades[-1]["time"]
+    t_size = max(0.0001, tick_size)
+
+    toxic_sweep = False
+    max_ticks_swept = 0
+    sweep_direction = "NONE"
+    sweep_duration_ms = 0
+    sweep_velocity = 0.0
+
+    # Sliding window over trades within 150ms
+    n = len(sorted_trades)
+    for i in range(n):
+        for j in range(i + 1, n):
+            dt_ms = sorted_trades[j]["time"] - sorted_trades[i]["time"]
+            if dt_ms > 150:
+                break # exceeded 150ms window
+
+            prices = [t["price"] for t in sorted_trades[i:j+1]]
+            p_min, p_max = min(prices), max(prices)
+            ticks = round((p_max - p_min) / t_size)
+
+            if ticks >= 4 and ticks > max_ticks_swept:
+                # Check recency: must be within last 4000ms of latest trade to be active
+                is_active = (t_latest - sorted_trades[j]["time"]) <= 4000
+                if is_active:
+                    toxic_sweep = True
+                    max_ticks_swept = ticks
+                    sweep_duration_ms = max(1, dt_ms)
+                    sweep_velocity = round((ticks / sweep_duration_ms) * 1000.0, 1)
+
+                    # Determine direction
+                    p_start = sorted_trades[i]["price"]
+                    p_end = sorted_trades[j]["price"]
+                    if p_end < p_start:
+                        sweep_direction = "SELL_SWEEP"
+                    elif p_end > p_start:
+                        sweep_direction = "BUY_SWEEP"
+                    else:
+                        sell_vol = sum(t["size"] for t in sorted_trades[i:j+1] if t["side"] == "Sell")
+                        buy_vol = sum(t["size"] for t in sorted_trades[i:j+1] if t["side"] == "Buy")
+                        sweep_direction = "SELL_SWEEP" if sell_vol > buy_vol else "BUY_SWEEP"
+
+    return {
+        "toxic_sweep_in_progress": toxic_sweep,
+        "sweep_direction": sweep_direction,
+        "ticks_swept": max_ticks_swept,
+        "sweep_duration_ms": sweep_duration_ms,
+        "sweep_velocity_ticks_per_sec": sweep_velocity,
+        "toxicity_state": "TOXIC_SWEEP_ACTIVE" if toxic_sweep else "BENIGN",
+        "veto_counter_trend": toxic_sweep
+    }
+
+# -------------------------------------------------------------------------
+# 1-Minute Microstructure & Momentum Matrix
+# -------------------------------------------------------------------------
+
+def calculate_1m_microstructure_matrix(
+    klines: List[Dict[str, Any]],
+    recent_trades: Optional[List[Dict[str, Any]]] = None
+) -> Dict[str, Any]:
+    """
+    1-Minute Microstructure & Momentum Matrix:
+    1. 1m Buy vs. Sell Volume Ratio & Dominance
+    2. 1m RVOL (Relative Volume = Current 1m volume / 20-period average 1m volume)
+    3. 1m Stochastic Oscillator (14-period Fast %K, %D)
+    4. 1m Local High & Local Low (over last 15 candles)
+    """
+    default_matrix = {
+        "buy_volume_1m": 0.0,
+        "sell_volume_1m": 0.0,
+        "buy_sell_ratio_1m": 1.0,
+        "volume_dominance": "BALANCED",
+        "current_1m_volume": 0.0,
+        "avg_20_volume": 0.0,
+        "rvol_1m": 1.0,
+        "rvol_status": "NORMAL",
+        "stoch_k_1m": 50.0,
+        "stoch_d_1m": 50.0,
+        "stoch_state": "NEUTRAL",
+        "local_high_15m": 0.0,
+        "local_low_15m": 0.0,
+        "local_range_pct": 0.0,
+        "dist_to_local_high_pct": 0.0,
+        "dist_to_local_low_pct": 0.0,
+        "range_position_pct": 50.0
+    }
+
+    if not klines:
+        return default_matrix
+
+    # Ensure chronological order (oldest to newest)
+    sorted_klines = sorted(klines, key=lambda x: x["open_time"])
+    latest_kline = sorted_klines[-1]
+    curr_px = latest_kline.get("close", 0.0)
+
+    # 1. 1m Buy vs. Sell Volume Ratio
+    buy_vol = latest_kline.get("taker_buy_volume", 0.0)
+    sell_vol = latest_kline.get("taker_sell_volume", 0.0)
+    total_vol = latest_kline.get("volume", 0.0)
+
+    # Fallback to recent_trades if kline volume breakdown is absent or equal split
+    if (buy_vol == 0.0 and sell_vol == 0.0) and recent_trades:
+        buy_vol = sum(t["size"] for t in recent_trades if t["side"] == "Buy")
+        sell_vol = sum(t["size"] for t in recent_trades if t["side"] == "Sell")
+        total_vol = buy_vol + sell_vol
+
+    if sell_vol > 0:
+        buy_sell_ratio = round(buy_vol / sell_vol, 2)
+    elif buy_vol > 0:
+        buy_sell_ratio = 9.99
+    else:
+        buy_sell_ratio = 1.0
+
+    if buy_sell_ratio >= 1.2:
+        vol_dominance = "BUYER_DOMINANT"
+    elif buy_sell_ratio <= 0.8:
+        vol_dominance = "SELLER_DOMINANT"
+    else:
+        vol_dominance = "BALANCED"
+
+    # 2. 1m RVOL (Relative Volume: Current 1m volume / 20-period average 1m volume)
+    prior_candles = sorted_klines[-21:-1] if len(sorted_klines) > 1 else []
+    if prior_candles:
+        avg_20_vol = sum(k.get("volume", 0.0) for k in prior_candles) / len(prior_candles)
+    else:
+        avg_20_vol = total_vol
+
+    rvol = round(total_vol / max(1e-6, avg_20_vol), 2)
+
+    if rvol >= 2.0:
+        rvol_status = "HIGH_VOLUME_SURGE"
+    elif rvol >= 1.2:
+        rvol_status = "ABOVE_AVERAGE"
+    elif rvol <= 0.6:
+        rvol_status = "LOW_VOLUME_DROUGHT"
+    else:
+        rvol_status = "NORMAL"
+
+    # 3. 1m Stochastic Oscillator (14-period Fast %K, %D)
+    # Calculate %K for each candle in last 3 candles to compute 3-period %D
+    stoch_k_values = []
+    num_candles = len(sorted_klines)
+
+    for offset in range(min(3, num_candles)):
+        end_idx = num_candles - offset
+        window = sorted_klines[max(0, end_idx - 14):end_idx]
+        if window:
+            window_low = min(k.get("low", 0.0) for k in window)
+            window_high = max(k.get("high", 0.0) for k in window)
+            c = window[-1].get("close", 0.0)
+            denom = max(1e-6, window_high - window_low)
+            k_val = max(0.0, min(100.0, ((c - window_low) / denom) * 100.0))
+            stoch_k_values.append(k_val)
+
+    stoch_k = stoch_k_values[0] if stoch_k_values else 50.0
+    stoch_d = sum(stoch_k_values) / len(stoch_k_values) if stoch_k_values else stoch_k
+
+    if stoch_k <= 20.0:
+        stoch_state = "OVERSOLD"
+    elif stoch_k >= 80.0:
+        stoch_state = "OVERBOUGHT"
+    elif stoch_k > stoch_d and stoch_k < 35.0:
+        stoch_state = "BULLISH_REVERSAL_CROSS"
+    elif stoch_k < stoch_d and stoch_k > 65.0:
+        stoch_state = "BEARISH_REVERSAL_CROSS"
+    else:
+        stoch_state = "NEUTRAL"
+
+    # 4. 1m Local High & Local Low (over last 15 candles)
+    last_15 = sorted_klines[-15:]
+    local_high = max(k.get("high", 0.0) for k in last_15)
+    local_low = min(k.get("low", 0.0) for k in last_15)
+    local_range_pct = round(((local_high - local_low) / max(1e-6, local_low)) * 100.0, 2)
+
+    dist_to_high_pct = round(((local_high - curr_px) / max(1e-6, curr_px)) * 100.0, 2)
+    dist_to_low_pct = round(((curr_px - local_low) / max(1e-6, curr_px)) * 100.0, 2)
+    range_pos_pct = round(((curr_px - local_low) / max(1e-6, local_high - local_low)) * 100.0, 1)
+
+    return {
+        "buy_volume_1m": round(buy_vol, 2),
+        "sell_volume_1m": round(sell_vol, 2),
+        "buy_sell_ratio_1m": buy_sell_ratio,
+        "volume_dominance": vol_dominance,
+        "current_1m_volume": round(total_vol, 2),
+        "avg_20_volume": round(avg_20_vol, 2),
+        "rvol_1m": rvol,
+        "rvol_status": rvol_status,
+        "stoch_k_1m": round(stoch_k, 2),
+        "stoch_d_1m": round(stoch_d, 2),
+        "stoch_state": stoch_state,
+        "local_high_15m": round(local_high, 4),
+        "local_low_15m": round(local_low, 4),
+        "local_range_pct": local_range_pct,
+        "dist_to_local_high_pct": dist_to_high_pct,
+        "dist_to_local_low_pct": dist_to_low_pct,
+        "range_position_pct": max(0.0, min(100.0, range_pos_pct))
+    }
+
+# -------------------------------------------------------------------------
+# Tape, Delta & Iceberg Forensics
+# -------------------------------------------------------------------------
+
+def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Computes:
+    - Net Taker Delta & CVD
+    - Effort vs. Result (Absorption Index = Taker Vol / Ticks Displaced)
+    - Delta Acceleration (d²Δ/dt²) across trade slices
+    - Relative Bubble Volume Clustering
+    - Delta Flip Detection
+    """
+    if not trades:
+        return {
+            "net_delta": 0.0,
+            "buy_volume": 0.0,
+            "sell_volume": 0.0,
+            "absorption_index": 0.0,
+            "delta_acceleration": 0.0,
+            "delta_state": "NEUTRAL",
+            "bubble_clustering": "NORMAL",
+            "trades_per_second": 0.0,
+            "recent_trades_count": 0
+        }
+
+    # Total volume & delta
+    buy_vol = sum(t["size"] for t in trades if t["side"] == "Buy")
+    sell_vol = sum(t["size"] for t in trades if t["side"] == "Sell")
+    tot_vol = buy_vol + sell_vol
+    net_delta = buy_vol - sell_vol
+
+    # Price displacement across the trade window
+    prices = [t["price"] for t in trades]
+    p_high, p_low = max(prices), min(prices)
+    disp = abs(trades[0]["price"] - trades[-1]["price"])
+
+    # Effort vs Result: High volume with zero displacement = 100% absorption
+    absorption_idx = round(tot_vol / max(0.01, disp * 100), 1)
+
+    # Split trades into two chronological halves to measure Delta Acceleration (d²Δ/dt²)
+    half = len(trades) // 2
+    recent_half = trades[:half]
+    older_half = trades[half:]
+
+    delta_recent = sum(t["size"] for t in recent_half if t["side"] == "Buy") - sum(t["size"] for t in recent_half if t["side"] == "Sell")
+    delta_older = sum(t["size"] for t in older_half if t["side"] == "Buy") - sum(t["size"] for t in older_half if t["side"] == "Sell")
+
+    delta_accel = round(delta_recent - delta_older, 2)
+
+    # Delta Flip detection
+    if delta_older < 0 and delta_recent > 0:
+        delta_state = "BULLISH_DELTA_FLIP"
+    elif delta_older > 0 and delta_recent < 0:
+        delta_state = "BEARISH_DELTA_FLIP"
+    elif net_delta > 0:
+        delta_state = "BUYER_DOMINANT"
+    else:
+        delta_state = "SELLER_DOMINANT"
+
+    # Relative Bubble clustering (detecting trade frequency velocity)
+    time_span_ms = max(1, abs(trades[0]["time"] - trades[-1]["time"]))
+    trades_per_sec = len(trades) / (time_span_ms / 1000.0)
+    clustering = "HIGH_BURST" if trades_per_sec > 15 else ("MODERATE" if trades_per_sec > 5 else "LOW_DRIFT")
+
+    return {
+        "buy_volume": round(buy_vol, 2),
+        "sell_volume": round(sell_vol, 2),
+        "net_delta": round(net_delta, 2),
+        "delta_state": delta_state,
+        "absorption_index": absorption_idx,
+        "delta_acceleration": delta_accel,
+        "trades_per_second": round(trades_per_sec, 1),
+        "bubble_clustering": clustering,
+        "recent_trades_count": len(trades)
+    }
+
+def detect_iceberg_and_spoofing(
+    trades: List[Dict[str, Any]],
+    bids: List[List[float]],
+    asks: List[List[float]]
+) -> Dict[str, Any]:
+    """
+    Calculates Stop & Iceberg (SI) Reload Ratio and Avellaneda-Stoikov Inventory Skew:
+    - SI Reload Ratio: V_executed at price / V_visible on DOM
+    - Ratio >= 3.5 indicates hidden institutional iceberg reloading.
+    """
+    if not trades or not bids or not asks:
+        return {"iceberg_detected": False, "iceberg_side": "NONE", "reload_ratio": 1.0}
+
+    # Group executed volume by price tick
+    vol_by_price: Dict[float, float] = {}
+    for t in trades:
+        px = round(t["price"], 3)
+        vol_by_price[px] = vol_by_price.get(px, 0.0) + t["size"]
+
+    max_px, max_vol = max(vol_by_price.items(), key=lambda x: x[1])
+
+    # Compare with visible depth at that price level
+    visible_qty = 1.0
+    side = "NONE"
+    for p, q in bids[:15]:
+        if abs(p - max_px) <= 0.01:
+            visible_qty = max(1.0, q)
+            side = "BID_ICEBERG"
+            break
+    if side == "NONE":
+        for p, q in asks[:15]:
+            if abs(p - max_px) <= 0.01:
+                visible_qty = max(1.0, q)
+                side = "ASK_ICEBERG"
+                break
+
+    reload_ratio = round(max_vol / visible_qty, 2)
+    is_iceberg = reload_ratio >= 3.5
+
+    return {
+        "iceberg_detected": is_iceberg,
+        "iceberg_side": side if is_iceberg else "NONE",
+        "reload_price": max_px,
+        "executed_vol_at_price": round(max_vol, 2),
+        "reload_ratio": reload_ratio
+    }
+
+# -------------------------------------------------------------------------
+# Complete Microstructure Master Aggregator
+# -------------------------------------------------------------------------
+
+def calculate_complete_microstructure_metrics(
+    bids: List[List[float]],
+    asks: List[List[float]],
+    trades: List[Dict[str, Any]],
+    klines: Optional[List[Dict[str, Any]]] = None,
+    symbol: str = "SOL"
+) -> Dict[str, Any]:
+    """
+    Unified entrypoint: Computes all Orderbook, Tape, 1m Microstructure,
+    Microprice Divergence Traps, Sweep Toxicity, and updates Rolling Memory Buffer.
+    """
+    sym = symbol.upper()
+
+    # 1. Base L2 & Tape Metrics
+    skew_metrics = calculate_order_book_skew(bids, asks)
+    micro_metrics = calculate_microprice(bids, asks)
+    wall_metrics = analyze_resting_walls(sym, bids, asks)
+    tape_metrics = analyze_tape_and_delta(trades)
+    iceberg_metrics = detect_iceberg_and_spoofing(trades, bids, asks)
+
+    # 2. 1-Minute Microstructure & Momentum Matrix
+    matrix_1m = calculate_1m_microstructure_matrix(klines or [], recent_trades=trades)
+
+    # 3. Microprice Divergence Trap
+    trap_metrics = detect_microprice_divergence_trap(micro_metrics, wall_metrics)
+
+    # 4. Sweep Velocity & Flow Toxicity Filter
+    tick_sz = wall_metrics.get("estimated_tick_size", 0.01)
+    sweep_metrics = detect_sweep_velocity_and_toxicity(trades, tick_size=tick_sz)
+
+    # Combine metrics
+    merged = {
+        **skew_metrics,
+        **micro_metrics,
+        **wall_metrics,
+        **tape_metrics,
+        **iceberg_metrics,
+        **matrix_1m,
+        **trap_metrics,
+        **sweep_metrics
+    }
+
+    # 5. Update Persistent Rolling Memory Buffer
+    buffer_stats = update_rolling_memory(sym, merged)
+    merged["rolling_buffer"] = buffer_stats
+
+    return merged
