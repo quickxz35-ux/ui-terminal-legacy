@@ -2,353 +2,552 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Smart Orderflow & Bookmap War Room Terminal</title>
+  <title>Smart Orderflow & Proximity Radar Cockpit</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <!-- TradingView Lightweight Charts v4.1.3 -->
-  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
   <style>
     body {
-      background: #0d1117;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #090c13;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       margin: 0;
       padding: 10px;
       color: #d1d4dc;
     }
-    .status-go-long { background: rgba(8, 153, 129, 0.15); border: 1px solid #089981; color: #089981; }
-    .status-go-short { background: rgba(242, 54, 69, 0.15); border: 1px solid #f23645; color: #f23645; }
-    .status-caution { background: rgba(255, 152, 0, 0.15); border: 1px solid #ff9800; color: #ff9800; }
-    .status-alert { background: rgba(242, 54, 69, 0.2); border: 1px solid #ff1744; color: #ff5252; }
-    .pill-btn { transition: all 0.2s ease; cursor: pointer; user-select: none; }
-    .pill-btn:hover { filter: brightness(1.2); }
-    .pill-inactive { opacity: 0.38 !important; text-decoration: line-through !important; filter: grayscale(0.8) !important; }
+    .status-go { background: rgba(8, 153, 129, 0.16); border: 1px solid #00e676; color: #00e676; }
+    .status-caution { background: rgba(255, 152, 0, 0.16); border: 1px solid #ff9800; color: #ffb74d; }
+    .status-alarm { background: rgba(242, 54, 69, 0.22); border: 1px solid #ff1744; color: #ff5252; }
+    
+    .pill-btn { transition: all 0.18s ease; cursor: pointer; user-select: none; }
+    .pill-btn:hover { filter: brightness(1.25); transform: translateY(-1px); }
+    .pill-active { background: rgba(0, 188, 212, 0.22) !important; border-color: #00bcd4 !important; color: #00bcd4 !important; font-weight: 800 !important; }
 
-    /* Glowing Liquidation Heatmap Horizontal Bands */
-    .liq-glow-short {
-      background: linear-gradient(90deg, rgba(255, 82, 82, 0.22) 0%, rgba(255, 82, 82, 0.06) 80%, transparent 100%);
-      border-top: 1px dashed #ff5252;
-      border-bottom: 1px dashed rgba(255, 82, 82, 0.4);
-      box-shadow: 0 0 14px rgba(255, 82, 82, 0.35);
-      pointer-events: auto;
-      transition: all 0.3s ease;
-    }
-    .liq-glow-long {
-      background: linear-gradient(90deg, rgba(0, 230, 118, 0.22) 0%, rgba(0, 230, 118, 0.06) 80%, transparent 100%);
-      border-top: 1px dashed rgba(0, 230, 118, 0.4);
-      border-bottom: 1px dashed #00e676;
-      box-shadow: 0 0 14px rgba(0, 230, 118, 0.35);
-      pointer-events: auto;
-      transition: all 0.3s ease;
-    }
-
-    /* Tooltips */
-    .liq-tooltip {
-      visibility: hidden;
-      opacity: 0;
-      transition: opacity 0.2s ease;
-      pointer-events: none;
-    }
-    .has-tooltip:hover .liq-tooltip {
-      visibility: visible;
-      opacity: 1;
-    }
-
-    /* Custom scrollbar */
+    /* Custom high-contrast scrollbars */
     ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: #131722; }
-    ::-webkit-scrollbar-thumb { background: #2a2e39; border-radius: 4px; }
+    ::-webkit-scrollbar-track { background: #10141f; }
+    ::-webkit-scrollbar-thumb { background: #262c3d; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #374258; }
+
+    /* Pulse animation */
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .live-pulse { animation: subtlePulse 1.8s infinite ease-in-out; }
   </style>
 </head>
-<body class="bg-[#0d1117] antialiased">
-  <div class="max-w-[1740px] mx-auto space-y-3">
+<body class="bg-[#090c13] antialiased">
+  <div class="max-w-[1780px] mx-auto space-y-3">
     
+    <!-- ============================================================== -->
     <!-- 1. TOP GLOBAL HEADER BAR -->
-    <div class="bg-[#131722] border border-[#2a2e39] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-      <div class="flex items-center gap-3">
-        <span class="text-xl font-black tracking-wide text-white flex items-center gap-2">
-          <span>🏛️</span> WAR ROOM COCKPIT
-        </span>
+    <!-- ============================================================== -->
+    <div class="bg-[#101420] border border-[#232a3d] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+      <div class="flex flex-wrap items-center gap-3.5">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">🏛️</span>
+          <span class="text-base font-black tracking-wider text-white uppercase">
+            TELEMETRY & PROXIMITY RADAR COCKPIT
+          </span>
+        </div>
 
-        <!-- Active Coin Selector -->
-        <div class="flex items-center gap-1.5 bg-[#181c27] border border-[#37474f] rounded-lg px-2.5 py-1">
+        <!-- Asset Selector -->
+        <div class="flex items-center gap-1.5 bg-[#161c2c] border border-[#2e374f] rounded-lg px-2.5 py-1">
           <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Asset:</span>
           <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-cyan-400 font-bold text-xs focus:outline-none cursor-pointer">
-            <option value="BTC" class="bg-[#131722] text-white" selected>BTC / USDT</option>
-            <option value="SOL" class="bg-[#131722] text-white">SOL / USDT</option>
-            <option value="ETH" class="bg-[#131722] text-white">ETH / USDT</option>
-            <option value="DOGE" class="bg-[#131722] text-white">DOGE / USDT</option>
-            <option value="XRP" class="bg-[#131722] text-white">XRP / USDT</option>
-            <option value="CUSTOM" class="bg-[#131722] text-cyan-300">+ Other Coin...</option>
+            <option value="BTC" class="bg-[#101420] text-white" selected>BTC / USDT</option>
+            <option value="SOL" class="bg-[#101420] text-white">SOL / USDT</option>
+            <option value="ETH" class="bg-[#101420] text-white">ETH / USDT</option>
+            <option value="DOGE" class="bg-[#101420] text-white">DOGE / USDT</option>
+            <option value="XRP" class="bg-[#101420] text-white">XRP / USDT</option>
+            <option value="CUSTOM" class="bg-[#101420] text-cyan-300">+ Other Coin...</option>
           </select>
         </div>
 
-        <!-- Clean Timeframe Selector Pills -->
-        <div class="flex items-center gap-1 bg-[#181c27] border border-[#37474f] rounded-lg p-0.5">
-          <span class="text-[9.5px] text-gray-400 font-bold uppercase px-1.5">TF:</span>
-          <button id="tf-1m" onclick="switchTimeframe('1m')" class="tf-btn px-2 py-0.5 rounded text-xs font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-500 shadow-sm transition">1m</button>
-          <button id="tf-5m" onclick="switchTimeframe('5m')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">5m</button>
-          <button id="tf-15m" onclick="switchTimeframe('15m')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">15m</button>
-          <button id="tf-1h" onclick="switchTimeframe('1h')" class="tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition">1h</button>
+        <!-- Live Price Badge -->
+        <div class="flex items-center gap-2 font-mono">
+          <span id="topPrice" class="text-xl font-black text-[#00e676]">$81,149.95</span>
+          <span id="priceDeltaBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400">Live Tick</span>
         </div>
 
-        <span id="topPrice" class="text-xl font-bold font-mono text-[#089981]">$81,149.95</span>
-        <span id="liveIndicator" class="text-[11px] px-2 py-0.5 rounded bg-[#1e222d] border border-[#2a2e39] text-gray-400 flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> <span id="activeTimeframe" class="font-mono font-bold text-cyan-400">1m</span> Live (1.5s)
+        <!-- System Heartbeat -->
+        <span class="text-[11px] px-2.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 live-pulse"></span>
+          <span class="font-mono text-cyan-300 font-bold">1.5s High-Freq Stream</span>
+          <span class="text-gray-500">• Binance • Bybit • Hyperliquid</span>
         </span>
       </div>
 
-      <!-- MAIN DECISION BANNER -->
-      <div id="statusBadge" class="status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5">
-        <span class="text-lg">⚠️</span>
+      <!-- Main Scalp Decision Banner -->
+      <div id="statusBadge" class="status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md">
+        <span id="statusIcon" class="text-lg">⚠️</span>
         <div>
-          <div class="text-xs font-black tracking-wider uppercase">DECISION: STAND ASIDE / WAIT</div>
-          <div class="text-[10.5px] font-medium text-amber-200">Evaluating Orderbook Flow & Liquidation Magnets</div>
+          <div id="statusTitle" class="text-xs font-black tracking-wider uppercase">DECISION: STAND ASIDE / WAIT</div>
+          <div id="statusSubTitle" class="text-[10.5px] font-medium text-amber-200">Evaluating Microstructure & Proximity Radar Zones</div>
         </div>
       </div>
     </div>
 
-    <!-- 2. DUAL-COLUMN MAIN COCKPIT -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+    <!-- ============================================================== -->
+    <!-- 2. COCKPIT ROW 1: THE CORE MICROSTRUCTURE PILLARS -->
+    <!-- ============================================================== -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
       
-      <!-- LEFT COLUMN (7 Cols): Interactive TradingView Chart + Walls + Liq Heatmap + 3 Pillars -->
-      <div class="lg:col-span-7 space-y-3">
-        
-        <!-- The 3 Core Pillars (Tug of War, Whales vs Retail, Basis Lead) -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          <!-- Pillar 1: Orderbook Pressure -->
-          <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39]">
-            <div class="flex items-center justify-between text-xs mb-1">
-              <span class="font-bold text-gray-300 flex items-center gap-1">
-                <span class="w-1.5 h-1.5 rounded-full bg-[#089981]"></span> Orderbook Pressure
-              </span>
-              <span id="skewText" class="font-mono font-bold text-[#089981]">50% Neutral</span>
-            </div>
-            <div class="w-full bg-[#f23645] h-2 rounded-full overflow-hidden flex mb-1">
-              <div id="skewBar" class="bg-[#089981] h-full" style="width: 50%;"></div>
-            </div>
-            <p id="skewSubText" class="text-[10px] text-gray-400">Orderbook pressure balanced.</p>
+      <!-- Pillar 1: Orderbook Pressure & Resting Walls -->
+      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-bold text-gray-200 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#00e676]"></span> 🧱 Orderbook Pressure
+            </span>
+            <span id="skewText" class="font-mono font-bold text-[#00e676]">21.2x (Buyers)</span>
           </div>
-
-          <!-- Pillar 2: Whales vs Retail -->
-          <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39]">
-            <div class="flex items-center justify-between text-xs mb-1">
-              <span class="font-bold text-gray-300 flex items-center gap-1">
-                <span class="w-1.5 h-1.5 rounded-full bg-[#2196f3]"></span> Whales vs Retail
-              </span>
-              <span id="whaleRetailSummary" class="font-mono font-bold text-[#2196f3]">Whales Long</span>
-            </div>
-            <div class="flex justify-between text-[10px] text-gray-300 border-b border-[#2a2e39] pb-0.5 mb-0.5">
-              <span>Top Whales: <b id="topWhalesText" class="text-[#089981]">67% Long</b></span>
-              <span>Retail: <b id="retailText" class="text-[#f23645]">52% Short</b></span>
-            </div>
-            <p class="text-[10px] text-gray-400">Smart money divergence monitoring.</p>
-          </div>
-
-          <!-- Pillar 3: Fast Exchange Lead -->
-          <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39]">
-            <div class="flex items-center justify-between text-xs mb-1">
-              <span class="font-bold text-gray-300 flex items-center gap-1">
-                <span class="w-1.5 h-1.5 rounded-full bg-[#ff9800]"></span> Basis Lead
-              </span>
-              <span id="leadBasisText" class="font-mono font-bold text-[#089981]">+0.00 bps Lead</span>
-            </div>
-            <div class="text-[10.5px] text-gray-300 mb-0.5">
-              <span>Status: <b id="leadStatusText" class="text-[#089981]">Synchronized</b></span>
-            </div>
-            <p class="text-[10px] text-gray-400">Fast money arbitrage lead-lag.</p>
+          <!-- Skew Bar -->
+          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
+            <div id="skewBar" class="bg-[#00e676] h-full" style="width: 85%;"></div>
           </div>
         </div>
-
-        <!-- Sleek Key Levels Distance Radar Strip (Macro Levels at a Glance) -->
-        <div id="radarStrip" class="bg-[#131722] border border-[#2a2e39] rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-mono shadow-sm">
-          <div class="flex items-center gap-1 text-gray-400 text-[10px] font-bold uppercase tracking-wider">
-            <span>📡</span> DISTANCE RADAR:
+        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
+          <div class="flex justify-between">
+            <span class="text-gray-400">🛡️ Defend Bid:</span>
+            <span id="bidWallText" class="text-[#00e676] font-bold">$80,908.00 (38.2 BTC)</span>
           </div>
-          <div id="radarAsiaH" class="px-2 py-0.5 rounded bg-[#00bcd4]/10 border border-[#00bcd4]/30 text-[#00bcd4]">🌐 Asia High: --</div>
-          <div id="radarAsiaL" class="px-2 py-0.5 rounded bg-[#00bcd4]/10 border border-[#00bcd4]/30 text-[#00bcd4]">🌐 Asia Low: --</div>
-          <div id="radarPDH" class="px-2 py-0.5 rounded bg-[#e040fb]/10 border border-[#e040fb]/30 text-[#e040fb]">📅 PDH: --</div>
-          <div id="radarPDL" class="px-2 py-0.5 rounded bg-[#e040fb]/10 border border-[#e040fb]/30 text-[#e040fb]">📅 PDL: --</div>
-          <div id="radarLongLiq" class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold">🔥 Long Liq: --</div>
-          <div id="radarShortLiq" class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-bold">🔥 Short Liq: --</div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">⚔️ Overhead Ask:</span>
+            <span id="askWallText" class="text-[#ff5252] font-bold">$80,917.90 (42.5 BTC)</span>
+          </div>
+          <div id="skewSubText" class="text-[9.5px] text-gray-400 truncate pt-0.5">Buyers aggressively absorbing floor</div>
         </div>
-
-        <!-- Interactive Chart Controls & Dynamic Multi-Timeframe Toggles -->
-        <div class="bg-[#131722] p-2.5 rounded-lg border border-[#2a2e39] space-y-2">
-          <div class="flex flex-wrap items-center justify-between text-xs gap-2">
-            <!-- Dynamic Level Toggles -->
-            <div class="flex flex-wrap gap-1.5 items-center">
-              <button id="btnWalls" class="pill-btn px-2.5 py-1 rounded bg-[#ff1744]/20 border border-[#ff1744] text-[#ff5252] font-semibold text-[11px] flex items-center gap-1">
-                <span>🧱</span> Bookmap Walls
-              </button>
-              <button id="btnLiq" class="pill-btn px-2.5 py-1 rounded bg-red-600/20 border border-red-500 text-red-300 font-semibold text-[11px] flex items-center gap-1 shadow-[0_0_8px_rgba(239,68,68,0.25)]">
-                <span>🔥</span> Liq Heatmap
-              </button>
-              <button id="btnOB" class="pill-btn px-2.5 py-1 rounded bg-[#089981]/20 border border-[#089981] text-[#089981] font-semibold text-[11px] flex items-center gap-1">
-                <span>🟩</span> Buy Zone (OB)
-              </button>
-              <button id="btnAsia" class="pill-btn px-2.5 py-1 rounded bg-[#00bcd4]/20 border border-[#00bcd4] text-[#00bcd4] font-semibold text-[11px] flex items-center gap-1">
-                <span>🌐</span> Asia Range
-              </button>
-              <button id="btnPDH" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#e040fb]/20 border border-[#e040fb] text-[#e040fb] font-semibold text-[11px] flex items-center gap-1" title="Off by default to keep candles clear">
-                <span>📅</span> PDH / PDL
-              </button>
-              <button id="btnH4" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#ffd700]/20 border border-[#ffd700] text-[#ffd700] font-semibold text-[11px] flex items-center gap-1" title="Off by default to keep candles clear">
-                <span>⏱️</span> 4H High/Low
-              </button>
-              <button id="btnVWAP" class="pill-btn px-2.5 py-1 rounded bg-[#ff9800]/20 border border-[#ff9800] text-[#ff9800] font-semibold text-[11px] flex items-center gap-1">
-                <span>🟠</span> VWAP
-              </button>
-              <button onclick="resetChartFit()" title="Auto-fit visible candles and zoom" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-cyan-300 hover:text-white text-[11px] font-mono flex items-center gap-1">
-                <span>⟲</span> Reset Fit
-              </button>
-            </div>
-
-            <!-- Candle Inspector HUD -->
-            <div id="candleInspect" class="text-gray-400 font-mono text-[10.5px]">
-              Drag Y to scale price • Drag X to pan • Wheel to zoom
-            </div>
-          </div>
-
-          <!-- Chart Area with TradingView Lightweight Charts & Canvas Fallback -->
-          <div id="chartWrapper" class="relative w-full bg-[#131722] border border-[#2a2e39] rounded-lg overflow-hidden" style="height: 440px;">
-            <!-- TradingView Lightweight Charts Container -->
-            <div id="tvChartContainer" class="w-full h-full"></div>
-
-            <!-- Responsive Canvas Fallback (Active if CDN fails) -->
-            <canvas id="fallbackCanvas" class="w-full h-full cursor-crosshair hidden"></canvas>
-
-            <!-- Glowing Horizontal Liquidation Heatmap Overlays (with Interactive Tooltips) -->
-            <div id="liqOverlayShort" class="has-tooltip absolute left-0 right-[65px] h-[18px] liq-glow-short flex items-center px-3 z-10 hidden cursor-pointer">
-              <span class="text-[9.5px] font-mono font-black text-red-300 tracking-wider flex items-center gap-1">
-                <span>🔥 SHORT LIQ CASCADE POOL:</span>
-                <span id="shortLiqPriceBadge">$82,772.95</span>
-                <span id="shortLiqNotionalBadge" class="bg-red-950/80 px-1 py-0.2 rounded text-[8.5px] border border-red-500/50">($42.5M)</span>
-              </span>
-              <!-- Short Liq Tooltip -->
-              <div id="shortLiqTooltip" class="liq-tooltip absolute top-[-36px] left-6 bg-[#200808] border border-red-500 text-red-200 text-[10px] font-mono px-2.5 py-1 rounded shadow-xl whitespace-nowrap z-20">
-                🔥 Short Squeeze Cascade Magnet: High leverage 50x-100x retail stops clustered here.
-              </div>
-            </div>
-
-            <div id="liqOverlayLong" class="has-tooltip absolute left-0 right-[65px] h-[18px] liq-glow-long flex items-center px-3 z-10 hidden cursor-pointer">
-              <span class="text-[9.5px] font-mono font-black text-emerald-300 tracking-wider flex items-center gap-1">
-                <span>🔥 LONG LIQ CASCADE POOL:</span>
-                <span id="longLiqPriceBadge">$79,526.95</span>
-                <span id="longLiqNotionalBadge" class="bg-emerald-950/80 px-1 py-0.2 rounded text-[8.5px] border border-emerald-500/50">($46.8M)</span>
-              </span>
-              <!-- Long Liq Tooltip -->
-              <div id="longLiqTooltip" class="liq-tooltip absolute bottom-[-36px] left-6 bg-[#082012] border border-emerald-500 text-emerald-200 text-[10px] font-mono px-2.5 py-1 rounded shadow-xl whitespace-nowrap z-20">
-                🔥 Long Cascade Downside Magnet: High leverage 50x-100x retail stops clustered here.
-              </div>
-            </div>
-
-            <!-- Mini Sub-Chart Indicator Label -->
-            <div class="absolute bottom-2 left-2 pointer-events-none z-10 bg-[#131722]/90 border border-[#2a2e39] rounded px-2 py-1 text-[9.5px] font-mono text-gray-300 flex items-center gap-2 shadow-md">
-              <span>📊 CVD OSCILLATOR (<span id="activeCvdTf" class="text-cyan-400 font-bold">1m</span>):</span>
-              <span id="cvdSlopeBadge" class="font-bold text-cyan-300">+0.0 Δ/bar</span>
-              <span id="cvdDivergenceBadge" class="font-bold text-emerald-400">⚖️ Convergent Flow</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Actionable Trade Gameplan Bar & Liquidation Magnet Summary -->
-        <div class="bg-[#131722] border border-[#2a2e39] rounded-lg p-2.5 text-xs flex items-start gap-2 shadow-md">
-          <span class="text-base">🎯</span>
-          <div class="space-y-1 flex-1">
-            <div class="flex items-center justify-between">
-              <div class="font-bold text-white">Current Tactical Gameplan (<span class="activeCoinTag">BTC</span>):</div>
-              <div id="cascadeSeverityBadge" class="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-amber-950/80 border border-amber-500 text-amber-300">
-                Liq Cascade Risk: MODERATE ($89.2M)
-              </div>
-            </div>
-            <p id="gameplanText" class="text-gray-300 text-[11px] leading-relaxed">
-              Price is currently evaluating orderbook depth and session benchmark boundaries. Stop loss orders must be positioned strictly outside the nearest retail liquidation cascade magnets to protect capital.
-            </p>
-          </div>
-        </div>
-
       </div>
 
-      <!-- RIGHT COLUMN (5 Cols): Interactive War Room Chat & Live Alert Session Feed -->
-      <div class="lg:col-span-5 flex flex-col space-y-3">
-        
-        <!-- 1. LIVE ALERT FEED (Auto-Streaming) -->
-        <div class="bg-[#131722] border border-[#2a2e39] rounded-xl p-3 flex flex-col shadow-md" style="height: 220px;">
-          <div class="flex items-center justify-between border-b border-[#2a2e39] pb-1.5 mb-2">
-            <div class="flex items-center gap-2 font-bold text-xs text-white">
-              <span class="text-amber-400">🔔</span>
-              <span>LIVE TELEMETRY & ALERT STREAM</span>
+      <!-- Pillar 2: Streaming Volume Pressure (with Timeframe Switcher) -->
+      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-bold text-gray-200 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-cyan-400"></span> 📊 Volume Pressure
+            </span>
+            <!-- Timeframe Switcher Pills -->
+            <div class="flex items-center gap-1 bg-[#161c2c] border border-[#2e374f] rounded p-0.5">
+              <button id="vol-tf-1m" onclick="switchVolTimeframe('1m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active">1m</button>
+              <button id="vol-tf-5m" onclick="switchVolTimeframe('5m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">5m</button>
+              <button id="vol-tf-15m" onclick="switchVolTimeframe('15m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">15m</button>
+              <button id="vol-tf-1h" onclick="switchVolTimeframe('1h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">1h</button>
             </div>
-            <span class="text-[10px] text-gray-400 font-mono animate-pulse">● Auto-Updating</span>
           </div>
-          <!-- Alert List -->
-          <div id="alertContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
-            <!-- Dynamic Alert Items -->
+          <!-- Volume Ratio Bar -->
+          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
+            <div id="volPressureBar" class="bg-[#00e676] h-full" style="width: 50%;"></div>
           </div>
         </div>
+        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
+          <div class="flex justify-between">
+            <span class="text-gray-400">Buy Vol / Pct:</span>
+            <span id="buyVolText" class="text-[#00e676] font-bold">50.0% (0.0)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Sell Vol / Pct:</span>
+            <span id="sellVolText" class="text-[#ff5252] font-bold">50.0% (0.0)</span>
+          </div>
+          <div class="flex justify-between items-center pt-0.5">
+            <span class="text-gray-400">Net Delta:</span>
+            <span id="netDeltaBadge" class="px-1.5 py-0.2 rounded bg-cyan-950 border border-cyan-600/40 text-cyan-300 font-bold">+0.00 Δ</span>
+          </div>
+        </div>
+      </div>
 
-        <!-- 2. INTERACTIVE WAR ROOM CHAT ROOM (Institutional Council Cards) -->
-        <div class="bg-[#131722] border border-[#2a2e39] rounded-xl p-3 flex-1 flex flex-col shadow-md" style="min-height: 420px;">
-          <!-- Room Header -->
-          <div class="flex items-center justify-between border-b border-[#2a2e39] pb-2 mb-2">
+      <!-- Pillar 3: Whales vs Retail Long/Short (Kept Intact!) -->
+      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-bold text-gray-200 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-blue-400"></span> 🐋 Whales vs Retail
+            </span>
+            <span id="whaleRetailBadge" class="font-mono font-bold text-cyan-300 text-[10.5px]">Divergence Edge</span>
+          </div>
+          <div class="w-full bg-[#161c2c] h-2 rounded-full overflow-hidden flex mb-2">
+            <div id="topWhalesBar" class="bg-[#00e676] h-full" style="width: 66%;"></div>
+            <div id="retailWhalesBar" class="bg-[#ff5252] h-full" style="width: 34%;"></div>
+          </div>
+        </div>
+        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
+          <div class="flex justify-between">
+            <span class="text-gray-400">Top Whales:</span>
+            <span id="topWhalesText" class="text-[#00e676] font-bold">66.7% Long</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Retail Accounts:</span>
+            <span id="retailText" class="text-[#ff5252] font-bold">48.5% Long</span>
+          </div>
+          <div id="whaleRetailSummary" class="text-[9.5px] text-cyan-300 truncate pt-0.5">Whales Long vs Retail Short</div>
+        </div>
+      </div>
+
+      <!-- Pillar 4: Regular Global Long vs Short Ratio (with MTF Switcher!) -->
+      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-bold text-gray-200 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span> 🌐 Global L/S Ratio
+            </span>
+            <!-- Timeframe Switcher Pills -->
+            <div class="flex items-center gap-1 bg-[#161c2c] border border-[#2e374f] rounded p-0.5">
+              <button id="ls-tf-5m" onclick="switchLsTimeframe('5m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active">5m</button>
+              <button id="ls-tf-15m" onclick="switchLsTimeframe('15m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">15m</button>
+              <button id="ls-tf-1h" onclick="switchLsTimeframe('1h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">1h</button>
+              <button id="ls-tf-4h" onclick="switchLsTimeframe('4h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">4h</button>
+            </div>
+          </div>
+          <!-- Global L/S Bar -->
+          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
+            <div id="globalLsBar" class="bg-[#00e676] h-full" style="width: 51%;"></div>
+          </div>
+        </div>
+        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
+          <div class="flex justify-between">
+            <span class="text-gray-400">Global Ratio:</span>
+            <span id="globalLsRatioVal" class="text-amber-300 font-bold">1.04x Long</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Longs / Shorts:</span>
+            <span class="font-bold text-gray-200"><b id="globalLongPctText" class="text-[#00e676]">51%</b> / <b id="globalShortPctText" class="text-[#ff5252]">49%</b></span>
+          </div>
+          <div id="globalLsBiasText" class="text-[9.5px] text-gray-400 truncate pt-0.5">Balanced crowd positioning</div>
+        </div>
+      </div>
+
+      <!-- Pillar 5: Fast Exchange Basis Lead -->
+      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-bold text-gray-200 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-purple-400"></span> ⚡ Basis Lead
+            </span>
+            <span id="leadBasisText" class="font-mono font-bold text-[#00e676]">+0.00 bps</span>
+          </div>
+          <div class="w-full bg-[#161c2c] h-2 rounded-full overflow-hidden flex mb-2">
+            <div id="basisLeadBar" class="bg-purple-500 h-full" style="width: 60%;"></div>
+          </div>
+        </div>
+        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
+          <div class="flex justify-between">
+            <span class="text-gray-400">Fast Leader:</span>
+            <span id="leadStatusText" class="text-[#00e676] font-bold">Hyperliquid</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Flow Direction:</span>
+            <span id="leadDirectionBadge" class="text-purple-300 font-bold">BULLISH LEAD</span>
+          </div>
+          <div class="text-[9.5px] text-gray-400 truncate pt-0.5">Fast money perp arbitrage lead</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============================================================== -->
+    <!-- 3. COCKPIT ROW 2: DISTANCE RADAR MATRIX & DYNAMIC TACTICAL GAMEPLAN -->
+    <!-- ============================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+      
+      <!-- LEFT: Enhanced Distance Radar Matrix Grid (7 cols) -->
+      <div class="lg:col-span-7 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-3">
             <div class="flex items-center gap-2">
-              <span class="text-base">🏛️</span>
-              <div>
-                <div class="font-bold text-xs text-white">4-Agent Institutional War Room</div>
-                <div class="text-[10px] text-gray-400">Active Asset: <b class="text-cyan-400 activeCoinTag">BTC</b> • High-Confluence Scalp Gate</div>
-              </div>
+              <span class="text-base">📡</span>
+              <span class="font-bold text-xs text-white uppercase tracking-wider">KEY LEVELS DISTANCE RADAR MATRIX</span>
             </div>
-            <button onclick="clearChat()" class="text-[10px] text-gray-500 hover:text-gray-300 font-mono">Clear Chat</button>
+            <div id="radarNearestBadge" class="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/80 border border-cyan-500/60 text-cyan-300">
+              Nearest Level: Loading...
+            </div>
           </div>
 
-          <!-- Chat Transcript Window -->
-          <div id="chatTranscript" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs mb-2.5">
-            <!-- Intro Message from Council -->
-            <div class="bg-[#141824] border border-[#2a2e39] p-3 rounded-lg text-gray-300 leading-relaxed shadow-sm">
-              <div class="flex items-center gap-1.5 text-cyan-400 font-bold mb-1">
-                <span>🏛️</span> <span>Council Moderator</span>
+          <!-- 5-Zone Radar Cards Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 text-xs font-mono">
+            
+            <!-- Zone 1: Asia Session -->
+            <div class="bg-[#141824] border border-cyan-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b border-cyan-900/30">
+                <span class="font-bold text-cyan-400 text-[11px] flex items-center gap-1"><span>🌐</span> Asia Range</span>
               </div>
-              <div>
-                Welcome to the upgraded institutional War Room. All 4 specialist council agents are active:
-                <div class="grid grid-cols-2 gap-1.5 my-2 text-[10.5px]">
-                  <span class="p-1 rounded bg-[#0d1117] border border-cyan-800 text-cyan-300">[🏛️ SMC KEY LEVELS]</span>
-                  <span class="p-1 rounded bg-[#0d1117] border border-emerald-800 text-emerald-300">[🧱 BOOKMAP MICROSTRUCTURE]</span>
-                  <span class="p-1 rounded bg-[#0d1117] border border-amber-800 text-amber-300">[🌐 DERIVATIVES & LIQ POOLS]</span>
-                  <span class="p-1 rounded bg-[#0d1117] border border-purple-800 text-purple-300">[🛡️ RISK OFFICER]</span>
+              <div class="space-y-1.5 text-[10px]">
+                <div>
+                  <div class="text-gray-400 text-[9px]">Asia High:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="asiaHighPrice" class="text-white">$--</span>
+                    <span id="asiaHighDist" class="text-cyan-300">+0.00%</span>
+                  </div>
+                  <div id="asiaHighBadge" class="text-[8.5px] text-gray-500">SAFE</div>
                 </div>
-                Click any action below or ask a question to debate any coin with strict stop loss & liquidation defense.
+                <div>
+                  <div class="text-gray-400 text-[9px]">Asia Low:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="asiaLowPrice" class="text-white">$--</span>
+                    <span id="asiaLowDist" class="text-cyan-300">-0.00%</span>
+                  </div>
+                  <div id="asiaLowBadge" class="text-[8.5px] text-gray-500">SAFE</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zone 2: Previous Day Range (PDH/PDL) -->
+            <div class="bg-[#141824] border border-fuchsia-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b border-fuchsia-900/30">
+                <span class="font-bold text-fuchsia-400 text-[11px] flex items-center gap-1"><span>📅</span> Daily Range</span>
+              </div>
+              <div class="space-y-1.5 text-[10px]">
+                <div>
+                  <div class="text-gray-400 text-[9px]">PDH:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="pdhPrice" class="text-white">$--</span>
+                    <span id="pdhDist" class="text-fuchsia-300">+0.00%</span>
+                  </div>
+                  <div id="pdhBadge" class="text-[8.5px] text-gray-500">SAFE</div>
+                </div>
+                <div>
+                  <div class="text-gray-400 text-[9px]">PDL:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="pdlPrice" class="text-white">$--</span>
+                    <span id="pdlDist" class="text-fuchsia-300">-0.00%</span>
+                  </div>
+                  <div id="pdlBadge" class="text-[8.5px] text-gray-500">SAFE</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zone 3: 4H Structure Swings -->
+            <div class="bg-[#141824] border border-amber-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b border-amber-900/30">
+                <span class="font-bold text-amber-400 text-[11px] flex items-center gap-1"><span>⏱️</span> 4H Swings</span>
+              </div>
+              <div class="space-y-1.5 text-[10px]">
+                <div>
+                  <div class="text-gray-400 text-[9px]">4H High:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="h4HighPrice" class="text-white">$--</span>
+                    <span id="h4HighDist" class="text-amber-300">+0.00%</span>
+                  </div>
+                  <div id="h4HighBadge" class="text-[8.5px] text-gray-500">SAFE</div>
+                </div>
+                <div>
+                  <div class="text-gray-400 text-[9px]">4H Low:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="h4LowPrice" class="text-white">$--</span>
+                    <span id="h4LowDist" class="text-amber-300">-0.00%</span>
+                  </div>
+                  <div id="h4LowBadge" class="text-[8.5px] text-gray-500">SAFE</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zone 4: SMC Order Blocks -->
+            <div class="bg-[#141824] border border-emerald-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b border-emerald-900/30">
+                <span class="font-bold text-emerald-400 text-[11px] flex items-center gap-1"><span>🟩</span> SMC Blocks</span>
+              </div>
+              <div class="space-y-1.5 text-[10px]">
+                <div>
+                  <div class="text-gray-400 text-[9px]">Bullish OB (Floor):</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="bullObPrice" class="text-[#00e676]">$--</span>
+                    <span id="bullObDist" class="text-[#00e676]">-0.00%</span>
+                  </div>
+                  <div id="bullObBadge" class="text-[8.5px] text-gray-500">DEFENDING FLOOR</div>
+                </div>
+                <div>
+                  <div class="text-gray-400 text-[9px]">Bearish OB (Ceiling):</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="bearObPrice" class="text-[#ff5252]">$--</span>
+                    <span id="bearObDist" class="text-[#ff5252]">+0.00%</span>
+                  </div>
+                  <div id="bearObBadge" class="text-[8.5px] text-gray-500">SUPPLY CEILING</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zone 5: Liquidation Cascade Pools -->
+            <div class="bg-[#141824] border border-red-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b border-red-900/30">
+                <span class="font-bold text-red-400 text-[11px] flex items-center gap-1"><span>🔥</span> Liq Magnets</span>
+              </div>
+              <div class="space-y-1.5 text-[10px]">
+                <div>
+                  <div class="text-gray-400 text-[9px]">Long Liq Pool:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="longLiqPrice" class="text-white">$--</span>
+                    <span id="longLiqDist" class="text-emerald-400">-0.00%</span>
+                  </div>
+                  <div id="longLiqNotional" class="text-[8.5px] text-emerald-300 font-bold">$46.8M Pool</div>
+                </div>
+                <div>
+                  <div class="text-gray-400 text-[9px]">Short Squeeze Pool:</div>
+                  <div class="flex items-center justify-between font-bold">
+                    <span id="shortLiqPrice" class="text-white">$--</span>
+                    <span id="shortLiqDist" class="text-red-400">+0.00%</span>
+                  </div>
+                  <div id="shortLiqNotional" class="text-[8.5px] text-red-300 font-bold">$42.5M Pool</div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+        <!-- Proximity Legend Footer -->
+        <div class="flex items-center justify-between text-[10px] font-mono text-gray-500 border-t border-[#1d2334] pt-2 mt-2">
+          <span>Proximity Sensitivity: <b class="text-cyan-400">&lt;0.45% Trigger</b> • <b class="text-red-400">&lt;0.25% Critical</b></span>
+          <span class="text-gray-400">Auto-Refreshed via Microstructure Engine</span>
+        </div>
+      </div>
+
+      <!-- RIGHT: 100% Dynamic Tactical Gameplan Card (5 cols) -->
+      <div class="lg:col-span-5 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-base">🎯</span>
+              <span class="font-bold text-xs text-white uppercase tracking-wider">
+                TACTICAL GAMEPLAN (<span class="activeCoinTag text-cyan-400 font-mono">BTC</span>)
+              </span>
+            </div>
+            <span id="gameplanPlaybookBadge" class="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-amber-950/90 border border-amber-500 text-amber-300 uppercase">
+              EQUILIBRIUM_PATIENCE_PROTOCOL
+            </span>
+          </div>
+
+          <!-- Dynamic Action Directive -->
+          <div id="gameplanActionDirective" class="text-sm font-black text-white tracking-wide mb-1 font-mono">
+            STAND ASIDE — AWAIT STRUCTURAL EDGE
+          </div>
+          <!-- Dynamic Summary -->
+          <p id="gameplanSummaryText" class="text-[11.5px] text-gray-300 leading-relaxed mb-3">
+            Orderbook depth and volume delta remain in balanced equilibrium. No high-conviction microstructural imbalance detected. Capital preservation protocol strictly enforced.
+          </p>
+
+          <!-- Microstructure Hazard & Defense Breakdown -->
+          <div class="space-y-1.5 font-mono text-[10.5px]">
+            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
+              <span class="text-xs">🧱</span>
+              <div class="flex-1">
+                <span class="font-bold text-gray-300">Resting Walls Hazard:</span>
+                <span id="gameplanWallHazard" class="text-gray-400 pl-1">Resting Ask Wall: $80,917.90 | Defending Bid Wall: $80,908.00.</span>
+              </div>
+            </div>
+
+            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
+              <span class="text-xs">📡</span>
+              <div class="flex-1">
+                <span class="font-bold text-cyan-300">Proximity Radar Trigger:</span>
+                <span id="gameplanProximityTrigger" class="text-gray-400 pl-1">Closest level within safe buffer range.</span>
+              </div>
+            </div>
+
+            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
+              <span class="text-xs">🛡️</span>
+              <div class="flex-1">
+                <span class="font-bold text-amber-300">Liquidation Vortex Defense:</span>
+                <span id="gameplanLiqBuffer" class="text-gray-400 pl-1">Stops must be positioned safely outside cascade magnets.</span>
+              </div>
+            </div>
+
+            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
+              <span class="text-xs">⏱️</span>
+              <div class="flex-1">
+                <span class="font-bold text-red-300">45s Scratch Rule:</span>
+                <span id="gameplanInvalidation" class="text-gray-400 pl-1">Exit immediately if defending wall pulls >40% volume.</span>
               </div>
             </div>
           </div>
-
-          <!-- DYNAMIC ACTION CHIPS -->
-          <div class="flex flex-wrap gap-1.5 mb-2">
-            <button onclick="debateSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-cyan-300 text-[10.5px] font-medium hover:border-cyan-400">
-              💬 Debate (<span class="activeCoinTag">BTC</span>)
-            </button>
-            <button onclick="checkWallsSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-emerald-300 text-[10.5px] font-medium hover:border-emerald-400">
-              🧱 Check Walls (<span class="activeCoinTag">BTC</span>)
-            </button>
-            <button onclick="checkLiqCascadeSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-red-300 text-[10.5px] font-medium hover:border-red-400">
-              🔥 Liq Cascade Risk (<span class="activeCoinTag">BTC</span>)
-            </button>
-            <button onclick="entryPlanSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-amber-300 text-[10.5px] font-medium hover:border-amber-400">
-              🎯 Entry Plan (<span class="activeCoinTag">BTC</span>)
-            </button>
-            <button onclick="scanAnotherCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#2e1065] border border-purple-500 text-purple-200 text-[10.5px] font-bold hover:bg-purple-900/50 transition">
-              🔍 Scan Another Coin...
-            </button>
-          </div>
-
-          <!-- Interactive Chat Input Form -->
-          <form id="chatForm" class="flex gap-2" onsubmit="handleChatSubmit(event)">
-            <input id="chatInput" type="text" placeholder="Ask Council (e.g. 'Is this long safe?', 'Check liquidation cascade', 'Debate SOL')..."
-                   class="flex-1 bg-[#181c27] border border-[#2a2e39] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500">
-            <button type="submit" id="sendBtn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs transition flex items-center gap-1">
-              <span>Send</span> <span>➔</span>
-            </button>
-          </form>
-
         </div>
+
+        <div class="border-t border-[#1d2334] pt-2 mt-2 flex items-center justify-between text-[10px] font-mono text-gray-500">
+          <span>Protocol: Institutional Risk-First Execution</span>
+          <span class="text-[#00e676] font-bold">Zero-Drawdown Gate</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============================================================== -->
+    <!-- 4. COCKPIT ROW 3: LIVE TELEMETRY ALERTS & 4-AGENT WAR ROOM CHAT -->
+    <!-- ============================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+      
+      <!-- LEFT: Live Telemetry & Alert Stream (5 cols) -->
+      <div class="lg:col-span-5 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col" style="height: 480px;">
+        <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2">
+          <div class="flex items-center gap-2 font-bold text-xs text-white">
+            <span class="text-amber-400">🔔</span>
+            <span class="uppercase tracking-wider">LIVE TELEMETRY & ALERT STREAM</span>
+          </div>
+          <span class="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-pulse"></span> Auto-Updating
+          </span>
+        </div>
+        <!-- Alert Scroll Container -->
+        <div id="alertContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
+          <!-- Dynamic Alert Feed Items -->
+        </div>
+      </div>
+
+      <!-- RIGHT: 4-Agent War Room Chat Stream (7 cols) -->
+      <div class="lg:col-span-7 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col" style="height: 480px;">
+        <!-- Header -->
+        <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="text-base">🏛️</span>
+            <div>
+              <div class="font-bold text-xs text-white uppercase tracking-wider">4-Agent Institutional War Room</div>
+              <div class="text-[10px] text-gray-400">Active Asset: <b class="text-cyan-400 activeCoinTag">BTC</b> • Sequential Dialogue Engine</div>
+            </div>
+          </div>
+          <button onclick="clearChat()" class="text-[10px] text-gray-500 hover:text-gray-300 font-mono transition">Clear Chat</button>
+        </div>
+
+        <!-- Chat Transcript Window -->
+        <div id="chatTranscript" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs mb-2">
+          <!-- Council Welcome Banner -->
+          <div class="bg-[#141824] border border-[#232a3d] p-2.5 rounded-lg text-gray-300 leading-relaxed shadow-sm">
+            <div class="flex items-center gap-1.5 text-cyan-400 font-bold mb-1 text-[11px]">
+              <span>🏛️</span> <span>Council Moderator</span>
+            </div>
+            <div class="text-[11px]">
+              War Room Council initialized. All 4 specialist trading agents stand ready for high-frequency debate:
+              <div class="grid grid-cols-2 gap-1.5 my-1.5 text-[10px] font-mono">
+                <span class="p-1 rounded bg-[#090c13] border border-cyan-800 text-cyan-300">[🏛️ SMC KEY LEVELS]</span>
+                <span class="p-1 rounded bg-[#090c13] border border-emerald-800 text-emerald-300">[🧱 BOOKMAP MICROSTRUCTURE]</span>
+                <span class="p-1 rounded bg-[#090c13] border border-amber-800 text-amber-300">[🌐 DERIVATIVES & LIQ POOLS]</span>
+                <span class="p-1 rounded bg-[#090c13] border border-purple-800 text-purple-300">[🛡️ RISK OFFICER]</span>
+              </div>
+              Click any action chip below or type an inquiry to trigger instant sequential council dialogue.
+            </div>
+          </div>
+        </div>
+
+        <!-- ACTION CHIPS -->
+        <div class="flex flex-wrap gap-1.5 mb-2">
+          <button onclick="debateSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-cyan-300 text-[10.5px] font-medium hover:border-cyan-400">
+            💬 Debate (<span class="activeCoinTag">BTC</span>)
+          </button>
+          <button onclick="checkWallsSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-emerald-300 text-[10.5px] font-medium hover:border-emerald-400">
+            🧱 Check Walls (<span class="activeCoinTag">BTC</span>)
+          </button>
+          <button onclick="checkLiqCascadeSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-red-300 text-[10.5px] font-medium hover:border-red-400">
+            🔥 Liq Cascade Risk (<span class="activeCoinTag">BTC</span>)
+          </button>
+          <button onclick="entryPlanSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-amber-300 text-[10.5px] font-medium hover:border-amber-400">
+            🎯 Entry Plan (<span class="activeCoinTag">BTC</span>)
+          </button>
+          <button onclick="scanAnotherCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#2e1065] border border-purple-500 text-purple-200 text-[10.5px] font-bold hover:bg-purple-900/60 transition">
+            🔍 Scan Another Coin...
+          </button>
+        </div>
+
+        <!-- Chat Input Form -->
+        <form id="chatForm" class="flex gap-2" onsubmit="handleChatSubmit(event)">
+          <input id="chatInput" type="text" placeholder="Ask Council (e.g. 'Is this long safe?', 'Check liquidation cascade', 'Debate SOL')..."
+                 class="flex-1 bg-[#161c2c] border border-[#232a3d] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500 font-sans">
+          <button type="submit" id="sendBtn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs transition flex items-center gap-1">
+            <span>Send</span> <span>➔</span>
+          </button>
+        </form>
 
       </div>
 
@@ -356,142 +555,42 @@
 
   </div>
 
+  <!-- ============================================================== -->
+  <!-- FRONTEND JAVASCRIPT LOGIC -->
+  <!-- ============================================================== -->
   <script>
-    // -------------------------------------------------------------
-    // Global State & Toggles
-    // -------------------------------------------------------------
+    // Global State
     let currentCoin = 'BTC';
-    let currentTimeframe = '1m';
-    let activeLoadedTf = '';
-    let activeLoadedCoin = '';
-    let showWalls = true;
-    let showLiq = true;
-    let showOB = true;
-    let showAsia = true;
-    let showPDH = false; // Turned OFF by default to keep candle heights clear and readable!
-    let showH4 = false;  // Turned OFF by default to keep candle heights clear and readable!
-    let showVWAP = true;
-
-    // Levels Data
-    let askWall = 81150.0;
-    let bidWall = 81120.0;
-    let obTop = 81095.0;
-    let obBottom = 81070.0;
-    let asiaHigh = 81732.0;
-    let asiaLow = 77188.0;
-    let pdh = 77572.0;
-    let pdl = 75975.0;
-    let h4High = 81732.0;
-    let h4Low = 77188.0;
-    let vwap = 77991.0;
-    let longLiq = 79526.0;
-    let shortLiq = 82772.0;
-    let liqData = { notional: "$89.2M", severity: "MODERATE", long_cluster_notional: "$46.8M", short_cluster_notional: "$42.5M" };
+    let currentVolTf = '1m';
+    let currentLsTf = '5m';
+    let lastPrice = 0.0;
 
     // DOM Elements
-    const candleInspect = document.getElementById('candleInspect');
+    const topPriceEl = document.getElementById('topPrice');
+    const priceDeltaBadge = document.getElementById('priceDeltaBadge');
+    const statusBadge = document.getElementById('statusBadge');
+    const statusIcon = document.getElementById('statusIcon');
+    const statusTitle = document.getElementById('statusTitle');
+    const statusSubTitle = document.getElementById('statusSubTitle');
     const alertContainer = document.getElementById('alertContainer');
     const chatTranscript = document.getElementById('chatTranscript');
     const chatInput = document.getElementById('chatInput');
     const assetSelect = document.getElementById('assetSelect');
-    const chartWrapper = document.getElementById('chartWrapper');
-    const tvChartContainer = document.getElementById('tvChartContainer');
-    const fallbackCanvas = document.getElementById('fallbackCanvas');
-    const ctx = fallbackCanvas.getContext('2d');
-    const liqOverlayShort = document.getElementById('liqOverlayShort');
-    const liqOverlayLong = document.getElementById('liqOverlayLong');
 
-    // Toggle button handlers
-    function toggleBtnStyle(btn, state) {
-      if (!btn) return;
-      if (state) {
-        btn.classList.remove('pill-inactive');
-      } else {
-        btn.classList.add('pill-inactive');
-      }
-    }
-
-    document.getElementById('btnWalls').onclick = function() { showWalls = !showWalls; toggleBtnStyle(this, showWalls); updateLevelLines(); };
-    document.getElementById('btnLiq').onclick = function() { showLiq = !showLiq; toggleBtnStyle(this, showLiq); updateLevelLines(); };
-    document.getElementById('btnOB').onclick = function() { showOB = !showOB; toggleBtnStyle(this, showOB); updateLevelLines(); };
-    document.getElementById('btnAsia').onclick = function() { showAsia = !showAsia; toggleBtnStyle(this, showAsia); updateLevelLines(); };
-    document.getElementById('btnPDH').onclick = function() { showPDH = !showPDH; toggleBtnStyle(this, showPDH); updateLevelLines(); };
-    document.getElementById('btnH4').onclick = function() { showH4 = !showH4; toggleBtnStyle(this, showH4); updateLevelLines(); };
-    document.getElementById('btnVWAP').onclick = function() { showVWAP = !showVWAP; toggleBtnStyle(this, showVWAP); updateLevelLines(); };
-
-    // Update Coin Tag across all buttons and labels
+    // Update Coin Tag across buttons & badges
     function updateCoinTags(coin) {
       currentCoin = coin.toUpperCase();
       document.querySelectorAll('.activeCoinTag').forEach(el => el.innerText = currentCoin);
     }
 
-    // Timeframe Switcher
-    function switchTimeframe(tf) {
-      currentTimeframe = tf;
-      ['1m', '5m', '15m', '1h'].forEach(t => {
-        const btn = document.getElementById('tf-' + t);
-        if (btn) {
-          if (t === tf) {
-            btn.className = 'tf-btn px-2 py-0.5 rounded text-xs font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-500 shadow-sm transition';
-          } else {
-            btn.className = 'tf-btn px-2 py-0.5 rounded text-xs font-medium text-gray-400 hover:text-white bg-transparent border-transparent transition';
-          }
-        }
-      });
-      const atEl = document.getElementById('activeTimeframe');
-      if (atEl) atEl.innerText = tf;
-      const cvdTfEl = document.getElementById('activeCvdTf');
-      if (cvdTfEl) cvdTfEl.innerText = tf;
-
-      // Force immediate reload of klines and CVD for newly selected timeframe
-      pollTelemetryAndAlerts(true);
-    }
-
-    // Sleek Key Levels Distance Radar Strip Updater
-    function updateRadarStrip(price, htf, liq) {
-      if (!price) return;
-      const p = price;
-      const ah = (htf && htf.asia_high) ? htf.asia_high : asiaHigh;
-      const al = (htf && htf.asia_low) ? htf.asia_low : asiaLow;
-      const ph = (htf && htf.pdh) ? htf.pdh : pdh;
-      const pl = (htf && htf.pdl) ? htf.pdl : pdl;
-      const ll = (liq && liq.long_liq) ? liq.long_liq : longLiq;
-      const sl = (liq && liq.short_liq) ? liq.short_liq : shortLiq;
-
-      const d_ah = ((ah - p) / p) * 100;
-      const d_al = ((al - p) / p) * 100;
-      const d_ph = ((ph - p) / p) * 100;
-      const d_pl = ((pl - p) / p) * 100;
-      const d_ll = ((ll - p) / p) * 100;
-      const d_sl = ((sl - p) / p) * 100;
-
-      const elAH = document.getElementById('radarAsiaH');
-      if (elAH) elAH.innerText = `🌐 Asia High: $${ah.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ah >= 0 ? '+' : ''}${d_ah.toFixed(2)}%)`;
-
-      const elAL = document.getElementById('radarAsiaL');
-      if (elAL) elAL.innerText = `🌐 Asia Low: $${al.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_al >= 0 ? '+' : ''}${d_al.toFixed(2)}%)`;
-
-      const elPH = document.getElementById('radarPDH');
-      if (elPH) elPH.innerText = `📅 PDH: $${ph.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ph >= 0 ? '+' : ''}${d_ph.toFixed(2)}%)`;
-
-      const elPL = document.getElementById('radarPDL');
-      if (elPL) elPL.innerText = `📅 PDL: $${pl.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_pl >= 0 ? '+' : ''}${d_pl.toFixed(2)}%)`;
-
-      const elLL = document.getElementById('radarLongLiq');
-      if (elLL) elLL.innerText = `🔥 Long Liq: $${ll.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_ll >= 0 ? '+' : ''}${d_ll.toFixed(2)}%)`;
-
-      const elSL = document.getElementById('radarShortLiq');
-      if (elSL) elSL.innerText = `🔥 Short Liq: $${sl.toLocaleString('en-US', {maximumFractionDigits: 1})} (${d_sl >= 0 ? '+' : ''}${d_sl.toFixed(2)}%)`;
-    }
-
-    // Switch Coin Function
+    // Switch Coin
     function switchCoin(coin) {
       if (coin === 'CUSTOM') {
         scanAnotherCoin();
         return;
       }
       updateCoinTags(coin);
-      pollTelemetryAndAlerts(true);
+      pollTelemetryAndAlerts();
     }
 
     function scanAnotherCoin() {
@@ -510,19 +609,50 @@
           const opt = document.createElement('option');
           opt.value = clean;
           opt.text = clean + ' / USDT';
-          opt.className = 'bg-[#131722] text-white';
+          opt.className = 'bg-[#101420] text-white';
           assetSelect.add(opt, assetSelect.options.length - 1);
           assetSelect.value = clean;
         }
         updateCoinTags(clean);
-        pollTelemetryAndAlerts(true);
+        pollTelemetryAndAlerts();
         sendPromptToCouncil(`Scan and debate ${clean} setup right now`, 'debate');
       } else {
         assetSelect.value = currentCoin;
       }
     }
 
-    // Quick Action Functions with Intent-Aware Routing
+    // Timeframe Switchers
+    function switchVolTimeframe(tf) {
+      currentVolTf = tf;
+      ['1m', '5m', '15m', '1h'].forEach(t => {
+        const btn = document.getElementById('vol-tf-' + t);
+        if (btn) {
+          if (t === tf) {
+            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active';
+          } else {
+            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400';
+          }
+        }
+      });
+      pollTelemetryAndAlerts();
+    }
+
+    function switchLsTimeframe(tf) {
+      currentLsTf = tf;
+      ['5m', '15m', '1h', '4h'].forEach(t => {
+        const btn = document.getElementById('ls-tf-' + t);
+        if (btn) {
+          if (t === tf) {
+            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active';
+          } else {
+            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400';
+          }
+        }
+      });
+      pollTelemetryAndAlerts();
+    }
+
+    // Quick Action Handlers
     function debateSelectedCoin() {
       sendPromptToCouncil(`Council, debate ${currentCoin} setup and risk boundaries.`, 'debate');
     }
@@ -540,695 +670,250 @@
     }
 
     // -------------------------------------------------------------
-    // Data Generation (60 Initial Bars with Continuous CVD Series)
+    // HIGH-FREQUENCY POLLING & COCKPIT RENDERER (Every 1.5s)
     // -------------------------------------------------------------
-    const numBars = 60;
-    let candlesData = [];
-    let cvdData = [];
-    let curP = 81110.0;
-    let runningCvd = 0;
-    const nowSec = Math.floor(Date.now() / 1000) - (numBars * 60);
-
-    for (let i = 0; i < numBars; i++) {
-      const t = nowSec + (i * 60);
-      const trend = (i > 42) ? 2.1 : (i > 25 ? -1.2 : 0.6);
-      const move = trend + (Math.sin(i / 3.5) * 12) + (Math.random() - 0.48) * 16;
-      const o = curP;
-      const c = curP + move;
-      const h = Math.max(o, c) + Math.random() * 14 + 2;
-      const l = Math.min(o, c) - Math.random() * 14 - 2;
-      const v = Math.floor(Math.random() * 85 + 25);
-      const deltaSign = c >= o ? 1 : -1;
-      const netDelta = deltaSign * Math.floor(v * (0.3 + Math.random() * 0.6));
-      runningCvd += netDelta;
-
-      candlesData.push({ time: t, open: o, high: h, low: l, close: c });
-      cvdData.push({
-        time: t,
-        value: runningCvd,
-        cvd: runningCvd,
-        delta: netDelta,
-        volume: v
-      });
-      curP = c;
-    }
-    candlesData[candlesData.length - 1].close = 81149.95;
-
-    // -------------------------------------------------------------
-    // Interactive TradingView Lightweight Charts Setup
-    // -------------------------------------------------------------
-    let tvChart = null;
-    let candleSeries = null;
-    let cvdSeries = null;
-    let activePriceLines = {};
-
-    function initTVChart() {
-      if (typeof LightweightCharts === 'undefined') {
-        console.warn('LightweightCharts CDN unavailable; activating Canvas fallback.');
-        fallbackCanvas.classList.remove('hidden');
-        tvChartContainer.classList.add('hidden');
-        initCanvasFallback();
-        return;
-      }
-
-      tvChart = LightweightCharts.createChart(tvChartContainer, {
-        width: tvChartContainer.clientWidth,
-        height: tvChartContainer.clientHeight,
-        layout: {
-          background: { color: '#131722' },
-          textColor: '#d1d4dc',
-          fontSize: 11,
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-        },
-        grid: {
-          vertLines: { color: '#1e222d' },
-          horzLines: { color: '#1e222d' }
-        },
-        crosshair: {
-          mode: LightweightCharts.CrosshairMode.Normal,
-          vertLine: {
-            color: '#758696',
-            width: 1,
-            style: LightweightCharts.LineStyle.Dashed,
-            labelBackgroundColor: '#2a2e39',
-          },
-          horzLine: {
-            color: '#758696',
-            width: 1,
-            style: LightweightCharts.LineStyle.Dashed,
-            labelBackgroundColor: '#2a2e39',
-          },
-        },
-        rightPriceScale: {
-          borderColor: '#2a2e39',
-          autoScale: true,
-          scaleMargins: {
-            top: 0.08,    // Ample room for candle wicks
-            bottom: 0.28, // Reserves bottom 28% for Continuous CVD Line Oscillator!
-          },
-          alignLabels: true,
-          entireTextOnly: false,
-        },
-        timeScale: {
-          borderColor: '#2a2e39',
-          timeVisible: true,
-          secondsVisible: false,
-          barSpacing: 9,
-          minBarSpacing: 3,
-          rightOffset: 8,
-        },
-        handleScroll: {
-          mouseWheel: true,
-          pressedMouseMove: true,
-          horzTouchDrag: true,
-          vertTouchDrag: true,
-        },
-        handleScale: {
-          axisPressedMouseMove: {
-            time: true,   // Drag X-axis to stretch/compress time
-            price: true,  // Drag Y-axis to stretch/compress price
-          },
-          mouseWheel: true,
-          pinch: true,
-        },
-      });
-
-      // Main Candlestick Series
-      candleSeries = tvChart.addCandlestickSeries({
-        upColor: '#089981',
-        downColor: '#f23645',
-        borderVisible: false,
-        wickUpColor: '#089981',
-        wickDownColor: '#f23645',
-        priceFormat: {
-          type: 'price',
-          precision: 2,
-          minMove: 0.01,
-        },
-      });
-      candleSeries.setData(candlesData);
-
-      // Continuous CVD Line Oscillator Sub-Chart at Bottom
-      cvdSeries = tvChart.addBaselineSeries({
-        baseValue: { type: 'price', price: 0 },
-        topLineColor: '#00e676',
-        topFillColor1: 'rgba(0, 230, 118, 0.28)',
-        topFillColor2: 'rgba(0, 230, 118, 0.02)',
-        bottomLineColor: '#ff5252',
-        bottomFillColor1: 'rgba(255, 82, 82, 0.02)',
-        bottomFillColor2: 'rgba(255, 82, 82, 0.28)',
-        lineWidth: 2,
-        priceFormat: {
-          type: 'custom',
-          formatter: (val) => (val >= 0 ? '+' : '') + val.toFixed(1) + ' Δ'
-        },
-        priceScaleId: 'cvd_scale',
-      });
-      tvChart.priceScale('cvd_scale').applyOptions({
-        autoScale: true,
-        scaleMargins: {
-          top: 0.76, // Reserves bottom 24% for CVD Oscillator
-          bottom: 0.02,
-        },
-      });
-      cvdSeries.setData(cvdData);
-
-      // Auto-fit visible candles so wicks and bodies are clearly visible!
-      tvChart.timeScale().fitContent();
-
-      // Crosshair inspection HUD
-      tvChart.subscribeCrosshairMove((param) => {
-        if (!param || !param.time || !param.seriesData.get(candleSeries)) {
-          candleInspect.innerHTML = `Drag Y to stretch price • Drag X to pan • Wheel to zoom`;
-          return;
-        }
-        const data = param.seriesData.get(candleSeries);
-        const cvdItem = cvdData.find(d => d.time === param.time);
-        const cvdVal = cvdItem ? (cvdItem.value ?? cvdItem.cvd ?? 0) : 0;
-        const cvdCol = cvdVal >= 0 ? '#00e676' : '#ff5252';
-        candleInspect.innerHTML = `O: <b>$${data.open.toFixed(1)}</b> │ H: <b>$${data.high.toFixed(1)}</b> │ L: <b>$${data.low.toFixed(1)}</b> │ C: <b>$${data.close.toFixed(1)}</b> │ CVD: <b style="color:${cvdCol}">${cvdVal >= 0 ? '+' : ''}${cvdVal.toFixed(1)} Δ</b>`;
-      });
-
-      // Update price lines and heatmap overlays
-      updateLevelLines();
-
-      // Reposition overlays on zoom/scroll
-      tvChart.timeScale().subscribeVisibleTimeRangeChange(() => {
-        positionLiqBands();
-      });
-
-      window.addEventListener('resize', () => {
-        if (tvChart) {
-          tvChart.applyOptions({
-            width: tvChartContainer.clientWidth,
-            height: tvChartContainer.clientHeight,
-          });
-          positionLiqBands();
-        }
-      });
-    }
-
-    function resetChartFit() {
-      if (tvChart) {
-        tvChart.priceScale('right').applyOptions({ autoScale: true });
-        tvChart.timeScale().fitContent();
-        setTimeout(positionLiqBands, 50);
-      } else {
-        drawCanvas();
-      }
-    }
-
-    // Dynamic Level Lines Manager
-    function updateLevelLines() {
-      if (!tvChart || !candleSeries) {
-        drawCanvas();
-        return;
-      }
-
-      // Clear existing lines
-      for (const key in activePriceLines) {
-        if (activePriceLines[key]) {
-          try { candleSeries.removePriceLine(activePriceLines[key]); } catch (e) {}
-          activePriceLines[key] = null;
-        }
-      }
-
-      // 1. [🧱 Bookmap Walls]
-      if (showWalls) {
-        if (askWall > 0) {
-          activePriceLines.askWall = candleSeries.createPriceLine({
-            price: askWall,
-            color: '#ff1744',
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.Solid,
-            axisLabelVisible: true,
-            title: '🧱 SELL WALL',
-          });
-        }
-        if (bidWall > 0) {
-          activePriceLines.bidWall = candleSeries.createPriceLine({
-            price: bidWall,
-            color: '#00e676',
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.Solid,
-            axisLabelVisible: true,
-            title: '🛡️ BUY WALL',
-          });
-        }
-      }
-
-      // 2. [🟩 Buy Zone (OB)]
-      if (showOB && obTop > 0 && obBottom > 0) {
-        activePriceLines.obTop = candleSeries.createPriceLine({
-          price: obTop,
-          color: '#089981',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Solid,
-          axisLabelVisible: true,
-          title: '🟩 OB TOP',
-        });
-        activePriceLines.obBot = candleSeries.createPriceLine({
-          price: obBottom,
-          color: '#089981',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Solid,
-          axisLabelVisible: true,
-          title: '🟩 OB BOT',
-        });
-      }
-
-      // 3. [🌐 Asia Range]
-      if (showAsia && asiaHigh > 0 && asiaLow > 0) {
-        activePriceLines.asiaHigh = candleSeries.createPriceLine({
-          price: asiaHigh,
-          color: '#00bcd4',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: '🌐 ASIA HIGH',
-        });
-        activePriceLines.asiaLow = candleSeries.createPriceLine({
-          price: asiaLow,
-          color: '#00bcd4',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: '🌐 ASIA LOW',
-        });
-      }
-
-      // 4. [📅 PDH / PDL]
-      if (showPDH && pdh > 0 && pdl > 0) {
-        activePriceLines.pdh = candleSeries.createPriceLine({
-          price: pdh,
-          color: '#e040fb',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: '📅 PDH',
-        });
-        activePriceLines.pdl = candleSeries.createPriceLine({
-          price: pdl,
-          color: '#e040fb',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: '📅 PDL',
-        });
-      }
-
-      // 5. [⏱️ 4H High/Low]
-      if (showH4 && h4High > 0 && h4Low > 0) {
-        activePriceLines.h4High = candleSeries.createPriceLine({
-          price: h4High,
-          color: '#ffd700',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: '⏱️ 4H HIGH',
-        });
-        activePriceLines.h4Low = candleSeries.createPriceLine({
-          price: h4Low,
-          color: '#ffd700',
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: '⏱️ 4H LOW',
-        });
-      }
-
-      // 6. [🟠 VWAP]
-      if (showVWAP && vwap > 0) {
-        activePriceLines.vwap = candleSeries.createPriceLine({
-          price: vwap,
-          color: '#ff9800',
-          lineWidth: 2,
-          lineStyle: LightweightCharts.LineStyle.Solid,
-          axisLabelVisible: true,
-          title: '🟠 DAILY VWAP',
-        });
-      }
-
-      // 7. [🔥 Liq Heatmap Lines & Glowing Bands]
-      if (showLiq) {
-        if (shortLiq > 0) {
-          activePriceLines.shortLiq = candleSeries.createPriceLine({
-            price: shortLiq,
-            color: '#ff5252',
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.LargeDashed,
-            axisLabelVisible: true,
-            title: `🔥 SHORT LIQ (${liqData.short_cluster_notional || '$42M'})`,
-          });
-        }
-        if (longLiq > 0) {
-          activePriceLines.longLiq = candleSeries.createPriceLine({
-            price: longLiq,
-            color: '#00e676',
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.LargeDashed,
-            axisLabelVisible: true,
-            title: `🔥 LONG LIQ (${liqData.long_cluster_notional || '$46M'})`,
-          });
-        }
-        positionLiqBands();
-      } else {
-        liqOverlayShort.classList.add('hidden');
-        liqOverlayLong.classList.add('hidden');
-      }
-    }
-
-    // Position Glowing Horizontal Liquidation Heatmap Overlays
-    function positionLiqBands() {
-      if (!showLiq || !candleSeries) {
-        liqOverlayShort.classList.add('hidden');
-        liqOverlayLong.classList.add('hidden');
-        return;
-      }
-
-      // Short liq band
-      if (shortLiq > 0) {
-        const yShort = candleSeries.priceToCoordinate(shortLiq);
-        if (yShort !== null && yShort >= 0 && yShort <= chartWrapper.clientHeight - 20) {
-          liqOverlayShort.style.top = (yShort - 9) + 'px';
-          document.getElementById('shortLiqPriceBadge').innerText = '$' + shortLiq.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-          document.getElementById('shortLiqNotionalBadge').innerText = `(${liqData.short_cluster_notional || '$42.5M'})`;
-          liqOverlayShort.classList.remove('hidden');
-        } else {
-          liqOverlayShort.classList.add('hidden');
-        }
-      }
-
-      // Long liq band
-      if (longLiq > 0) {
-        const yLong = candleSeries.priceToCoordinate(longLiq);
-        if (yLong !== null && yLong >= 0 && yLong <= chartWrapper.clientHeight - 20) {
-          liqOverlayLong.style.top = (yLong - 9) + 'px';
-          document.getElementById('longLiqPriceBadge').innerText = '$' + longLiq.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-          document.getElementById('longLiqNotionalBadge').innerText = `(${liqData.long_cluster_notional || '$46.8M'})`;
-          liqOverlayLong.classList.remove('hidden');
-        } else {
-          liqOverlayLong.classList.add('hidden');
-        }
-      }
-    }
-
-    // -------------------------------------------------------------
-    // Responsive Canvas Fallback (Used if CDN unavailable)
-    // -------------------------------------------------------------
-    function initCanvasFallback() {
-      function resizeCanvas() {
-        fallbackCanvas.width = fallbackCanvas.parentElement.clientWidth * window.devicePixelRatio;
-        fallbackCanvas.height = fallbackCanvas.parentElement.clientHeight * window.devicePixelRatio;
-        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-        drawCanvas();
-      }
-      window.addEventListener('resize', resizeCanvas);
-      resizeCanvas();
-    }
-
-    function drawCanvas() {
-      if (!fallbackCanvas || fallbackCanvas.classList.contains('hidden')) return;
-      const w = fallbackCanvas.parentElement.clientWidth;
-      const h = fallbackCanvas.parentElement.clientHeight;
-      ctx.clearRect(0, 0, w, h);
-
-      let minP = Math.min(...candlesData.map(c => c.low), bidWall || 999999, longLiq || 999999);
-      let maxP = Math.max(...candlesData.map(c => c.high), askWall || 0, shortLiq || 0);
-      const span = Math.max(1, maxP - minP);
-      minP -= span * 0.08;
-      maxP += span * 0.08;
-
-      const chartH = h * 0.76;
-      const getY = (p) => chartH - ((p - minP) / (maxP - minP)) * (chartH - 40) - 20;
-
-      // Price Grid
-      ctx.strokeStyle = '#1e222d';
-      ctx.lineWidth = 1;
-      for (let i = 0; i <= 5; i++) {
-        const p = minP + (i / 5) * (maxP - minP);
-        const y = getY(p);
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w - 70, y);
-        ctx.stroke();
-
-        ctx.fillStyle = '#677182';
-        ctx.font = '10px monospace';
-        ctx.fillText('$' + p.toFixed(1), w - 65, y + 3);
-      }
-
-      // OB
-      if (showOB && obTop && obBottom) {
-        const yTop = getY(obTop);
-        const yBot = getY(obBottom);
-        ctx.fillStyle = 'rgba(8, 153, 129, 0.18)';
-        ctx.fillRect(w * 0.35, yTop, w * 0.65 - 70, yBot - yTop);
-      }
-
-      // Liq Heatmap Canvas Overlay
-      if (showLiq) {
-        if (shortLiq > 0) {
-          const ys = getY(shortLiq);
-          ctx.fillStyle = 'rgba(255, 82, 82, 0.2)';
-          ctx.fillRect(0, ys - 9, w - 70, 18);
-          ctx.fillStyle = '#ff5252';
-          ctx.font = 'bold 9.5px monospace';
-          ctx.fillText(`🔥 SHORT LIQ CASCADE: $${shortLiq.toFixed(1)} (${liqData.short_cluster_notional || '$42M'})`, 15, ys + 3);
-        }
-        if (longLiq > 0) {
-          const yl = getY(longLiq);
-          ctx.fillStyle = 'rgba(0, 230, 118, 0.2)';
-          ctx.fillRect(0, yl - 9, w - 70, 18);
-          ctx.fillStyle = '#00e676';
-          ctx.font = 'bold 9.5px monospace';
-          ctx.fillText(`🔥 LONG LIQ CASCADE: $${longLiq.toFixed(1)} (${liqData.long_cluster_notional || '$46M'})`, 15, yl + 3);
-        }
-      }
-
-      // Walls
-      if (showWalls) {
-        if (askWall > 0) {
-          const yA = getY(askWall);
-          ctx.strokeStyle = '#ff1744'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(w * 0.4, yA); ctx.lineTo(w - 70, yA); ctx.stroke();
-          ctx.fillStyle = '#ff5252'; ctx.font = 'bold 10px monospace';
-          ctx.fillText('🧱 SELL WALL: $' + askWall.toFixed(1), w * 0.42, yA - 3);
-        }
-        if (bidWall > 0) {
-          const yB = getY(bidWall);
-          ctx.strokeStyle = '#00e676'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(w * 0.4, yB); ctx.lineTo(w - 70, yB); ctx.stroke();
-          ctx.fillStyle = '#00e676'; ctx.font = 'bold 10px monospace';
-          ctx.fillText('🛡️ BUY WALL: $' + bidWall.toFixed(1), w * 0.42, yB - 3);
-        }
-      }
-
-      // Candles
-      const candleW = (w - 80) / candlesData.length;
-      candlesData.forEach((c, i) => {
-        const x = i * candleW + 10;
-        const isUp = c.close >= c.open;
-        const color = isUp ? '#089981' : '#f23645';
-
-        ctx.strokeStyle = color; ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(x + candleW / 2, getY(c.high));
-        ctx.lineTo(x + candleW / 2, getY(c.low));
-        ctx.stroke();
-
-        const topY = getY(Math.max(c.open, c.close));
-        const botY = getY(Math.min(c.open, c.close));
-        ctx.fillStyle = color;
-        ctx.fillRect(x + 1, topY, Math.max(1, candleW - 2), Math.max(2, botY - topY));
-      });
-
-      // Mini CVD Delta bars at bottom
-      const subTop = chartH + 10;
-      const subH = h - subTop - 15;
-      ctx.fillStyle = '#181c27';
-      ctx.fillRect(0, subTop, w - 70, subH);
-
-      deltaData.forEach((d, i) => {
-        const x = i * candleW + 10;
-        const barH = Math.min(subH - 4, (d.value / 120) * (subH - 4));
-        ctx.fillStyle = d.color;
-        ctx.fillRect(x + 1, subTop + subH - barH, Math.max(1, candleW - 2), barH);
-      });
-    }
-
-    // -------------------------------------------------------------
-    // REAL-TIME AUTO-STREAMING & ALERTS POLLER
-    // -------------------------------------------------------------
-    async function pollTelemetryAndAlerts(forceFullUpdate = false) {
-      if (!window.location.protocol.startsWith('http')) return;
+    async function pollTelemetryAndAlerts() {
       try {
-        const resp = await fetch(`/api/telemetry?symbol=${encodeURIComponent(currentCoin)}&timeframe=${encodeURIComponent(currentTimeframe)}`);
-        if (!resp.ok) return;
-        const data = await resp.json();
-        
+        const url = `/api/telemetry?symbol=${currentCoin}&vol_tf=${currentVolTf}&ls_tf=${currentLsTf}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+
+        // 1. Update Price & Top Bar
         if (data.price) {
-          // Update Price
-          document.getElementById('topPrice').innerText = '$' + data.price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-          
-          // Update Status Badge
-          const statusBadge = document.getElementById('statusBadge');
-          const isGo = data.status_tag && data.status_tag.includes('GO');
-          const isCaution = data.status_tag && data.status_tag.includes('CAUTION');
-          statusBadge.className = isGo ? 'status-go-long px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow' : (isCaution ? 'status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow' : 'status-alert px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow');
-          statusBadge.innerHTML = `<span class="text-lg">${isGo ? '🟢' : (isCaution ? '⚠️' : '🚨')}</span>
-            <div>
-              <div class="text-xs font-black tracking-wider uppercase">${data.status_title || 'ORDERFLOW MONITOR'}</div>
-              <div class="text-[10.5px] font-medium ${isGo ? 'text-emerald-200' : 'text-amber-200'}">${data.rationale ? data.rationale[0] : 'Monitoring Orderbook Flow'}</div>
-            </div>`;
-
-          // Update Pressure Bar
-          if (data.orderbook_pressure) {
-            document.getElementById('skewText').innerText = data.orderbook_pressure.buy_pct + '% Buying';
-            document.getElementById('skewBar').style.width = data.orderbook_pressure.buy_pct + '%';
-            document.getElementById('skewSubText').innerText = data.orderbook_pressure.summary || 'OFI Flow';
-          }
-
-          // Update Whales vs Retail
-          if (data.smart_money) {
-            document.getElementById('topWhalesText').innerText = data.smart_money.top_trader_long_pct + '% Long';
-            document.getElementById('retailText').innerText = (100 - data.smart_money.retail_long_pct).toFixed(1) + '% Short';
-            document.getElementById('whaleRetailSummary').innerText = data.smart_money.summary || 'Whales Long';
-          }
-
-          // Update Basis Lead
-          if (data.lead_lag) {
-            const bps = data.lead_lag.basis_bps || 0.0;
-            document.getElementById('leadBasisText').innerText = (bps >= 0 ? '+' : '') + bps.toFixed(2) + ' bps Lead';
-            document.getElementById('leadStatusText').innerText = data.lead_lag.lead_exchange + ' Leading';
-          }
-
-          // Update Alerts Feed
-          if (data.recent_alerts && data.recent_alerts.length > 0) {
-            renderAlerts(data.recent_alerts);
-          }
-
-          // Update HTF Levels & Liquidation Heatmap
-          if (data.htf_levels) {
-            pdh = data.htf_levels.pdh || pdh;
-            pdl = data.htf_levels.pdl || pdl;
-            asiaHigh = data.htf_levels.asia_high || asiaHigh;
-            asiaLow = data.htf_levels.asia_low || asiaLow;
-            h4High = data.htf_levels.h4_high || h4High;
-            h4Low = data.htf_levels.h4_low || h4Low;
-            vwap = data.htf_levels.vwap || vwap;
-          }
-          if (data.levels) {
-            askWall = data.levels.ask_wall || askWall;
-            bidWall = data.levels.bid_wall || bidWall;
-            obTop = data.levels.bull_ob_top || obTop;
-            obBottom = data.levels.bull_ob_bot || obBottom;
-          }
-          if (data.liquidation_heatmap) {
-            longLiq = data.liquidation_heatmap.long_liq || longLiq;
-            shortLiq = data.liquidation_heatmap.short_liq || shortLiq;
-            liqData = data.liquidation_heatmap;
-
-            document.getElementById('cascadeSeverityBadge').innerText = `Liq Cascade Risk: ${liqData.severity} (${liqData.notional})`;
-            if (liqData.severity === 'HIGH') {
-              document.getElementById('cascadeSeverityBadge').className = 'text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-red-950/80 border border-red-500 text-red-300';
-            } else {
-              document.getElementById('cascadeSeverityBadge').className = 'text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-amber-950/80 border border-amber-500 text-amber-300';
+          const p = data.price;
+          topPriceEl.innerText = `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          if (lastPrice > 0) {
+            if (p > lastPrice) {
+              topPriceEl.className = 'text-xl font-black text-[#00e676]';
+              priceDeltaBadge.innerText = '▲ Ticking Up';
+              priceDeltaBadge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-emerald-300';
+            } else if (p < lastPrice) {
+              topPriceEl.className = 'text-xl font-black text-[#ff5252]';
+              priceDeltaBadge.innerText = '▼ Ticking Down';
+              priceDeltaBadge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-red-950/80 border border-red-500/50 text-red-300';
             }
           }
-
-          // Update Key Levels Distance Radar Strip
-          updateRadarStrip(data.price, data.htf_levels, data.liquidation_heatmap);
-
-          // Update CVD Oscillator Badges
-          if (data.cvd_oscillator) {
-            const slope = data.cvd_oscillator.cvd_slope || 0;
-            const div = data.cvd_oscillator.cvd_divergence || 'Convergent Flow';
-            const slopeEl = document.getElementById('cvdSlopeBadge');
-            const divEl = document.getElementById('cvdDivergenceBadge');
-            if (slopeEl) {
-              slopeEl.innerText = (slope >= 0 ? '+' : '') + slope.toFixed(1) + ' Δ/bar';
-              slopeEl.className = slope >= 0 ? 'font-bold text-emerald-400' : 'font-bold text-red-400';
-            }
-            if (divEl) {
-              divEl.innerText = div;
-              if (div.includes('Bullish')) {
-                divEl.className = 'font-bold text-emerald-400';
-              } else if (div.includes('Bearish')) {
-                divEl.className = 'font-bold text-red-400';
-              } else {
-                divEl.className = 'font-bold text-cyan-300';
-              }
-            }
-          }
-
-          // Update Candlestick and CVD Chart Data
-          if (data.klines && data.klines.length > 0) {
-            const tfChanged = (data.timeframe && data.timeframe !== activeLoadedTf);
-            const coinChanged = (currentCoin !== activeLoadedCoin);
-            if (forceFullUpdate || tfChanged || coinChanged || candlesData.length === 0) {
-              activeLoadedTf = data.timeframe || currentTimeframe;
-              activeLoadedCoin = currentCoin;
-              candlesData = data.klines;
-              if (candleSeries) {
-                candleSeries.setData(candlesData);
-              }
-              if (data.cvd_oscillator && data.cvd_oscillator.cvd_series && cvdSeries) {
-                cvdData = data.cvd_oscillator.cvd_series;
-                cvdSeries.setData(cvdData);
-              }
-              if (tvChart) {
-                tvChart.timeScale().fitContent();
-                tvChart.priceScale('right').applyOptions({ autoScale: true });
-                tvChart.priceScale('cvd_scale').applyOptions({ autoScale: true });
-              }
-            } else {
-              // Update Live Ticking Candle
-              const lastC = candlesData[candlesData.length - 1];
-              if (lastC) {
-                lastC.close = data.price;
-                lastC.high = Math.max(lastC.high, data.price);
-                lastC.low = Math.min(lastC.low, data.price);
-                if (candleSeries) {
-                  candleSeries.update(lastC);
-                }
-              }
-              // Update CVD Series Ticking Point
-              if (data.cvd_oscillator && data.cvd_oscillator.cvd_series && cvdSeries && cvdData.length > 0) {
-                const lastCvd = data.cvd_oscillator.cvd_series[data.cvd_oscillator.cvd_series.length - 1];
-                if (lastCvd) {
-                  cvdData[cvdData.length - 1] = lastCvd;
-                  cvdSeries.update(lastCvd);
-                }
-              }
-            }
-          }
-
-          updateLevelLines();
-          positionLiqBands();
+          lastPrice = p;
         }
-      } catch (e) {
-        console.error('Telemetry fetch error:', e);
+
+        // 2. Update Scalp Decision Banner
+        const verdict = data.decision || 'STAND_BY';
+        if (verdict === 'GO') {
+          statusBadge.className = 'status-go px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
+          statusIcon.innerText = '🟢';
+          statusTitle.innerText = 'DECISION: GO LONG (EXECUTE)';
+          statusSubTitle.innerText = data.status_title || 'Institutional Execution Passport Cleared';
+        } else if (verdict === 'ALERT' || (data.status_tag && data.status_tag.includes('ALARM'))) {
+          statusBadge.className = 'status-alarm px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
+          statusIcon.innerText = '🚨';
+          statusTitle.innerText = 'DECISION: HARD VETO / HAZARD';
+          statusSubTitle.innerText = data.status_title || 'Emergency Red Alarm Active';
+        } else {
+          statusBadge.className = 'status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
+          statusIcon.innerText = '⚠️';
+          statusTitle.innerText = `DECISION: ${verdict.replace('_', ' ')}`;
+          statusSubTitle.innerText = data.status_title || 'Awaiting High-Confluence Liquidity Edge';
+        }
+
+        // 3. Update Pillar 1: Orderbook Pressure
+        if (data.orderbook_pressure) {
+          const ob = data.orderbook_pressure;
+          const skew = ob.skew_ratio || 1.0;
+          document.getElementById('skewText').innerText = `${skew.toFixed(1)}x (${skew >= 1.0 ? 'Buyers' : 'Sellers'})`;
+          document.getElementById('skewBar').style.width = `${ob.buy_pct}%`;
+          document.getElementById('skewSubText').innerText = ob.summary || 'Orderbook depth evaluated';
+          if (ob.bid_wall_price) {
+            document.getElementById('bidWallText').innerText = `$${Number(ob.bid_wall_price).toLocaleString('en-US', {maximumFractionDigits: 1})} (${ob.bid_wall_size || 0} ${currentCoin})`;
+          }
+          if (ob.ask_wall_price) {
+            document.getElementById('askWallText').innerText = `$${Number(ob.ask_wall_price).toLocaleString('en-US', {maximumFractionDigits: 1})} (${ob.ask_wall_size || 0} ${currentCoin})`;
+          }
+        }
+
+        // 4. Update Pillar 2: Streaming Volume Pressure (MTF)
+        if (data.volume_pressure) {
+          const vp = data.volume_pressure;
+          document.getElementById('volPressureBar').style.width = `${vp.buy_pct}%`;
+          document.getElementById('buyVolText').innerText = `${vp.buy_pct}% (${vp.buy_vol} ${currentCoin})`;
+          document.getElementById('sellVolText').innerText = `${vp.sell_pct}% (${vp.sell_vol} ${currentCoin})`;
+          const ndBadge = document.getElementById('netDeltaBadge');
+          ndBadge.innerText = `${vp.net_delta >= 0 ? '+' : ''}${vp.net_delta} Δ`;
+          if (vp.net_delta >= 0) {
+            ndBadge.className = 'px-1.5 py-0.2 rounded bg-emerald-950 border border-emerald-600/50 text-emerald-300 font-bold';
+          } else {
+            ndBadge.className = 'px-1.5 py-0.2 rounded bg-red-950 border border-red-600/50 text-red-300 font-bold';
+          }
+        }
+
+        // 5. Update Pillar 3: Whales vs Retail (Kept Intact!)
+        if (data.whales_vs_retail || data.smart_money) {
+          const wr = data.whales_vs_retail || data.smart_money;
+          const topLong = wr.top_whales_long_pct || wr.top_trader_long_pct || 66.7;
+          const retailLong = wr.retail_long_pct || 48.5;
+          document.getElementById('topWhalesBar').style.width = `${topLong}%`;
+          document.getElementById('retailWhalesBar').style.width = `${retailLong}%`;
+          document.getElementById('topWhalesText').innerText = `${topLong}% Long`;
+          document.getElementById('retailText').innerText = `${retailLong}% Long`;
+          document.getElementById('whaleRetailSummary').innerText = wr.summary || 'Smart money divergence monitoring';
+          document.getElementById('whaleRetailBadge').innerText = topLong > retailLong ? 'Whale Long Edge' : 'Aligned Crowd';
+        }
+
+        // 6. Update Pillar 4: Regular Global Long vs Short Ratio (MTF)
+        if (data.long_short_ratio || data.smart_money_mtf) {
+          const ls = data.long_short_ratio || data.smart_money_mtf;
+          const gLong = ls.long_pct || ls.retail_long_pct || 50.0;
+          const gShort = ls.short_pct || (100.0 - gLong);
+          const ratio = ls.ratio || (gLong / Math.max(0.1, gShort));
+          document.getElementById('globalLsBar').style.width = `${gLong}%`;
+          document.getElementById('globalLsRatioVal').innerText = `${ratio.toFixed(2)}x (${gLong >= 50 ? 'Long' : 'Short'})`;
+          document.getElementById('globalLongPctText').innerText = `${gLong.toFixed(1)}%`;
+          document.getElementById('globalShortPctText').innerText = `${gShort.toFixed(1)}%`;
+          document.getElementById('globalLsBiasText').innerText = (ls.bias || 'BALANCED').replace(/_/g, ' ');
+        }
+
+        // 7. Update Pillar 5: Basis Lead
+        if (data.lead_lag) {
+          const bps = data.lead_lag.basis_bps || 0.0;
+          document.getElementById('leadBasisText').innerText = (bps >= 0 ? '+' : '') + bps.toFixed(2) + ' bps';
+          document.getElementById('leadStatusText').innerText = data.lead_lag.lead_exchange || 'Hyperliquid';
+          document.getElementById('leadDirectionBadge').innerText = (data.lead_lag.direction || 'BULLISH_LEAD').replace(/_/g, ' ');
+        }
+
+        // 8. Update Distance Radar Matrix Grid
+        if (data.distance_radar_matrix) {
+          const m = data.distance_radar_matrix;
+
+          // Asia High / Low
+          if (m.asia_high) {
+            document.getElementById('asiaHighPrice').innerText = `$${Number(m.asia_high.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('asiaHighDist').innerText = `${m.asia_high.dist_pct >= 0 ? '+' : ''}${m.asia_high.dist_pct.toFixed(2)}%`;
+            document.getElementById('asiaHighBadge').innerText = m.asia_high.badge;
+            document.getElementById('asiaHighBadge').className = m.asia_high.is_near ? 'text-[8.5px] text-amber-400 font-bold' : 'text-[8.5px] text-gray-500';
+          }
+          if (m.asia_low) {
+            document.getElementById('asiaLowPrice').innerText = `$${Number(m.asia_low.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('asiaLowDist').innerText = `${m.asia_low.dist_pct >= 0 ? '+' : ''}${m.asia_low.dist_pct.toFixed(2)}%`;
+            document.getElementById('asiaLowBadge').innerText = m.asia_low.badge;
+            document.getElementById('asiaLowBadge').className = m.asia_low.is_near ? 'text-[8.5px] text-amber-400 font-bold' : 'text-[8.5px] text-gray-500';
+          }
+
+          // PDH / PDL
+          if (m.pdh) {
+            document.getElementById('pdhPrice').innerText = `$${Number(m.pdh.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('pdhDist').innerText = `${m.pdh.dist_pct >= 0 ? '+' : ''}${m.pdh.dist_pct.toFixed(2)}%`;
+            document.getElementById('pdhBadge').innerText = m.pdh.badge;
+          }
+          if (m.pdl) {
+            document.getElementById('pdlPrice').innerText = `$${Number(m.pdl.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('pdlDist').innerText = `${m.pdl.dist_pct >= 0 ? '+' : ''}${m.pdl.dist_pct.toFixed(2)}%`;
+            document.getElementById('pdlBadge').innerText = m.pdl.badge;
+          }
+
+          // 4H High / Low
+          if (m.h4_high) {
+            document.getElementById('h4HighPrice').innerText = `$${Number(m.h4_high.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('h4HighDist').innerText = `${m.h4_high.dist_pct >= 0 ? '+' : ''}${m.h4_high.dist_pct.toFixed(2)}%`;
+            document.getElementById('h4HighBadge').innerText = m.h4_high.badge;
+          }
+          if (m.h4_low) {
+            document.getElementById('h4LowPrice').innerText = `$${Number(m.h4_low.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('h4LowDist').innerText = `${m.h4_low.dist_pct >= 0 ? '+' : ''}${m.h4_low.dist_pct.toFixed(2)}%`;
+            document.getElementById('h4LowBadge').innerText = m.h4_low.badge;
+          }
+
+          // SMC Order Blocks
+          if (m.bull_ob) {
+            document.getElementById('bullObPrice').innerText = `$${Number(m.bull_ob.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('bullObDist').innerText = `${m.bull_ob.dist_pct >= 0 ? '+' : ''}${m.bull_ob.dist_pct.toFixed(2)}%`;
+            document.getElementById('bullObBadge').innerText = m.bull_ob.badge;
+          }
+          if (m.bear_ob) {
+            document.getElementById('bearObPrice').innerText = `$${Number(m.bear_ob.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('bearObDist').innerText = `${m.bear_ob.dist_pct >= 0 ? '+' : ''}${m.bear_ob.dist_pct.toFixed(2)}%`;
+            document.getElementById('bearObBadge').innerText = m.bear_ob.badge;
+          }
+
+          // Liquidation Cascade Pools
+          if (m.long_liq) {
+            document.getElementById('longLiqPrice').innerText = `$${Number(m.long_liq.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('longLiqDist').innerText = `${m.long_liq.dist_pct >= 0 ? '+' : ''}${m.long_liq.dist_pct.toFixed(2)}%`;
+            if (m.long_liq.notional) {
+              document.getElementById('longLiqNotional').innerText = `${m.long_liq.notional} Downside`;
+            }
+          }
+          if (m.short_liq) {
+            document.getElementById('shortLiqPrice').innerText = `$${Number(m.short_liq.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
+            document.getElementById('shortLiqDist').innerText = `${m.short_liq.dist_pct >= 0 ? '+' : ''}${m.short_liq.dist_pct.toFixed(2)}%`;
+            if (m.short_liq.notional) {
+              document.getElementById('shortLiqNotional').innerText = `${m.short_liq.notional} Squeeze`;
+            }
+          }
+
+          // Nearest Level Callout
+          if (m.nearest_level) {
+            const nl = m.nearest_level;
+            const nb = document.getElementById('radarNearestBadge');
+            nb.innerText = `Nearest: ${nl.name} (${nl.dist_pct >= 0 ? '+' : ''}${nl.dist_pct.toFixed(2)}%)`;
+            if (nl.is_near) {
+              nb.className = 'px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-red-950 border border-red-500 text-red-300 animate-pulse';
+            } else {
+              nb.className = 'px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/80 border border-cyan-500/60 text-cyan-300';
+            }
+          }
+        }
+
+        // 9. Update Dynamic Tactical Gameplan Card
+        if (data.dynamic_tactical_gameplan) {
+          const g = data.dynamic_tactical_gameplan;
+          document.getElementById('gameplanPlaybookBadge').innerText = g.playbook || 'STAND_ASIDE';
+          document.getElementById('gameplanActionDirective').innerText = g.action || 'STAND ASIDE';
+          document.getElementById('gameplanSummaryText').innerText = g.summary || 'Awaiting edge';
+          document.getElementById('gameplanWallHazard').innerText = g.wall_hazard || 'Resting walls clear';
+          document.getElementById('gameplanProximityTrigger').innerText = g.proximity_trigger || 'No proximity triggers';
+          document.getElementById('gameplanLiqBuffer').innerText = g.liquidation_buffer || 'Liquidation buffer clear';
+          document.getElementById('gameplanInvalidation').innerText = g.invalidation || '45s scratch rule active';
+        }
+
+        // 10. Update Live Alerts Feed
+        if (data.recent_alerts && data.recent_alerts.length > 0) {
+          renderAlerts(data.recent_alerts);
+        }
+
+      } catch (err) {
+        console.error('Telemetry stream error:', err);
       }
     }
 
     function renderAlerts(alerts) {
       alertContainer.innerHTML = alerts.map(a => {
         let col = 'text-gray-300';
-        if (a.type === 'HAZARD') col = 'text-amber-300';
-        else if (a.type === 'ALERT') col = 'text-emerald-300';
-        else if (a.type === 'CHAT') col = 'text-cyan-300';
+        let badgeBg = 'bg-[#141824] border-[#2e374f]';
 
-        return `<div class="flex items-center gap-2 bg-[#181c27] p-1.5 rounded border border-[#2a2e39]/60">
-          <span class="text-[10px] text-gray-500 font-mono">[${a.time}]</span>
-          <span>${a.icon}</span>
-          <span class="${col} flex-1 truncate">${a.text}</span>
+        if (a.type === 'HAZARD') {
+          col = 'text-amber-300 font-bold';
+          badgeBg = 'bg-amber-950/40 border-amber-500/60';
+        } else if (a.type === 'PROXIMITY') {
+          col = 'text-cyan-300 font-bold';
+          badgeBg = 'bg-cyan-950/40 border-cyan-500/60';
+        } else if (a.type === 'ALERT') {
+          col = 'text-emerald-300 font-bold';
+          badgeBg = 'bg-emerald-950/40 border-emerald-500/60';
+        } else if (a.type === 'CHAT') {
+          col = 'text-purple-300';
+          badgeBg = 'bg-purple-950/30 border-purple-500/40';
+        }
+
+        return `<div class="flex items-start gap-2 ${badgeBg} p-2 rounded-lg border text-[10.5px] leading-snug">
+          <span class="text-gray-500 font-mono text-[9.5px] pt-0.5">[${a.time}]</span>
+          <span class="text-xs">${a.icon || '🔔'}</span>
+          <span class="${col} flex-1">${a.text}</span>
         </div>`;
       }).reverse().join('');
     }
 
     // -------------------------------------------------------------
-    // INTERACTIVE CHAT ENGINE (Upgraded High-Contrast Council Cards)
+    // INTERACTIVE WAR ROOM CHAT ENGINE
     // -------------------------------------------------------------
     async function handleChatSubmit(e) {
       if (e) e.preventDefault();
@@ -1239,10 +924,10 @@
     }
 
     async function sendPromptToCouncil(promptText, explicitIntent = '') {
-      // 1. Append User Message Cleanly
-      const intentBadge = explicitIntent ? `<span class="px-1.5 py-0.5 rounded bg-cyan-800/80 text-[9px] font-mono uppercase font-bold text-cyan-200 border border-cyan-500/40 mr-1.5">${explicitIntent.replace('_', ' ')}</span>` : '';
+      // Append User message cleanly
+      const intentBadge = explicitIntent ? `<span class="px-1.5 py-0.2 rounded bg-cyan-800/80 text-[8.5px] font-mono uppercase font-bold text-cyan-200 border border-cyan-500/40 mr-1.5">${explicitIntent.replace('_', ' ')}</span>` : '';
       const userBubble = `<div class="flex items-start gap-2 justify-end">
-        <div class="bg-cyan-950/60 border border-cyan-600/50 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
+        <div class="bg-cyan-950/70 border border-cyan-600/50 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
           <div class="flex items-center gap-1.5 mb-1 text-[10.5px] font-mono">
             <span class="font-bold text-cyan-300">You</span>
             ${intentBadge}
@@ -1253,11 +938,11 @@
       chatTranscript.innerHTML += userBubble;
       chatTranscript.scrollTop = chatTranscript.scrollHeight;
 
-      // 2. Add Thinking Placeholder
+      // Add thinking bubble
       const thinkId = 'think_' + Date.now();
       const thinkingBubble = `<div id="${thinkId}" class="flex items-start gap-2">
-        <div class="bg-[#141824] border border-[#2a2e39] p-2.5 rounded-lg text-gray-400 text-xs flex items-center gap-2">
-          <span class="animate-spin">⏳</span> Council is debating ${currentCoin} across 4 domains...
+        <div class="bg-[#141824] border border-[#232a3d] p-2.5 rounded-lg text-gray-400 text-xs flex items-center gap-2">
+          <span class="animate-spin">⏳</span> Council debating ${currentCoin} across 4 specialist domains...
         </div>
       </div>`;
       chatTranscript.innerHTML += thinkingBubble;
@@ -1270,14 +955,13 @@
           body: JSON.stringify({ message: promptText, symbol: currentCoin, intent: explicitIntent })
         });
         const data = await resp.json();
-        
-        // Remove thinking bubble
+
         const el = document.getElementById(thinkId);
         if (el) el.remove();
 
-        // Append Upgraded High-Contrast Council Response Card
+        // Append Upgraded High-Contrast Sequential Dialogue
         const councilBubble = `<div class="flex items-start gap-2">
-          <div class="bg-[#131722] border border-[#37474f] p-3 rounded-xl text-gray-200 text-xs leading-relaxed max-w-[98%] shadow-xl w-full">
+          <div class="bg-[#101420] border border-[#2e374f] p-3 rounded-xl text-gray-200 text-xs leading-relaxed max-w-[98%] shadow-xl w-full">
             ${data.reply || data.reply_html}
           </div>
         </div>`;
@@ -1287,7 +971,7 @@
       } catch (err) {
         const el = document.getElementById(thinkId);
         if (el) el.remove();
-        chatTranscript.innerHTML += `<div class="text-red-400 text-xs p-2 font-mono">Error communicating with Council: ${err.message}</div>`;
+        chatTranscript.innerHTML += `<div class="text-red-400 text-xs p-2 font-mono">Council communication error: ${err.message}</div>`;
       }
     }
 
@@ -1295,13 +979,10 @@
       chatTranscript.innerHTML = `<div class="text-gray-500 text-center text-xs py-4 font-mono">Chat cleared. Ready for your next War Room query.</div>`;
     }
 
-    // Initialize Chart
+    // Startup Initialization
     window.addEventListener('DOMContentLoaded', () => {
-      initTVChart();
-      if (window.location.protocol.startsWith('http')) {
-        setInterval(() => pollTelemetryAndAlerts(false), 1500);
-        pollTelemetryAndAlerts(true);
-      }
+      pollTelemetryAndAlerts();
+      setInterval(pollTelemetryAndAlerts, 1500);
     });
   </script>
 </body>
