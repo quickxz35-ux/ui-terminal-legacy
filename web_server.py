@@ -1,15 +1,14 @@
 """
-Smart Orderflow & Bookmap Live Web Server + War Room Chat & Alert Engine
-========================================================================
-Serves the Interactive Browser Terminal (http://localhost:8765)
+Smart Orderflow & Proximity Radar Cockpit Web Server
+====================================================
+Serves the High-Frequency Microstructure Scalp Dashboard (http://localhost:8765)
 Features:
-- Dedicated High-Frequency Telemetry & Proximity Radar Cockpit
-- Multi-Timeframe Volume Pressure Module (1m / 5m / 15m / 1h)
-- Multi-Timeframe Whales vs Retail Long/Short Ratio Module (5m / 15m / 1h / 4h)
+- Zero-Scroll Scalp Dashboard: Live Alerts & Tactical Gameplan at top
+- Full MTF bundles in single payload (instant 0ms client-side timeframe switching)
+- 6-Card Microstructure Grid: Orderbook, Vol Pressure, Whales/Retail, Global L/S, Basis Lead, OI % Change
 - Key Levels Distance Radar Matrix (Asia H/L, PDH/PDL, 4H H/L, SMC OBs, Liq Pools)
-- 100% Dynamic Tactical Gameplan (reacting to real-time orderbook, walls, and liq buffers)
-- Live Telemetry & Alert Detection Engine (toxic sweeps, proximity alerts, red alarms)
-- 4-Agent War Room Council Chat (clean sequential dialogue, execution passport on GO)
+- 100% Dynamic Tactical Gameplan
+- Live Telemetry & Alert Engine (Chicago 12-hour AM/PM timestamps)
 """
 
 import sys
@@ -22,6 +21,20 @@ import urllib.parse
 import urllib.request
 import math
 
+try:
+    from zoneinfo import ZoneInfo
+    _CHICAGO_TZ = ZoneInfo("America/Chicago")
+except ImportError:
+    _CHICAGO_TZ = None
+
+def chicago_now_str() -> str:
+    """Returns current Chicago time in 12-hour AM/PM format."""
+    try:
+        dt = datetime.now(_CHICAGO_TZ) if _CHICAGO_TZ else datetime.now()
+        return dt.strftime("%I:%M:%S %p")
+    except Exception:
+        return datetime.now().strftime("%I:%M:%S %p")
+
 # Resilient path resolution to locate the core orderflow engine
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 POSSIBLE_ENGINE_DIRS = [
@@ -33,15 +46,6 @@ POSSIBLE_ENGINE_DIRS = [
 for edir in POSSIBLE_ENGINE_DIRS:
     if os.path.exists(edir) and edir not in sys.path:
         sys.path.insert(0, edir)
-
-try:
-    from war_room_debate import run_war_room_debate, run_conversational_turn
-except ImportError:
-    try:
-        from scripts.war_room_debate import run_war_room_debate, run_conversational_turn
-    except ImportError as e:
-        print(f"[ERROR] Could not import war_room_debate: {e}")
-        sys.exit(1)
 
 try:
     from scripts.telemetry_cli import generate_telemetry
@@ -63,10 +67,10 @@ HTML_FILE_PATH = os.path.join(CURRENT_DIR, "orderflow_live_terminal.html")
 if not os.path.exists(HTML_FILE_PATH):
     HTML_FILE_PATH = r"C:\Users\gssjr\.gemini\antigravity\brain\6b671f52-38a8-401c-84bb-c17fd633a886\orderflow_live_terminal.html"
 
-# Global In-Memory Alert Log
+# Global In-Memory Alert Log (Chicago 12-hour AM/PM format)
 ALERT_HISTORY = [
-    {"time": datetime.now().strftime("%H:%M:%S"), "type": "INFO", "icon": "🌐", "text": "Exchange feeds connected: Binance, Bybit, Hyperliquid"},
-    {"time": datetime.now().strftime("%H:%M:%S"), "type": "INFO", "icon": "🛡️", "text": "Zero-Drawdown Scalp Risk Protocol & Proximity Radar active"}
+    {"time": chicago_now_str(), "type": "INFO", "icon": "🌐", "text": "Exchange feeds connected: Binance, Bybit, Hyperliquid"},
+    {"time": chicago_now_str(), "type": "INFO", "icon": "🛡️", "text": "Zero-Drawdown Scalp Risk Protocol & Proximity Radar active"}
 ]
 PREVIOUS_STATE = {"verdict": "INIT", "ask_wall": 0, "bid_wall": 0}
 
@@ -672,8 +676,8 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     sm_mtf=sm_mtf
                 )
 
-                # Live Alert Processing
-                now_str = datetime.now().strftime("%H:%M:%S")
+                # Live Alert Processing (Chicago 12-hour AM/PM time)
+                now_str = chicago_now_str()
 
                 # SFP Liquidity Sweeps
                 sweep_state = bench.get("active_liquidity_sweep", "NONE")
@@ -701,7 +705,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     alert_key = f"prox_{sym}_{pa['level_key']}"
                     last_alert_time = PREVIOUS_STATE.get(alert_key, 0)
                     now_ts = time.time()
-                    if (now_ts - last_alert_time) > 45.0:  # Prevent spamming identical level within 45s
+                    if (now_ts - last_alert_time) > 45.0:
                         ALERT_HISTORY.append({
                             "time": now_str,
                             "type": "PROXIMITY",
@@ -712,6 +716,11 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
                 if len(ALERT_HISTORY) > 35:
                     ALERT_HISTORY.pop(0)
+
+                # Extract MTF bundles from engine telemetry data
+                vol_press_all = data.get("vol_press_all", {})
+                ls_all        = data.get("ls_all", {})
+                oi_all        = data.get("oi_all", {})
 
                 resp = {
                     "symbol": sym.upper(),
@@ -759,6 +768,11 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                         "lead_exchange": lead_lag.get("leader_exchange", "Hyperliquid"),
                         "direction": lead_lag.get("lead_direction", "BULLISH_LEAD")
                     },
+                    # ── Full MTF bundles for instant 0ms client-side switching ──
+                    "vol_press_all": vol_press_all,
+                    "ls_all": ls_all,
+                    "oi_all": oi_all,
+                    # ─────────────────────────────────────────────────────────
                     "distance_radar_matrix": radar_matrix,
                     "dynamic_tactical_gameplan": tactical_gameplan,
                     "htf_levels": htf_dict,
@@ -819,161 +833,13 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
-    def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/chat":
-            content_length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(content_length).decode("utf-8")
-            try:
-                payload = json.loads(body)
-                user_msg = payload.get("message", "").strip()
-                active_sym = payload.get("symbol", "BTC").upper()
-                explicit_intent = payload.get("intent", "").strip().lower()
-
-                # Check if message explicitly mentions a known ticker
-                detected_sym = None
-                tokens = user_msg.upper().replace("?", "").replace(",", "").replace(".", "").replace("!", "").split()
-                for t in tokens:
-                    if len(t) in [3, 4, 5] and t in ["BTC", "SOL", "ETH", "DOGE", "XRP", "AVAX", "SUI", "BNB", "LINK", "PEPE", "NEAR", "APT", "ADA", "WIF"]:
-                        detected_sym = t
-                        break
-
-                sym = detected_sym if detected_sym else active_sym
-
-                # Intent Detection: debate -> check_walls -> check_liq -> entry_plan -> general
-                user_msg_lower = user_msg.lower()
-                if explicit_intent in ["debate", "check_walls", "check_liq", "entry_plan"]:
-                    intent = explicit_intent
-                elif "debate" in user_msg_lower:
-                    intent = "debate"
-                elif "wall" in user_msg_lower:
-                    intent = "check_walls"
-                elif "liq" in user_msg_lower or "cascade" in user_msg_lower:
-                    intent = "check_liq"
-                elif "entry" in user_msg_lower or "plan" in user_msg_lower:
-                    intent = "entry_plan"
-                else:
-                    intent = "general"
-
-                # Run Intent-Aware Conversational Turn
-                turn_res = run_conversational_turn(symbol=sym, intent=intent, user_query=user_msg)
-                dialogue_list = turn_res.get("dialogue", [])
-                verdict = turn_res.get("decision") or turn_res.get("verdict", "STAND_BY")
-                entry_plan = turn_res.get("entry_plan", {})
-
-                # Build High-Contrast Institutional Sequential Dialogue Bubbles
-                status_class = "text-emerald-400 border-emerald-500/60 bg-emerald-950/30" if verdict == "GO" else "text-amber-400 border-amber-500/60 bg-amber-950/30"
-                status_icon = "🟢" if verdict == "GO" else "🛡️"
-                status_text_col = "text-[#00e676]" if verdict == "GO" else "text-amber-400"
-
-                card_parts = []
-
-                # Only include top status bar for full debate intent
-                if turn_res.get("intent") == "debate":
-                    card_parts.append(f'''<div class="mb-2 p-1.5 px-3 rounded-lg border {status_class} flex items-center justify-between font-mono text-xs">
-                      <div class="flex items-center gap-2">
-                        <span class="text-sm">{status_icon}</span>
-                        <span class="font-bold text-white tracking-wider">{turn_res['symbol']} • ${turn_res['current_price']:,.2f}</span>
-                        <span class="text-[10px] text-gray-300">({turn_res['signal_tag']})</span>
-                      </div>
-                      <span class="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider border {status_class}">
-                        COUNCIL: <b class="{status_text_col}">{verdict}</b>
-                      </span>
-                    </div>''')
-
-                card_parts.append('<div class="space-y-2">')
-
-                # Render each agent's conversational dialogue bubble
-                badge_map = {
-                    "smc": "[🏛️ SMC KEY LEVELS]",
-                    "bookmap": "[🧱 BOOKMAP MICROSTRUCTURE]",
-                    "deriv": "[🌐 DERIVATIVES & LIQ POOLS]",
-                    "risk": "[🛡️ RISK OFFICER]"
-                }
-
-                for bubble in dialogue_list:
-                    ag = bubble.get("agent", "smc")
-                    role = bubble.get("role", "Council Specialist")
-                    color = bubble.get("color", "#00bcd4")
-                    text = bubble.get("text", "")
-                    badge = badge_map.get(ag, f"[{role}]")
-
-                    card_parts.append(f'''<div class="bg-[#141824] border rounded-lg p-2.5 shadow-sm" style="border-color: {color}44;">
-                      <div class="flex items-center justify-between mb-1.5 pb-1 border-b" style="border-color: {color}22;">
-                        <div class="flex items-center gap-1.5 text-[10.5px] font-bold" style="color: {color};">
-                          <span class="px-1.5 py-0.5 rounded bg-[#1e222d] border font-mono text-[9px] font-black" style="border-color: {color}66;">{badge}</span>
-                          <span>{role}</span>
-                        </div>
-                        <span class="text-[9px] font-mono text-gray-500">Active Council Stream</span>
-                      </div>
-                      <div class="text-[11px] text-gray-200 pl-0.5 leading-relaxed space-y-1">
-                        {text}
-                      </div>
-                    </div>''')
-
-                card_parts.append('</div>')
-
-                # If GO, append the Institutional Execution Passport
-                if entry_plan and verdict == "GO":
-                    ep = entry_plan
-                    passport_html = f'''<div class="p-3 rounded-xl border-2 border-[#00e676] bg-[#072413]/90 shadow-[0_0_15px_rgba(0,230,118,0.25)] text-gray-100 mt-2">
-                      <div class="flex items-center justify-between border-b border-[#00e676]/40 pb-2 mb-2">
-                        <div class="flex items-center gap-2 font-black text-xs text-[#00e676] uppercase tracking-wider">
-                          <span>📋</span> INSTITUTIONAL EXECUTION PASSPORT — {ep['side']}
-                        </div>
-                        <span class="px-2 py-0.5 rounded bg-[#00e676]/20 text-[#00e676] font-bold text-[10px] border border-[#00e676]">
-                          R:R {ep.get('rr_ratio', '2.5:1')}
-                        </span>
-                      </div>
-                      <div class="grid grid-cols-2 gap-2 text-[11px] mb-2 font-mono">
-                        <div><span class="text-gray-400">Action:</span> <b class="text-white">{ep['side']}</b></div>
-                        <div><span class="text-gray-400">Limit Entry:</span> <b class="text-[#00e676]">${ep['entry_price']:,.2f}</b> <span class="text-[9px] text-gray-400">(Front-run wall)</span></div>
-                        <div><span class="text-gray-400">Hard Stop:</span> <b class="text-[#ff5252]">${ep['hard_stop']:,.2f}</b> <span class="text-[9px] text-gray-400">(Behind wall)</span></div>
-                        <div><span class="text-gray-400">Take Profit:</span> <b class="text-cyan-300">${ep['take_profit']:,.2f}</b></div>
-                      </div>
-                      <div class="space-y-1 text-[10.5px] border-t border-[#00e676]/20 pt-2 text-gray-300">
-                        <div class="flex items-center gap-1.5"><span class="text-[#00e676] font-bold">⏱️ 45s Scratch Rule:</span> <i>{ep['scratch_rule']}</i></div>
-                        <div class="flex items-center gap-1.5"><span class="text-amber-300 font-bold">🛡️ Liquidation Defense:</span> {ep.get('liq_buffer', 'Stop loss positioned safely outside retail cascade magnets.')}</div>
-                        <div class="flex items-center gap-1.5"><span class="text-blue-300 font-bold">🧱 Wall Pull Defense:</span> {ep.get('wall_pull_rule', 'Exit if defending wall pulls >40% size.')}</div>
-                      </div>
-                    </div>'''
-                    card_parts.append(passport_html)
-
-                reply_html = "\n".join(card_parts)
-
-                # Add to alert history as an interactive query event
-                ALERT_HISTORY.append({
-                    "time": datetime.now().strftime("%H:%M:%S"),
-                    "type": "CHAT",
-                    "icon": "💬",
-                    "text": f"Trader [{turn_res['intent'].upper()}]: {sym.upper()} ➔ Verdict: {verdict}"
-                })
-
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    "symbol": sym,
-                    "intent": turn_res["intent"],
-                    "dialogue": dialogue_list,
-                    "reply_html": reply_html,
-                    "reply": reply_html,
-                    "verdict": verdict,
-                    "decision": verdict,
-                    "entry_plan": entry_plan,
-                    "raw_debate": turn_res
-                }).encode("utf-8"))
-
-            except Exception as e:
-                self.send_response(500)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
-        else:
-            self.send_response(404)
-            self.end_headers()
+    def do_OPTIONS(self):
+        """CORS preflight handler."""
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
 
     def log_message(self, format, *args):
         pass
@@ -981,13 +847,13 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 def run():
     server = HTTPServer(("127.0.0.1", PORT), LiveTerminalHandler)
     print(f"================================================================")
-    print(f" 🚀 SMART ORDERFLOW & PROXIMITY RADAR COCKPIT SERVER")
-    print(f"    WITH 4-AGENT WAR ROOM CHAT & REAL-TIME ALERTS")
+    print(f" 🚀 SMART ORDERFLOW & PROXIMITY RADAR COCKPIT")
+    print(f"    Zero-Scroll Scalp Dashboard — 6-Card MTF Microstructure")
     print(f"================================================================")
-    print(f" • Local URL: http://localhost:{PORT}")
-    print(f" • Live Telemetry: /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m")
-    print(f" • Interactive Chat: /api/chat")
-    print(f" • Live Alert Engine: /api/alerts")
+    print(f" • Local URL:       http://localhost:{PORT}")
+    print(f" • Live Telemetry:  /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m")
+    print(f" • Alert Engine:    /api/alerts")
+    print(f" • Timestamps:      Chicago 12-hour AM/PM (CDT/CST)")
     print(f" • Press Ctrl+C in this console window to stop")
     print(f"================================================================")
     try:
@@ -998,3 +864,4 @@ def run():
 
 if __name__ == "__main__":
     run()
+

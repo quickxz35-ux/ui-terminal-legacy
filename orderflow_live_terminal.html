@@ -1,989 +1,579 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Smart Orderflow & Proximity Radar Cockpit</title>
+  <title>Smart Orderflow Cockpit</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    body {
-      background: #090c13;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      margin: 0;
-      padding: 10px;
-      color: #d1d4dc;
-    }
-    .status-go { background: rgba(8, 153, 129, 0.16); border: 1px solid #00e676; color: #00e676; }
-    .status-caution { background: rgba(255, 152, 0, 0.16); border: 1px solid #ff9800; color: #ffb74d; }
-    .status-alarm { background: rgba(242, 54, 69, 0.22); border: 1px solid #ff1744; color: #ff5252; }
-    
-    .pill-btn { transition: all 0.18s ease; cursor: pointer; user-select: none; }
-    .pill-btn:hover { filter: brightness(1.25); transform: translateY(-1px); }
-    .pill-active { background: rgba(0, 188, 212, 0.22) !important; border-color: #00bcd4 !important; color: #00bcd4 !important; font-weight: 800 !important; }
-
-    /* Custom high-contrast scrollbars */
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: #10141f; }
-    ::-webkit-scrollbar-thumb { background: #262c3d; border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #374258; }
-
-    /* Pulse animation */
-    @keyframes subtlePulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.45; }
-    }
-    .live-pulse { animation: subtlePulse 1.8s infinite ease-in-out; }
+    body{background:#090c13;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:10px;color:#d1d4dc;}
+    .status-go{background:rgba(8,153,129,.16);border:1px solid #00e676;color:#00e676;}
+    .status-caution{background:rgba(255,152,0,.16);border:1px solid #ff9800;color:#ffb74d;}
+    .status-alarm{background:rgba(242,54,69,.22);border:1px solid #ff1744;color:#ff5252;}
+    .pill-btn{transition:all .18s ease;cursor:pointer;user-select:none;}
+    .pill-btn:hover{filter:brightness(1.25);transform:translateY(-1px);}
+    .pill-active{background:rgba(0,188,212,.22)!important;border-color:#00bcd4!important;color:#00bcd4!important;font-weight:800!important;}
+    ::-webkit-scrollbar{width:5px;height:5px;}
+    ::-webkit-scrollbar-track{background:#10141f;}
+    ::-webkit-scrollbar-thumb{background:#262c3d;border-radius:4px;}
+    @keyframes subtlePulse{0%,100%{opacity:1}50%{opacity:.45}}
+    .live-pulse{animation:subtlePulse 1.8s infinite ease-in-out;}
+    @keyframes alertSlide{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
+    .alert-row{animation:alertSlide .3s ease forwards;}
+    @keyframes redPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,23,68,.5)}70%{box-shadow:0 0 0 8px rgba(255,23,68,0)}}
+    .alarm-pulse{animation:redPulse 1.2s infinite;}
   </style>
 </head>
 <body class="bg-[#090c13] antialiased">
-  <div class="max-w-[1780px] mx-auto space-y-3">
-    
-    <!-- ============================================================== -->
-    <!-- 1. TOP GLOBAL HEADER BAR -->
-    <!-- ============================================================== -->
-    <div class="bg-[#101420] border border-[#232a3d] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
-      <div class="flex flex-wrap items-center gap-3.5">
+<div class="max-w-[1820px] mx-auto space-y-2.5">
+  <!-- ===== TOP HEADER BAR ===== -->
+  <div class="bg-[#101420] border border-[#232a3d] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+    <div class="flex flex-wrap items-center gap-3.5">
+      <!-- Gatekeeper Badge -->
+      <div id="gatekeeperBadge" class="status-caution px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-md">
+        <span id="gkIcon" class="text-lg">🛡️</span>
+        <div>
+          <div class="text-[9px] font-black tracking-widest uppercase text-gray-400">MASTER SCALP GATEKEEPER</div>
+          <div id="gkDecision" class="text-xs font-black tracking-wider uppercase">STAND ASIDE — EVALUATING</div>
+          <div id="gkSub" class="text-[9.5px] font-medium opacity-80">Wall integrity &amp; cascade risk monitoring</div>
+        </div>
+      </div>
+      <!-- Asset Selector -->
+      <div class="flex items-center gap-1.5 bg-[#161c2c] border border-[#2e374f] rounded-lg px-2.5 py-1">
+        <span class="text-[10px] text-gray-400 font-bold uppercase">Asset:</span>
+        <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-cyan-400 font-bold text-xs focus:outline-none cursor-pointer">
+          <option value="BTC" class="bg-[#101420] text-white" selected>BTC / USDT</option>
+          <option value="SOL" class="bg-[#101420] text-white">SOL / USDT</option>
+          <option value="ETH" class="bg-[#101420] text-white">ETH / USDT</option>
+          <option value="DOGE" class="bg-[#101420] text-white">DOGE / USDT</option>
+          <option value="XRP" class="bg-[#101420] text-white">XRP / USDT</option>
+          <option value="CUSTOM" class="bg-[#101420] text-cyan-300">+ Other...</option>
+        </select>
+      </div>
+      <!-- Live Price -->
+      <div class="flex items-center gap-2 font-mono">
+        <span id="topPrice" class="text-xl font-black text-[#00e676]">$--,---.--</span>
+        <span id="priceDeltaBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400">Live</span>
+      </div>
+      <!-- Heartbeat -->
+      <span class="text-[11px] px-2.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 live-pulse"></span>
+        <span class="font-mono text-cyan-300 font-bold">1.5s Stream</span>
+        <span class="text-gray-500">• Binance • Bybit • HL</span>
+      </span>
+    </div>
+  </div>
+  <!-- ===== ROW 1: LIVE ALERTS (LEFT) + TACTICAL GAMEPLAN (RIGHT) ===== -->
+  <div class="grid grid-cols-12 gap-2.5">
+    <!-- LIVE TELEMETRY & ALERT STREAM (left 7 cols) -->
+    <div class="col-span-7 bg-[#0c1018] border border-[#1e2538] rounded-xl p-3 flex flex-col" style="min-height:220px;max-height:260px;">
+      <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-[#1e2538]">
         <div class="flex items-center gap-2">
-          <span class="text-xl">🏛️</span>
-          <span class="text-base font-black tracking-wider text-white uppercase">
-            TELEMETRY & PROXIMITY RADAR COCKPIT
-          </span>
+          <span class="w-2 h-2 rounded-full bg-red-500 live-pulse"></span>
+          <span class="text-[11px] font-black tracking-widest uppercase text-red-400">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
         </div>
-
-        <!-- Asset Selector -->
-        <div class="flex items-center gap-1.5 bg-[#161c2c] border border-[#2e374f] rounded-lg px-2.5 py-1">
-          <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Asset:</span>
-          <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-cyan-400 font-bold text-xs focus:outline-none cursor-pointer">
-            <option value="BTC" class="bg-[#101420] text-white" selected>BTC / USDT</option>
-            <option value="SOL" class="bg-[#101420] text-white">SOL / USDT</option>
-            <option value="ETH" class="bg-[#101420] text-white">ETH / USDT</option>
-            <option value="DOGE" class="bg-[#101420] text-white">DOGE / USDT</option>
-            <option value="XRP" class="bg-[#101420] text-white">XRP / USDT</option>
-            <option value="CUSTOM" class="bg-[#101420] text-cyan-300">+ Other Coin...</option>
-          </select>
-        </div>
-
-        <!-- Live Price Badge -->
-        <div class="flex items-center gap-2 font-mono">
-          <span id="topPrice" class="text-xl font-black text-[#00e676]">$81,149.95</span>
-          <span id="priceDeltaBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400">Live Tick</span>
-        </div>
-
-        <!-- System Heartbeat -->
-        <span class="text-[11px] px-2.5 py-0.5 rounded bg-[#161c2c] border border-[#2e374f] text-gray-400 flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 live-pulse"></span>
-          <span class="font-mono text-cyan-300 font-bold">1.5s High-Freq Stream</span>
-          <span class="text-gray-500">• Binance • Bybit • Hyperliquid</span>
-        </span>
+        <span id="alertCount" class="text-[10px] font-mono text-gray-500">0 events</span>
       </div>
+      <div id="alertFeed" class="flex-1 overflow-y-auto space-y-1 font-mono" style="font-size:10.5px;">
+        <div class="text-gray-600 italic">Connecting to exchange feeds...</div>
+      </div>
+    </div>
+    <!-- CURRENT TACTICAL GAMEPLAN (right 5 cols) -->
+    <div class="col-span-5 bg-[#0c1018] border border-[#2e3a2e] rounded-xl p-3 flex flex-col" style="min-height:220px;max-height:260px;">
+      <div class="flex items-center gap-2 mb-2 pb-1.5 border-b border-[#2e3a2e]">
+        <span class="text-[11px] font-black tracking-widest uppercase text-emerald-400">⚔️ CURRENT TACTICAL GAMEPLAN</span>
+      </div>
+      <div id="tacticalGameplan" class="flex-1 overflow-y-auto space-y-2 text-[10.5px]">
+        <div class="text-gray-600 italic">Awaiting market data...</div>
+      </div>
+    </div>
+  </div>
+  <!-- ===== ROW 2: 6-CARD MICROSTRUCTURE GRID (A-B / C-D / E-F) ===== -->
+  <div class="grid grid-cols-12 gap-2.5">
 
-      <!-- Main Scalp Decision Banner -->
-      <div id="statusBadge" class="status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md">
-        <span id="statusIcon" class="text-lg">⚠️</span>
-        <div>
-          <div id="statusTitle" class="text-xs font-black tracking-wider uppercase">DECISION: STAND ASIDE / WAIT</div>
-          <div id="statusSubTitle" class="text-[10.5px] font-medium text-amber-200">Evaluating Microstructure & Proximity Radar Zones</div>
+    <!-- CARD A: Orderbook Pressure & Resting Walls -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
+        🧱 <span>Orderbook Pressure</span>
+      </div>
+      <div id="obBuyPct" class="text-3xl font-black text-[#00e676] mb-1">--<span class="text-lg">%</span></div>
+      <div class="text-[11px] font-bold mb-2" id="obSummary">—</div>
+      <div class="w-full h-2 bg-[#1e2538] rounded-full overflow-hidden mb-2">
+        <div id="obBar" class="h-2 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-[10px] font-mono mt-2">
+        <div class="bg-[#0a1a0a] border border-[#00e676]/30 rounded p-1.5">
+          <div class="text-[9px] text-gray-500 uppercase font-bold">BID WALL</div>
+          <div id="bidWallPx" class="text-[#00e676] font-black text-xs">$—</div>
+          <div id="bidWallSz" class="text-gray-400 text-[9px]">— BTC</div>
+        </div>
+        <div class="bg-[#1a0a0a] border border-[#ff5252]/30 rounded p-1.5">
+          <div class="text-[9px] text-gray-500 uppercase font-bold">ASK WALL</div>
+          <div id="askWallPx" class="text-[#ff5252] font-black text-xs">$—</div>
+          <div id="askWallSz" class="text-gray-400 text-[9px]">— BTC</div>
         </div>
       </div>
     </div>
 
-    <!-- ============================================================== -->
-    <!-- 2. COCKPIT ROW 1: THE CORE MICROSTRUCTURE PILLARS -->
-    <!-- ============================================================== -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
-      
-      <!-- Pillar 1: Orderbook Pressure & Resting Walls -->
-      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
-        <div>
-          <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="font-bold text-gray-200 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-[#00e676]"></span> 🧱 Orderbook Pressure
-            </span>
-            <span id="skewText" class="font-mono font-bold text-[#00e676]">21.2x (Buyers)</span>
-          </div>
-          <!-- Skew Bar -->
-          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
-            <div id="skewBar" class="bg-[#00e676] h-full" style="width: 85%;"></div>
-          </div>
-        </div>
-        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
-          <div class="flex justify-between">
-            <span class="text-gray-400">🛡️ Defend Bid:</span>
-            <span id="bidWallText" class="text-[#00e676] font-bold">$80,908.00 (38.2 BTC)</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-400">⚔️ Overhead Ask:</span>
-            <span id="askWallText" class="text-[#ff5252] font-bold">$80,917.90 (42.5 BTC)</span>
-          </div>
-          <div id="skewSubText" class="text-[9.5px] text-gray-400 truncate pt-0.5">Buyers aggressively absorbing floor</div>
+    <!-- CARD B: Volume Pressure (MTF) -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
+        <span>📊 Volume Pressure</span>
+        <div class="flex gap-1" id="volPills">
+          <button onclick="switchVolTf('1m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="vp-1m">1m</button>
+          <button onclick="switchVolTf('5m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-5m">5m</button>
+          <button onclick="switchVolTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-15m">15m</button>
+          <button onclick="switchVolTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="vp-1h">1h</button>
         </div>
       </div>
-
-      <!-- Pillar 2: Streaming Volume Pressure (with Timeframe Switcher) -->
-      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
-        <div>
-          <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="font-bold text-gray-200 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-cyan-400"></span> 📊 Volume Pressure
-            </span>
-            <!-- Timeframe Switcher Pills -->
-            <div class="flex items-center gap-1 bg-[#161c2c] border border-[#2e374f] rounded p-0.5">
-              <button id="vol-tf-1m" onclick="switchVolTimeframe('1m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active">1m</button>
-              <button id="vol-tf-5m" onclick="switchVolTimeframe('5m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">5m</button>
-              <button id="vol-tf-15m" onclick="switchVolTimeframe('15m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">15m</button>
-              <button id="vol-tf-1h" onclick="switchVolTimeframe('1h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">1h</button>
-            </div>
-          </div>
-          <!-- Volume Ratio Bar -->
-          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
-            <div id="volPressureBar" class="bg-[#00e676] h-full" style="width: 50%;"></div>
-          </div>
-        </div>
-        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
-          <div class="flex justify-between">
-            <span class="text-gray-400">Buy Vol / Pct:</span>
-            <span id="buyVolText" class="text-[#00e676] font-bold">50.0% (0.0)</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-400">Sell Vol / Pct:</span>
-            <span id="sellVolText" class="text-[#ff5252] font-bold">50.0% (0.0)</span>
-          </div>
-          <div class="flex justify-between items-center pt-0.5">
-            <span class="text-gray-400">Net Delta:</span>
-            <span id="netDeltaBadge" class="px-1.5 py-0.2 rounded bg-cyan-950 border border-cyan-600/40 text-cyan-300 font-bold">+0.00 Δ</span>
-          </div>
-        </div>
+      <div id="vpBuyPct" class="text-3xl font-black text-[#00bcd4] mb-1">--<span class="text-lg">%</span></div>
+      <div id="vpLabel" class="text-[11px] font-bold text-[#00bcd4] mb-2">Buying</div>
+      <div class="w-full h-2 bg-[#1e2538] rounded-full overflow-hidden mb-2">
+        <div id="vpBar" class="h-2 rounded-full bg-[#00bcd4]" style="width:50%;transition:width .5s ease;"></div>
       </div>
-
-      <!-- Pillar 3: Whales vs Retail Long/Short (Kept Intact!) -->
-      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
-        <div>
-          <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="font-bold text-gray-200 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-blue-400"></span> 🐋 Whales vs Retail
-            </span>
-            <span id="whaleRetailBadge" class="font-mono font-bold text-cyan-300 text-[10.5px]">Divergence Edge</span>
-          </div>
-          <div class="w-full bg-[#161c2c] h-2 rounded-full overflow-hidden flex mb-2">
-            <div id="topWhalesBar" class="bg-[#00e676] h-full" style="width: 66%;"></div>
-            <div id="retailWhalesBar" class="bg-[#ff5252] h-full" style="width: 34%;"></div>
-          </div>
-        </div>
-        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
-          <div class="flex justify-between">
-            <span class="text-gray-400">Top Whales:</span>
-            <span id="topWhalesText" class="text-[#00e676] font-bold">66.7% Long</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-400">Retail Accounts:</span>
-            <span id="retailText" class="text-[#ff5252] font-bold">48.5% Long</span>
-          </div>
-          <div id="whaleRetailSummary" class="text-[9.5px] text-cyan-300 truncate pt-0.5">Whales Long vs Retail Short</div>
-        </div>
-      </div>
-
-      <!-- Pillar 4: Regular Global Long vs Short Ratio (with MTF Switcher!) -->
-      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
-        <div>
-          <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="font-bold text-gray-200 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-amber-400"></span> 🌐 Global L/S Ratio
-            </span>
-            <!-- Timeframe Switcher Pills -->
-            <div class="flex items-center gap-1 bg-[#161c2c] border border-[#2e374f] rounded p-0.5">
-              <button id="ls-tf-5m" onclick="switchLsTimeframe('5m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active">5m</button>
-              <button id="ls-tf-15m" onclick="switchLsTimeframe('15m')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">15m</button>
-              <button id="ls-tf-1h" onclick="switchLsTimeframe('1h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">1h</button>
-              <button id="ls-tf-4h" onclick="switchLsTimeframe('4h')" class="pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400">4h</button>
-            </div>
-          </div>
-          <!-- Global L/S Bar -->
-          <div class="w-full bg-[#ff5252] h-2 rounded-full overflow-hidden flex mb-2">
-            <div id="globalLsBar" class="bg-[#00e676] h-full" style="width: 51%;"></div>
-          </div>
-        </div>
-        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
-          <div class="flex justify-between">
-            <span class="text-gray-400">Global Ratio:</span>
-            <span id="globalLsRatioVal" class="text-amber-300 font-bold">1.04x Long</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-400">Longs / Shorts:</span>
-            <span class="font-bold text-gray-200"><b id="globalLongPctText" class="text-[#00e676]">51%</b> / <b id="globalShortPctText" class="text-[#ff5252]">49%</b></span>
-          </div>
-          <div id="globalLsBiasText" class="text-[9.5px] text-gray-400 truncate pt-0.5">Balanced crowd positioning</div>
-        </div>
-      </div>
-
-      <!-- Pillar 5: Fast Exchange Basis Lead -->
-      <div class="bg-[#101420] p-3 rounded-xl border border-[#232a3d] flex flex-col justify-between shadow-md">
-        <div>
-          <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="font-bold text-gray-200 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-purple-400"></span> ⚡ Basis Lead
-            </span>
-            <span id="leadBasisText" class="font-mono font-bold text-[#00e676]">+0.00 bps</span>
-          </div>
-          <div class="w-full bg-[#161c2c] h-2 rounded-full overflow-hidden flex mb-2">
-            <div id="basisLeadBar" class="bg-purple-500 h-full" style="width: 60%;"></div>
-          </div>
-        </div>
-        <div class="space-y-1 font-mono text-[10.5px] border-t border-[#1d2334] pt-2 mt-1">
-          <div class="flex justify-between">
-            <span class="text-gray-400">Fast Leader:</span>
-            <span id="leadStatusText" class="text-[#00e676] font-bold">Hyperliquid</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-400">Flow Direction:</span>
-            <span id="leadDirectionBadge" class="text-purple-300 font-bold">BULLISH LEAD</span>
-          </div>
-          <div class="text-[9.5px] text-gray-400 truncate pt-0.5">Fast money perp arbitrage lead</div>
-        </div>
-      </div>
-
+      <div id="vpDetail" class="text-[10px] text-gray-400 font-mono">—</div>
     </div>
 
-    <!-- ============================================================== -->
-    <!-- 3. COCKPIT ROW 2: DISTANCE RADAR MATRIX & DYNAMIC TACTICAL GAMEPLAN -->
-    <!-- ============================================================== -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
-      
-      <!-- LEFT: Enhanced Distance Radar Matrix Grid (7 cols) -->
-      <div class="lg:col-span-7 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-3">
-            <div class="flex items-center gap-2">
-              <span class="text-base">📡</span>
-              <span class="font-bold text-xs text-white uppercase tracking-wider">KEY LEVELS DISTANCE RADAR MATRIX</span>
-            </div>
-            <div id="radarNearestBadge" class="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/80 border border-cyan-500/60 text-cyan-300">
-              Nearest Level: Loading...
-            </div>
-          </div>
-
-          <!-- 5-Zone Radar Cards Grid -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 text-xs font-mono">
-            
-            <!-- Zone 1: Asia Session -->
-            <div class="bg-[#141824] border border-cyan-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
-              <div class="flex items-center justify-between pb-1 border-b border-cyan-900/30">
-                <span class="font-bold text-cyan-400 text-[11px] flex items-center gap-1"><span>🌐</span> Asia Range</span>
-              </div>
-              <div class="space-y-1.5 text-[10px]">
-                <div>
-                  <div class="text-gray-400 text-[9px]">Asia High:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="asiaHighPrice" class="text-white">$--</span>
-                    <span id="asiaHighDist" class="text-cyan-300">+0.00%</span>
-                  </div>
-                  <div id="asiaHighBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-                <div>
-                  <div class="text-gray-400 text-[9px]">Asia Low:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="asiaLowPrice" class="text-white">$--</span>
-                    <span id="asiaLowDist" class="text-cyan-300">-0.00%</span>
-                  </div>
-                  <div id="asiaLowBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Zone 2: Previous Day Range (PDH/PDL) -->
-            <div class="bg-[#141824] border border-fuchsia-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
-              <div class="flex items-center justify-between pb-1 border-b border-fuchsia-900/30">
-                <span class="font-bold text-fuchsia-400 text-[11px] flex items-center gap-1"><span>📅</span> Daily Range</span>
-              </div>
-              <div class="space-y-1.5 text-[10px]">
-                <div>
-                  <div class="text-gray-400 text-[9px]">PDH:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="pdhPrice" class="text-white">$--</span>
-                    <span id="pdhDist" class="text-fuchsia-300">+0.00%</span>
-                  </div>
-                  <div id="pdhBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-                <div>
-                  <div class="text-gray-400 text-[9px]">PDL:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="pdlPrice" class="text-white">$--</span>
-                    <span id="pdlDist" class="text-fuchsia-300">-0.00%</span>
-                  </div>
-                  <div id="pdlBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Zone 3: 4H Structure Swings -->
-            <div class="bg-[#141824] border border-amber-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
-              <div class="flex items-center justify-between pb-1 border-b border-amber-900/30">
-                <span class="font-bold text-amber-400 text-[11px] flex items-center gap-1"><span>⏱️</span> 4H Swings</span>
-              </div>
-              <div class="space-y-1.5 text-[10px]">
-                <div>
-                  <div class="text-gray-400 text-[9px]">4H High:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="h4HighPrice" class="text-white">$--</span>
-                    <span id="h4HighDist" class="text-amber-300">+0.00%</span>
-                  </div>
-                  <div id="h4HighBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-                <div>
-                  <div class="text-gray-400 text-[9px]">4H Low:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="h4LowPrice" class="text-white">$--</span>
-                    <span id="h4LowDist" class="text-amber-300">-0.00%</span>
-                  </div>
-                  <div id="h4LowBadge" class="text-[8.5px] text-gray-500">SAFE</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Zone 4: SMC Order Blocks -->
-            <div class="bg-[#141824] border border-emerald-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
-              <div class="flex items-center justify-between pb-1 border-b border-emerald-900/30">
-                <span class="font-bold text-emerald-400 text-[11px] flex items-center gap-1"><span>🟩</span> SMC Blocks</span>
-              </div>
-              <div class="space-y-1.5 text-[10px]">
-                <div>
-                  <div class="text-gray-400 text-[9px]">Bullish OB (Floor):</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="bullObPrice" class="text-[#00e676]">$--</span>
-                    <span id="bullObDist" class="text-[#00e676]">-0.00%</span>
-                  </div>
-                  <div id="bullObBadge" class="text-[8.5px] text-gray-500">DEFENDING FLOOR</div>
-                </div>
-                <div>
-                  <div class="text-gray-400 text-[9px]">Bearish OB (Ceiling):</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="bearObPrice" class="text-[#ff5252]">$--</span>
-                    <span id="bearObDist" class="text-[#ff5252]">+0.00%</span>
-                  </div>
-                  <div id="bearObBadge" class="text-[8.5px] text-gray-500">SUPPLY CEILING</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Zone 5: Liquidation Cascade Pools -->
-            <div class="bg-[#141824] border border-red-900/50 rounded-lg p-2.5 flex flex-col justify-between space-y-2">
-              <div class="flex items-center justify-between pb-1 border-b border-red-900/30">
-                <span class="font-bold text-red-400 text-[11px] flex items-center gap-1"><span>🔥</span> Liq Magnets</span>
-              </div>
-              <div class="space-y-1.5 text-[10px]">
-                <div>
-                  <div class="text-gray-400 text-[9px]">Long Liq Pool:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="longLiqPrice" class="text-white">$--</span>
-                    <span id="longLiqDist" class="text-emerald-400">-0.00%</span>
-                  </div>
-                  <div id="longLiqNotional" class="text-[8.5px] text-emerald-300 font-bold">$46.8M Pool</div>
-                </div>
-                <div>
-                  <div class="text-gray-400 text-[9px]">Short Squeeze Pool:</div>
-                  <div class="flex items-center justify-between font-bold">
-                    <span id="shortLiqPrice" class="text-white">$--</span>
-                    <span id="shortLiqDist" class="text-red-400">+0.00%</span>
-                  </div>
-                  <div id="shortLiqNotional" class="text-[8.5px] text-red-300 font-bold">$42.5M Pool</div>
-                </div>
-              </div>
-            </div>
-
-          </div>
+    <!-- CARD C: Whales vs Retail -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
+        🐳 <span>Whales vs Retail</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <div class="bg-[#0a1020] border border-[#7c3aed]/30 rounded p-2">
+          <div class="text-[9px] text-gray-500 font-bold uppercase mb-0.5">Top Whales Long</div>
+          <div id="whalesLong" class="text-xl font-black text-purple-400">--%</div>
+          <div id="whalesShort" class="text-[10px] text-gray-500">Short: --%</div>
         </div>
-        <!-- Proximity Legend Footer -->
-        <div class="flex items-center justify-between text-[10px] font-mono text-gray-500 border-t border-[#1d2334] pt-2 mt-2">
-          <span>Proximity Sensitivity: <b class="text-cyan-400">&lt;0.45% Trigger</b> • <b class="text-red-400">&lt;0.25% Critical</b></span>
-          <span class="text-gray-400">Auto-Refreshed via Microstructure Engine</span>
+        <div class="bg-[#0a1020] border border-[#f59e0b]/30 rounded p-2">
+          <div class="text-[9px] text-gray-500 font-bold uppercase mb-0.5">Retail Long</div>
+          <div id="retailLong" class="text-xl font-black text-amber-400">--%</div>
+          <div id="retailShort" class="text-[10px] text-gray-500">Short: --%</div>
         </div>
       </div>
-
-      <!-- RIGHT: 100% Dynamic Tactical Gameplan Card (5 cols) -->
-      <div class="lg:col-span-5 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2.5">
-            <div class="flex items-center gap-2">
-              <span class="text-base">🎯</span>
-              <span class="font-bold text-xs text-white uppercase tracking-wider">
-                TACTICAL GAMEPLAN (<span class="activeCoinTag text-cyan-400 font-mono">BTC</span>)
-              </span>
-            </div>
-            <span id="gameplanPlaybookBadge" class="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-amber-950/90 border border-amber-500 text-amber-300 uppercase">
-              EQUILIBRIUM_PATIENCE_PROTOCOL
-            </span>
-          </div>
-
-          <!-- Dynamic Action Directive -->
-          <div id="gameplanActionDirective" class="text-sm font-black text-white tracking-wide mb-1 font-mono">
-            STAND ASIDE — AWAIT STRUCTURAL EDGE
-          </div>
-          <!-- Dynamic Summary -->
-          <p id="gameplanSummaryText" class="text-[11.5px] text-gray-300 leading-relaxed mb-3">
-            Orderbook depth and volume delta remain in balanced equilibrium. No high-conviction microstructural imbalance detected. Capital preservation protocol strictly enforced.
-          </p>
-
-          <!-- Microstructure Hazard & Defense Breakdown -->
-          <div class="space-y-1.5 font-mono text-[10.5px]">
-            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
-              <span class="text-xs">🧱</span>
-              <div class="flex-1">
-                <span class="font-bold text-gray-300">Resting Walls Hazard:</span>
-                <span id="gameplanWallHazard" class="text-gray-400 pl-1">Resting Ask Wall: $80,917.90 | Defending Bid Wall: $80,908.00.</span>
-              </div>
-            </div>
-
-            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
-              <span class="text-xs">📡</span>
-              <div class="flex-1">
-                <span class="font-bold text-cyan-300">Proximity Radar Trigger:</span>
-                <span id="gameplanProximityTrigger" class="text-gray-400 pl-1">Closest level within safe buffer range.</span>
-              </div>
-            </div>
-
-            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
-              <span class="text-xs">🛡️</span>
-              <div class="flex-1">
-                <span class="font-bold text-amber-300">Liquidation Vortex Defense:</span>
-                <span id="gameplanLiqBuffer" class="text-gray-400 pl-1">Stops must be positioned safely outside cascade magnets.</span>
-              </div>
-            </div>
-
-            <div class="bg-[#141824] border border-[#232a3d] p-2 rounded-lg flex items-start gap-1.5">
-              <span class="text-xs">⏱️</span>
-              <div class="flex-1">
-                <span class="font-bold text-red-300">45s Scratch Rule:</span>
-                <span id="gameplanInvalidation" class="text-gray-400 pl-1">Exit immediately if defending wall pulls >40% volume.</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="border-t border-[#1d2334] pt-2 mt-2 flex items-center justify-between text-[10px] font-mono text-gray-500">
-          <span>Protocol: Institutional Risk-First Execution</span>
-          <span class="text-[#00e676] font-bold">Zero-Drawdown Gate</span>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- ============================================================== -->
-    <!-- 4. COCKPIT ROW 3: LIVE TELEMETRY ALERTS & 4-AGENT WAR ROOM CHAT -->
-    <!-- ============================================================== -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
-      
-      <!-- LEFT: Live Telemetry & Alert Stream (5 cols) -->
-      <div class="lg:col-span-5 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col" style="height: 480px;">
-        <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2">
-          <div class="flex items-center gap-2 font-bold text-xs text-white">
-            <span class="text-amber-400">🔔</span>
-            <span class="uppercase tracking-wider">LIVE TELEMETRY & ALERT STREAM</span>
-          </div>
-          <span class="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-pulse"></span> Auto-Updating
-          </span>
-        </div>
-        <!-- Alert Scroll Container -->
-        <div id="alertContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
-          <!-- Dynamic Alert Feed Items -->
-        </div>
-      </div>
-
-      <!-- RIGHT: 4-Agent War Room Chat Stream (7 cols) -->
-      <div class="lg:col-span-7 bg-[#101420] border border-[#232a3d] rounded-xl p-3.5 shadow-xl flex flex-col" style="height: 480px;">
-        <!-- Header -->
-        <div class="flex items-center justify-between border-b border-[#1d2334] pb-2 mb-2">
-          <div class="flex items-center gap-2">
-            <span class="text-base">🏛️</span>
-            <div>
-              <div class="font-bold text-xs text-white uppercase tracking-wider">4-Agent Institutional War Room</div>
-              <div class="text-[10px] text-gray-400">Active Asset: <b class="text-cyan-400 activeCoinTag">BTC</b> • Sequential Dialogue Engine</div>
-            </div>
-          </div>
-          <button onclick="clearChat()" class="text-[10px] text-gray-500 hover:text-gray-300 font-mono transition">Clear Chat</button>
-        </div>
-
-        <!-- Chat Transcript Window -->
-        <div id="chatTranscript" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs mb-2">
-          <!-- Council Welcome Banner -->
-          <div class="bg-[#141824] border border-[#232a3d] p-2.5 rounded-lg text-gray-300 leading-relaxed shadow-sm">
-            <div class="flex items-center gap-1.5 text-cyan-400 font-bold mb-1 text-[11px]">
-              <span>🏛️</span> <span>Council Moderator</span>
-            </div>
-            <div class="text-[11px]">
-              War Room Council initialized. All 4 specialist trading agents stand ready for high-frequency debate:
-              <div class="grid grid-cols-2 gap-1.5 my-1.5 text-[10px] font-mono">
-                <span class="p-1 rounded bg-[#090c13] border border-cyan-800 text-cyan-300">[🏛️ SMC KEY LEVELS]</span>
-                <span class="p-1 rounded bg-[#090c13] border border-emerald-800 text-emerald-300">[🧱 BOOKMAP MICROSTRUCTURE]</span>
-                <span class="p-1 rounded bg-[#090c13] border border-amber-800 text-amber-300">[🌐 DERIVATIVES & LIQ POOLS]</span>
-                <span class="p-1 rounded bg-[#090c13] border border-purple-800 text-purple-300">[🛡️ RISK OFFICER]</span>
-              </div>
-              Click any action chip below or type an inquiry to trigger instant sequential council dialogue.
-            </div>
-          </div>
-        </div>
-
-        <!-- ACTION CHIPS -->
-        <div class="flex flex-wrap gap-1.5 mb-2">
-          <button onclick="debateSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-cyan-300 text-[10.5px] font-medium hover:border-cyan-400">
-            💬 Debate (<span class="activeCoinTag">BTC</span>)
-          </button>
-          <button onclick="checkWallsSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-emerald-300 text-[10.5px] font-medium hover:border-emerald-400">
-            🧱 Check Walls (<span class="activeCoinTag">BTC</span>)
-          </button>
-          <button onclick="checkLiqCascadeSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-red-300 text-[10.5px] font-medium hover:border-red-400">
-            🔥 Liq Cascade Risk (<span class="activeCoinTag">BTC</span>)
-          </button>
-          <button onclick="entryPlanSelectedCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#161c2c] border border-[#2e374f] text-amber-300 text-[10.5px] font-medium hover:border-amber-400">
-            🎯 Entry Plan (<span class="activeCoinTag">BTC</span>)
-          </button>
-          <button onclick="scanAnotherCoin()" class="pill-btn px-2.5 py-1 rounded bg-[#2e1065] border border-purple-500 text-purple-200 text-[10.5px] font-bold hover:bg-purple-900/60 transition">
-            🔍 Scan Another Coin...
-          </button>
-        </div>
-
-        <!-- Chat Input Form -->
-        <form id="chatForm" class="flex gap-2" onsubmit="handleChatSubmit(event)">
-          <input id="chatInput" type="text" placeholder="Ask Council (e.g. 'Is this long safe?', 'Check liquidation cascade', 'Debate SOL')..."
-                 class="flex-1 bg-[#161c2c] border border-[#232a3d] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500 font-sans">
-          <button type="submit" id="sendBtn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs transition flex items-center gap-1">
-            <span>Send</span> <span>➔</span>
-          </button>
-        </form>
-
-      </div>
-
+      <div id="whaleDivergence" class="text-[10.5px] font-bold text-purple-300">Smart money divergence monitoring.</div>
     </div>
 
   </div>
+  <!-- CARDS D E F -->
+  <div class="grid grid-cols-12 gap-2.5">
 
-  <!-- ============================================================== -->
-  <!-- FRONTEND JAVASCRIPT LOGIC -->
-  <!-- ============================================================== -->
-  <script>
-    // Global State
-    let currentCoin = 'BTC';
-    let currentVolTf = '1m';
-    let currentLsTf = '5m';
-    let lastPrice = 0.0;
-
-    // DOM Elements
-    const topPriceEl = document.getElementById('topPrice');
-    const priceDeltaBadge = document.getElementById('priceDeltaBadge');
-    const statusBadge = document.getElementById('statusBadge');
-    const statusIcon = document.getElementById('statusIcon');
-    const statusTitle = document.getElementById('statusTitle');
-    const statusSubTitle = document.getElementById('statusSubTitle');
-    const alertContainer = document.getElementById('alertContainer');
-    const chatTranscript = document.getElementById('chatTranscript');
-    const chatInput = document.getElementById('chatInput');
-    const assetSelect = document.getElementById('assetSelect');
-
-    // Update Coin Tag across buttons & badges
-    function updateCoinTags(coin) {
-      currentCoin = coin.toUpperCase();
-      document.querySelectorAll('.activeCoinTag').forEach(el => el.innerText = currentCoin);
-    }
-
-    // Switch Coin
-    function switchCoin(coin) {
-      if (coin === 'CUSTOM') {
-        scanAnotherCoin();
-        return;
-      }
-      updateCoinTags(coin);
-      pollTelemetryAndAlerts();
-    }
-
-    function scanAnotherCoin() {
-      const custom = prompt('Enter coin symbol to scan and analyze (e.g. SOL, ETH, SUI, DOGE, AVAX, LINK):', '');
-      if (custom && custom.trim().length > 0) {
-        const clean = custom.trim().toUpperCase().replace('USDT', '').replace('PERP', '');
-        let exists = false;
-        for (let i = 0; i < assetSelect.options.length; i++) {
-          if (assetSelect.options[i].value === clean) {
-            assetSelect.selectedIndex = i;
-            exists = true;
-            break;
-          }
-        }
-        if (!exists) {
-          const opt = document.createElement('option');
-          opt.value = clean;
-          opt.text = clean + ' / USDT';
-          opt.className = 'bg-[#101420] text-white';
-          assetSelect.add(opt, assetSelect.options.length - 1);
-          assetSelect.value = clean;
-        }
-        updateCoinTags(clean);
-        pollTelemetryAndAlerts();
-        sendPromptToCouncil(`Scan and debate ${clean} setup right now`, 'debate');
-      } else {
-        assetSelect.value = currentCoin;
-      }
-    }
-
-    // Timeframe Switchers
-    function switchVolTimeframe(tf) {
-      currentVolTf = tf;
-      ['1m', '5m', '15m', '1h'].forEach(t => {
-        const btn = document.getElementById('vol-tf-' + t);
-        if (btn) {
-          if (t === tf) {
-            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active';
-          } else {
-            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400';
-          }
-        }
-      });
-      pollTelemetryAndAlerts();
-    }
-
-    function switchLsTimeframe(tf) {
-      currentLsTf = tf;
-      ['5m', '15m', '1h', '4h'].forEach(t => {
-        const btn = document.getElementById('ls-tf-' + t);
-        if (btn) {
-          if (t === tf) {
-            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-bold text-cyan-300 pill-active';
-          } else {
-            btn.className = 'pill-btn px-1.5 py-0.5 rounded text-[9.5px] font-medium text-gray-400';
-          }
-        }
-      });
-      pollTelemetryAndAlerts();
-    }
-
-    // Quick Action Handlers
-    function debateSelectedCoin() {
-      sendPromptToCouncil(`Council, debate ${currentCoin} setup and risk boundaries.`, 'debate');
-    }
-
-    function checkWallsSelectedCoin() {
-      sendPromptToCouncil(`Bookmap Specialist, what are the resting walls and tape absorption for ${currentCoin}?`, 'check_walls');
-    }
-
-    function checkLiqCascadeSelectedCoin() {
-      sendPromptToCouncil(`Derivatives Quant, evaluate the liquidation cascade pools and squeeze risk for ${currentCoin}.`, 'check_liq');
-    }
-
-    function entryPlanSelectedCoin() {
-      sendPromptToCouncil(`Risk Officer, what is the exact position entry plan or wait condition for ${currentCoin}?`, 'entry_plan');
-    }
-
-    // -------------------------------------------------------------
-    // HIGH-FREQUENCY POLLING & COCKPIT RENDERER (Every 1.5s)
-    // -------------------------------------------------------------
-    async function pollTelemetryAndAlerts() {
-      try {
-        const url = `/api/telemetry?symbol=${currentCoin}&vol_tf=${currentVolTf}&ls_tf=${currentLsTf}`;
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const data = await res.json();
-
-        // 1. Update Price & Top Bar
-        if (data.price) {
-          const p = data.price;
-          topPriceEl.innerText = `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          if (lastPrice > 0) {
-            if (p > lastPrice) {
-              topPriceEl.className = 'text-xl font-black text-[#00e676]';
-              priceDeltaBadge.innerText = '▲ Ticking Up';
-              priceDeltaBadge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-emerald-300';
-            } else if (p < lastPrice) {
-              topPriceEl.className = 'text-xl font-black text-[#ff5252]';
-              priceDeltaBadge.innerText = '▼ Ticking Down';
-              priceDeltaBadge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-red-950/80 border border-red-500/50 text-red-300';
-            }
-          }
-          lastPrice = p;
-        }
-
-        // 2. Update Scalp Decision Banner
-        const verdict = data.decision || 'STAND_BY';
-        if (verdict === 'GO') {
-          statusBadge.className = 'status-go px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
-          statusIcon.innerText = '🟢';
-          statusTitle.innerText = 'DECISION: GO LONG (EXECUTE)';
-          statusSubTitle.innerText = data.status_title || 'Institutional Execution Passport Cleared';
-        } else if (verdict === 'ALERT' || (data.status_tag && data.status_tag.includes('ALARM'))) {
-          statusBadge.className = 'status-alarm px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
-          statusIcon.innerText = '🚨';
-          statusTitle.innerText = 'DECISION: HARD VETO / HAZARD';
-          statusSubTitle.innerText = data.status_title || 'Emergency Red Alarm Active';
-        } else {
-          statusBadge.className = 'status-caution px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
-          statusIcon.innerText = '⚠️';
-          statusTitle.innerText = `DECISION: ${verdict.replace('_', ' ')}`;
-          statusSubTitle.innerText = data.status_title || 'Awaiting High-Confluence Liquidity Edge';
-        }
-
-        // 3. Update Pillar 1: Orderbook Pressure
-        if (data.orderbook_pressure) {
-          const ob = data.orderbook_pressure;
-          const skew = ob.skew_ratio || 1.0;
-          document.getElementById('skewText').innerText = `${skew.toFixed(1)}x (${skew >= 1.0 ? 'Buyers' : 'Sellers'})`;
-          document.getElementById('skewBar').style.width = `${ob.buy_pct}%`;
-          document.getElementById('skewSubText').innerText = ob.summary || 'Orderbook depth evaluated';
-          if (ob.bid_wall_price) {
-            document.getElementById('bidWallText').innerText = `$${Number(ob.bid_wall_price).toLocaleString('en-US', {maximumFractionDigits: 1})} (${ob.bid_wall_size || 0} ${currentCoin})`;
-          }
-          if (ob.ask_wall_price) {
-            document.getElementById('askWallText').innerText = `$${Number(ob.ask_wall_price).toLocaleString('en-US', {maximumFractionDigits: 1})} (${ob.ask_wall_size || 0} ${currentCoin})`;
-          }
-        }
-
-        // 4. Update Pillar 2: Streaming Volume Pressure (MTF)
-        if (data.volume_pressure) {
-          const vp = data.volume_pressure;
-          document.getElementById('volPressureBar').style.width = `${vp.buy_pct}%`;
-          document.getElementById('buyVolText').innerText = `${vp.buy_pct}% (${vp.buy_vol} ${currentCoin})`;
-          document.getElementById('sellVolText').innerText = `${vp.sell_pct}% (${vp.sell_vol} ${currentCoin})`;
-          const ndBadge = document.getElementById('netDeltaBadge');
-          ndBadge.innerText = `${vp.net_delta >= 0 ? '+' : ''}${vp.net_delta} Δ`;
-          if (vp.net_delta >= 0) {
-            ndBadge.className = 'px-1.5 py-0.2 rounded bg-emerald-950 border border-emerald-600/50 text-emerald-300 font-bold';
-          } else {
-            ndBadge.className = 'px-1.5 py-0.2 rounded bg-red-950 border border-red-600/50 text-red-300 font-bold';
-          }
-        }
-
-        // 5. Update Pillar 3: Whales vs Retail (Kept Intact!)
-        if (data.whales_vs_retail || data.smart_money) {
-          const wr = data.whales_vs_retail || data.smart_money;
-          const topLong = wr.top_whales_long_pct || wr.top_trader_long_pct || 66.7;
-          const retailLong = wr.retail_long_pct || 48.5;
-          document.getElementById('topWhalesBar').style.width = `${topLong}%`;
-          document.getElementById('retailWhalesBar').style.width = `${retailLong}%`;
-          document.getElementById('topWhalesText').innerText = `${topLong}% Long`;
-          document.getElementById('retailText').innerText = `${retailLong}% Long`;
-          document.getElementById('whaleRetailSummary').innerText = wr.summary || 'Smart money divergence monitoring';
-          document.getElementById('whaleRetailBadge').innerText = topLong > retailLong ? 'Whale Long Edge' : 'Aligned Crowd';
-        }
-
-        // 6. Update Pillar 4: Regular Global Long vs Short Ratio (MTF)
-        if (data.long_short_ratio || data.smart_money_mtf) {
-          const ls = data.long_short_ratio || data.smart_money_mtf;
-          const gLong = ls.long_pct || ls.retail_long_pct || 50.0;
-          const gShort = ls.short_pct || (100.0 - gLong);
-          const ratio = ls.ratio || (gLong / Math.max(0.1, gShort));
-          document.getElementById('globalLsBar').style.width = `${gLong}%`;
-          document.getElementById('globalLsRatioVal').innerText = `${ratio.toFixed(2)}x (${gLong >= 50 ? 'Long' : 'Short'})`;
-          document.getElementById('globalLongPctText').innerText = `${gLong.toFixed(1)}%`;
-          document.getElementById('globalShortPctText').innerText = `${gShort.toFixed(1)}%`;
-          document.getElementById('globalLsBiasText').innerText = (ls.bias || 'BALANCED').replace(/_/g, ' ');
-        }
-
-        // 7. Update Pillar 5: Basis Lead
-        if (data.lead_lag) {
-          const bps = data.lead_lag.basis_bps || 0.0;
-          document.getElementById('leadBasisText').innerText = (bps >= 0 ? '+' : '') + bps.toFixed(2) + ' bps';
-          document.getElementById('leadStatusText').innerText = data.lead_lag.lead_exchange || 'Hyperliquid';
-          document.getElementById('leadDirectionBadge').innerText = (data.lead_lag.direction || 'BULLISH_LEAD').replace(/_/g, ' ');
-        }
-
-        // 8. Update Distance Radar Matrix Grid
-        if (data.distance_radar_matrix) {
-          const m = data.distance_radar_matrix;
-
-          // Asia High / Low
-          if (m.asia_high) {
-            document.getElementById('asiaHighPrice').innerText = `$${Number(m.asia_high.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('asiaHighDist').innerText = `${m.asia_high.dist_pct >= 0 ? '+' : ''}${m.asia_high.dist_pct.toFixed(2)}%`;
-            document.getElementById('asiaHighBadge').innerText = m.asia_high.badge;
-            document.getElementById('asiaHighBadge').className = m.asia_high.is_near ? 'text-[8.5px] text-amber-400 font-bold' : 'text-[8.5px] text-gray-500';
-          }
-          if (m.asia_low) {
-            document.getElementById('asiaLowPrice').innerText = `$${Number(m.asia_low.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('asiaLowDist').innerText = `${m.asia_low.dist_pct >= 0 ? '+' : ''}${m.asia_low.dist_pct.toFixed(2)}%`;
-            document.getElementById('asiaLowBadge').innerText = m.asia_low.badge;
-            document.getElementById('asiaLowBadge').className = m.asia_low.is_near ? 'text-[8.5px] text-amber-400 font-bold' : 'text-[8.5px] text-gray-500';
-          }
-
-          // PDH / PDL
-          if (m.pdh) {
-            document.getElementById('pdhPrice').innerText = `$${Number(m.pdh.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('pdhDist').innerText = `${m.pdh.dist_pct >= 0 ? '+' : ''}${m.pdh.dist_pct.toFixed(2)}%`;
-            document.getElementById('pdhBadge').innerText = m.pdh.badge;
-          }
-          if (m.pdl) {
-            document.getElementById('pdlPrice').innerText = `$${Number(m.pdl.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('pdlDist').innerText = `${m.pdl.dist_pct >= 0 ? '+' : ''}${m.pdl.dist_pct.toFixed(2)}%`;
-            document.getElementById('pdlBadge').innerText = m.pdl.badge;
-          }
-
-          // 4H High / Low
-          if (m.h4_high) {
-            document.getElementById('h4HighPrice').innerText = `$${Number(m.h4_high.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('h4HighDist').innerText = `${m.h4_high.dist_pct >= 0 ? '+' : ''}${m.h4_high.dist_pct.toFixed(2)}%`;
-            document.getElementById('h4HighBadge').innerText = m.h4_high.badge;
-          }
-          if (m.h4_low) {
-            document.getElementById('h4LowPrice').innerText = `$${Number(m.h4_low.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('h4LowDist').innerText = `${m.h4_low.dist_pct >= 0 ? '+' : ''}${m.h4_low.dist_pct.toFixed(2)}%`;
-            document.getElementById('h4LowBadge').innerText = m.h4_low.badge;
-          }
-
-          // SMC Order Blocks
-          if (m.bull_ob) {
-            document.getElementById('bullObPrice').innerText = `$${Number(m.bull_ob.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('bullObDist').innerText = `${m.bull_ob.dist_pct >= 0 ? '+' : ''}${m.bull_ob.dist_pct.toFixed(2)}%`;
-            document.getElementById('bullObBadge').innerText = m.bull_ob.badge;
-          }
-          if (m.bear_ob) {
-            document.getElementById('bearObPrice').innerText = `$${Number(m.bear_ob.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('bearObDist').innerText = `${m.bear_ob.dist_pct >= 0 ? '+' : ''}${m.bear_ob.dist_pct.toFixed(2)}%`;
-            document.getElementById('bearObBadge').innerText = m.bear_ob.badge;
-          }
-
-          // Liquidation Cascade Pools
-          if (m.long_liq) {
-            document.getElementById('longLiqPrice').innerText = `$${Number(m.long_liq.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('longLiqDist').innerText = `${m.long_liq.dist_pct >= 0 ? '+' : ''}${m.long_liq.dist_pct.toFixed(2)}%`;
-            if (m.long_liq.notional) {
-              document.getElementById('longLiqNotional').innerText = `${m.long_liq.notional} Downside`;
-            }
-          }
-          if (m.short_liq) {
-            document.getElementById('shortLiqPrice').innerText = `$${Number(m.short_liq.price).toLocaleString('en-US', {maximumFractionDigits: 1})}`;
-            document.getElementById('shortLiqDist').innerText = `${m.short_liq.dist_pct >= 0 ? '+' : ''}${m.short_liq.dist_pct.toFixed(2)}%`;
-            if (m.short_liq.notional) {
-              document.getElementById('shortLiqNotional').innerText = `${m.short_liq.notional} Squeeze`;
-            }
-          }
-
-          // Nearest Level Callout
-          if (m.nearest_level) {
-            const nl = m.nearest_level;
-            const nb = document.getElementById('radarNearestBadge');
-            nb.innerText = `Nearest: ${nl.name} (${nl.dist_pct >= 0 ? '+' : ''}${nl.dist_pct.toFixed(2)}%)`;
-            if (nl.is_near) {
-              nb.className = 'px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-red-950 border border-red-500 text-red-300 animate-pulse';
-            } else {
-              nb.className = 'px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/80 border border-cyan-500/60 text-cyan-300';
-            }
-          }
-        }
-
-        // 9. Update Dynamic Tactical Gameplan Card
-        if (data.dynamic_tactical_gameplan) {
-          const g = data.dynamic_tactical_gameplan;
-          document.getElementById('gameplanPlaybookBadge').innerText = g.playbook || 'STAND_ASIDE';
-          document.getElementById('gameplanActionDirective').innerText = g.action || 'STAND ASIDE';
-          document.getElementById('gameplanSummaryText').innerText = g.summary || 'Awaiting edge';
-          document.getElementById('gameplanWallHazard').innerText = g.wall_hazard || 'Resting walls clear';
-          document.getElementById('gameplanProximityTrigger').innerText = g.proximity_trigger || 'No proximity triggers';
-          document.getElementById('gameplanLiqBuffer').innerText = g.liquidation_buffer || 'Liquidation buffer clear';
-          document.getElementById('gameplanInvalidation').innerText = g.invalidation || '45s scratch rule active';
-        }
-
-        // 10. Update Live Alerts Feed
-        if (data.recent_alerts && data.recent_alerts.length > 0) {
-          renderAlerts(data.recent_alerts);
-        }
-
-      } catch (err) {
-        console.error('Telemetry stream error:', err);
-      }
-    }
-
-    function renderAlerts(alerts) {
-      alertContainer.innerHTML = alerts.map(a => {
-        let col = 'text-gray-300';
-        let badgeBg = 'bg-[#141824] border-[#2e374f]';
-
-        if (a.type === 'HAZARD') {
-          col = 'text-amber-300 font-bold';
-          badgeBg = 'bg-amber-950/40 border-amber-500/60';
-        } else if (a.type === 'PROXIMITY') {
-          col = 'text-cyan-300 font-bold';
-          badgeBg = 'bg-cyan-950/40 border-cyan-500/60';
-        } else if (a.type === 'ALERT') {
-          col = 'text-emerald-300 font-bold';
-          badgeBg = 'bg-emerald-950/40 border-emerald-500/60';
-        } else if (a.type === 'CHAT') {
-          col = 'text-purple-300';
-          badgeBg = 'bg-purple-950/30 border-purple-500/40';
-        }
-
-        return `<div class="flex items-start gap-2 ${badgeBg} p-2 rounded-lg border text-[10.5px] leading-snug">
-          <span class="text-gray-500 font-mono text-[9.5px] pt-0.5">[${a.time}]</span>
-          <span class="text-xs">${a.icon || '🔔'}</span>
-          <span class="${col} flex-1">${a.text}</span>
-        </div>`;
-      }).reverse().join('');
-    }
-
-    // -------------------------------------------------------------
-    // INTERACTIVE WAR ROOM CHAT ENGINE
-    // -------------------------------------------------------------
-    async function handleChatSubmit(e) {
-      if (e) e.preventDefault();
-      const msg = chatInput.value.trim();
-      if (!msg) return;
-      chatInput.value = '';
-      sendPromptToCouncil(msg);
-    }
-
-    async function sendPromptToCouncil(promptText, explicitIntent = '') {
-      // Append User message cleanly
-      const intentBadge = explicitIntent ? `<span class="px-1.5 py-0.2 rounded bg-cyan-800/80 text-[8.5px] font-mono uppercase font-bold text-cyan-200 border border-cyan-500/40 mr-1.5">${explicitIntent.replace('_', ' ')}</span>` : '';
-      const userBubble = `<div class="flex items-start gap-2 justify-end">
-        <div class="bg-cyan-950/70 border border-cyan-600/50 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
-          <div class="flex items-center gap-1.5 mb-1 text-[10.5px] font-mono">
-            <span class="font-bold text-cyan-300">You</span>
-            ${intentBadge}
-          </div>
-          <div class="text-xs text-gray-100 leading-relaxed font-sans">${promptText}</div>
+    <!-- CARD D: Global Long/Short Ratio (MTF) -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
+        <span>📈 Global L/S Ratio</span>
+        <div class="flex gap-1">
+          <button onclick="switchLsTf('5m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="ls-5m">5m</button>
+          <button onclick="switchLsTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-15m">15m</button>
+          <button onclick="switchLsTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-1h">1h</button>
+          <button onclick="switchLsTf('4h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="ls-4h">4h</button>
         </div>
-      </div>`;
-      chatTranscript.innerHTML += userBubble;
-      chatTranscript.scrollTop = chatTranscript.scrollHeight;
+      </div>
+      <div class="flex items-end gap-2 mb-1">
+        <div id="lsLong" class="text-3xl font-black text-[#00e676]">--%</div>
+        <div id="lsShort" class="text-xl font-black text-[#ff5252] mb-0.5">--%</div>
+      </div>
+      <div class="w-full h-2 bg-[#ff5252]/30 rounded-full overflow-hidden mb-2">
+        <div id="lsBar" class="h-2 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
+      </div>
+      <div id="lsBias" class="text-[10.5px] font-bold text-emerald-300">—</div>
+    </div>
 
-      // Add thinking bubble
-      const thinkId = 'think_' + Date.now();
-      const thinkingBubble = `<div id="${thinkId}" class="flex items-start gap-2">
-        <div class="bg-[#141824] border border-[#232a3d] p-2.5 rounded-lg text-gray-400 text-xs flex items-center gap-2">
-          <span class="animate-spin">⏳</span> Council debating ${currentCoin} across 4 specialist domains...
+    <!-- CARD E: Basis Lead -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center gap-2">
+        ⚡ <span>Basis Lead</span>
+      </div>
+      <div id="basisBps" class="text-3xl font-black text-cyan-300 mb-1">+-.-- <span class="text-base">bps</span></div>
+      <div id="basisLeader" class="text-[11px] font-bold text-cyan-400 mb-1">Status: —</div>
+      <div id="basisDir" class="text-[10.5px] text-gray-400">Fast money arbitrage lead-lag.</div>
+    </div>
+
+    <!-- CARD F: Open Interest % Change (MTF) -->
+    <div class="col-span-4 bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+      <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-1.5 flex items-center justify-between">
+        <span>🔓 OI % Change</span>
+        <div class="flex gap-1">
+          <button onclick="switchOiTf('5m')" class="pill-btn pill-active px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold" id="oi-5m">5m</button>
+          <button onclick="switchOiTf('15m')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-15m">15m</button>
+          <button onclick="switchOiTf('1h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-1h">1h</button>
+          <button onclick="switchOiTf('4h')" class="pill-btn px-2 py-0.5 rounded border border-[#1e2538] text-[9px] font-bold text-gray-500" id="oi-4h">4h</button>
         </div>
-      </div>`;
-      chatTranscript.innerHTML += thinkingBubble;
-      chatTranscript.scrollTop = chatTranscript.scrollHeight;
+      </div>
+      <div id="oiDelta" class="text-3xl font-black text-amber-300 mb-1">+-.--<span class="text-base">%</span></div>
+      <div id="oiStatus" class="text-[11px] font-bold text-amber-400 mb-1">—</div>
+      <div id="oiNotional" class="text-[10px] text-gray-500 font-mono">Current OI: —</div>
+    </div>
 
-      try {
-        const resp = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: promptText, symbol: currentCoin, intent: explicitIntent })
-        });
-        const data = await resp.json();
+  </div>
+  <!-- ===== ROW 3: RADAR MATRIX ===== -->
+  <div class="bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+    <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-3 flex items-center gap-2">
+      📡 <span>Key Levels Distance Radar Matrix</span>
+    </div>
+    <div id="radarMatrix" class="grid grid-cols-7 gap-2 text-[10.5px]">
+      <div class="text-gray-600 italic col-span-7">Loading radar matrix...</div>
+    </div>
+  </div>
 
-        const el = document.getElementById(thinkId);
-        if (el) el.remove();
+  <!-- ===== ROW 4: CVD OSCILLATOR ===== -->
+  <div class="bg-[#101420] border border-[#1e2538] rounded-xl p-3.5">
+    <div class="text-[10px] font-black tracking-widest uppercase text-gray-500 mb-2 flex items-center justify-between">
+      <span>〰️ CVD Oscillator</span>
+      <span id="cvdSlope" class="text-[10px] font-mono text-gray-400">—</span>
+    </div>
+    <div id="cvdChart" class="w-full overflow-hidden" style="height:60px;">
+      <svg id="cvdSvg" width="100%" height="60" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="flex items-center justify-between mt-1 text-[10px] font-mono">
+      <span id="cvdCurrent" class="text-cyan-300">CVD: —</span>
+      <span id="cvdDivergence" class="text-gray-400">—</span>
+    </div>
+  </div>
 
-        // Append Upgraded High-Contrast Sequential Dialogue
-        const councilBubble = `<div class="flex items-start gap-2">
-          <div class="bg-[#101420] border border-[#2e374f] p-3 rounded-xl text-gray-200 text-xs leading-relaxed max-w-[98%] shadow-xl w-full">
-            ${data.reply || data.reply_html}
-          </div>
-        </div>`;
-        chatTranscript.innerHTML += councilBubble;
-        chatTranscript.scrollTop = chatTranscript.scrollHeight;
+</div><!-- end max-w wrapper -->
+<script>
+// ============================================================
+// GLOBAL STATE
+// ============================================================
+let currentCoin = 'BTC';
+let currentVolTf = '1m';
+let currentLsTf = '5m';
+let currentOiTf = '5m';
+let prevPrice = 0;
+// Cached MTF bundles (populated on each telemetry poll, used for instant switching)
+let cachedVolAll = {};
+let cachedLsAll  = {};
+let cachedOiAll  = {};
 
-      } catch (err) {
-        const el = document.getElementById(thinkId);
-        if (el) el.remove();
-        chatTranscript.innerHTML += `<div class="text-red-400 text-xs p-2 font-mono">Council communication error: ${err.message}</div>`;
-      }
+// ============================================================
+// PILL SWITCHING (0ms — client-side only, reads cached bundles)
+// ============================================================
+function switchVolTf(tf) {
+  currentVolTf = tf;
+  document.querySelectorAll('[id^="vp-"]').forEach(b => b.classList.remove('pill-active'));
+  const btn = document.getElementById('vp-' + tf);
+  if (btn) btn.classList.add('pill-active');
+  if (cachedVolAll[tf]) renderVolCard(cachedVolAll[tf]);
+}
+
+function switchLsTf(tf) {
+  currentLsTf = tf;
+  document.querySelectorAll('[id^="ls-"]').forEach(b => b.classList.remove('pill-active'));
+  const btn = document.getElementById('ls-' + tf);
+  if (btn) btn.classList.add('pill-active');
+  if (cachedLsAll[tf]) renderLsCard(cachedLsAll[tf]);
+}
+
+function switchOiTf(tf) {
+  currentOiTf = tf;
+  document.querySelectorAll('[id^="oi-"]').forEach(b => b.classList.remove('pill-active'));
+  const btn = document.getElementById('oi-' + tf);
+  if (btn) btn.classList.add('pill-active');
+  if (cachedOiAll[tf]) renderOiCard(cachedOiAll[tf], tf);
+}
+
+function switchCoin(val) {
+  if (val === 'CUSTOM') {
+    const c = prompt('Enter coin symbol (e.g. AVAX):');
+    if (c) { currentCoin = c.toUpperCase().trim(); }
+    else { document.getElementById('assetSelect').value = 'BTC'; }
+    return;
+  }
+  currentCoin = val;
+}
+</script>
+<script>
+// ============================================================
+// RENDER FUNCTIONS
+// ============================================================
+function renderVolCard(vp) {
+  if (!vp) return;
+  const bp = vp.buy_pct || vp.buy_volume_pct || 50;
+  const col = bp > 55 ? '#00e676' : bp < 45 ? '#ff5252' : '#00bcd4';
+  document.getElementById('vpBuyPct').innerHTML = Math.round(bp) + '<span class="text-lg">%</span>';
+  document.getElementById('vpLabel').textContent = bp > 55 ? 'Buying' : bp < 45 ? 'Selling' : 'Neutral';
+  document.getElementById('vpLabel').style.color = col;
+  document.getElementById('vpBar').style.width = bp + '%';
+  document.getElementById('vpBar').style.background = col;
+  const sv = vp.sell_pct || vp.sell_volume_pct || (100 - bp);
+  document.getElementById('vpDetail').textContent = 'Buy vol: ' + Math.round(bp) + '% | Sell vol: ' + Math.round(sv) + '%';
+}
+
+function renderLsCard(ls) {
+  if (!ls) return;
+  const lp = ls.global_long_account_pct || ls.long_pct || 50;
+  const sp = ls.global_short_account_pct || ls.short_pct || (100 - lp);
+  const col = lp > 52 ? '#00e676' : lp < 48 ? '#ff5252' : '#00bcd4';
+  document.getElementById('lsLong').textContent = lp.toFixed(1) + '%';
+  document.getElementById('lsLong').style.color = col;
+  document.getElementById('lsShort').textContent = sp.toFixed(1) + '%';
+  document.getElementById('lsBar').style.width = lp + '%';
+  document.getElementById('lsBar').style.background = col;
+  const bias = lp > 52 ? 'BULLISH BIAS — Longs crowded' : lp < 48 ? 'BEARISH BIAS — Shorts crowded' : 'BALANCED POSITIONING';
+  document.getElementById('lsBias').textContent = bias;
+  document.getElementById('lsBias').style.color = col;
+}
+
+function renderOiCard(oi, tf) {
+  if (!oi) return;
+  const delta = oi.oi_delta_pct || oi.oi_pct_delta_5m || 0;
+  const col = delta > 0 ? '#f59e0b' : '#60a5fa';
+  const sign = delta >= 0 ? '+' : '';
+  document.getElementById('oiDelta').innerHTML = sign + delta.toFixed(2) + '<span class="text-base">%</span>';
+  document.getElementById('oiDelta').style.color = col;
+  document.getElementById('oiStatus').textContent = oi.status || '—';
+  document.getElementById('oiStatus').style.color = col;
+  const cur = oi.current_oi || oi.latest_oi || 0;
+  document.getElementById('oiNotional').textContent = 'Current OI: ' + (cur > 1e9 ? (cur/1e9).toFixed(2)+'B' : cur > 1e6 ? (cur/1e6).toFixed(1)+'M' : cur.toFixed(0)) + ' ('+tf+' window)';
+}
+</script>
+<script>
+// ============================================================
+// ALERT FEED RENDERER
+// ============================================================
+function renderAlerts(alerts) {
+  const feed = document.getElementById('alertFeed');
+  if (!alerts || alerts.length === 0) return;
+  feed.innerHTML = '';
+  const reversed = [...alerts].reverse();
+  reversed.forEach(a => {
+    const row = document.createElement('div');
+    row.className = 'alert-row flex items-start gap-2 py-1 border-b border-[#1a2030]';
+    const typeColMap = { HAZARD:'#ff5252', ALARM:'#ff1744', ALERT:'#f59e0b', PROXIMITY:'#00bcd4', INFO:'#4a5568', CHAT:'#7c3aed' };
+    const col = typeColMap[a.type] || '#4a5568';
+    row.innerHTML = '<span style="color:' + col + ';min-width:14px;font-size:12px">' + (a.icon||'•') + '</span>'
+      + '<span class="text-gray-600 font-mono text-[9.5px] min-w-[80px]">' + (a.time||'') + '</span>'
+      + '<span class="flex-1 text-[10px] leading-tight" style="color:' + col + '">' + a.text + '</span>';
+    if (a.type === 'HAZARD' || a.type === 'ALARM') row.classList.add('alarm-pulse');
+    feed.appendChild(row);
+  });
+  document.getElementById('alertCount').textContent = alerts.length + ' events';
+  feed.scrollTop = 0;
+}
+
+// ============================================================
+// RADAR MATRIX RENDERER
+// ============================================================
+function renderRadar(matrix) {
+  const el = document.getElementById('radarMatrix');
+  if (!matrix || typeof matrix !== 'object') return;
+  const entries = Object.entries(matrix);
+  if (!entries.length) return;
+  el.innerHTML = '';
+  entries.forEach(([key, lvl]) => {
+    if (!lvl || typeof lvl !== 'object') return;
+    const dist = lvl.dist_pct || 0;
+    const col = Math.abs(dist) < 0.5 ? '#ff5252' : Math.abs(dist) < 1.5 ? '#f59e0b' : '#4a5568';
+    const cell = document.createElement('div');
+    cell.className = 'bg-[#0c111c] border border-[#1e2538] rounded-lg p-2 text-center';
+    cell.innerHTML = '<div class="text-[9px] text-gray-500 font-bold uppercase mb-1">' + (lvl.label || key) + '</div>'
+      + '<div class="text-xs font-black font-mono" style="color:' + col + '">' + (dist >= 0 ? '+' : '') + dist.toFixed(2) + '%</div>'
+      + '<div class="text-[9px] text-gray-600 font-mono">$' + ((lvl.price||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})) + '</div>';
+    el.appendChild(cell);
+  });
+}
+</script>
+<script>
+// ============================================================
+// CVD OSCILLATOR RENDERER
+// ============================================================
+function renderCvd(cvd) {
+  if (!cvd) return;
+  const series = cvd.cvd_series || [];
+  document.getElementById('cvdCurrent').textContent = 'CVD: ' + (cvd.current_cvd||0).toFixed(1);
+  document.getElementById('cvdSlope').textContent = cvd.cvd_slope || '—';
+  document.getElementById('cvdDivergence').textContent = cvd.cvd_divergence || '—';
+  if (!series.length) return;
+  const svg = document.getElementById('cvdSvg');
+  const w = svg.clientWidth || 800;
+  const h = 60;
+  const min = Math.min(...series);
+  const max = Math.max(...series);
+  const range = max - min || 1;
+  const pts = series.map((v, i) => {
+    const x = (i / (series.length - 1)) * w;
+    const y = h - ((v - min) / range) * (h - 6) - 3;
+    return x + ',' + y;
+  }).join(' ');
+  const zero = h - ((-min) / range) * (h - 6) - 3;
+  svg.innerHTML = '<line x1="0" y1="' + zero + '" x2="' + w + '" y2="' + zero + '" stroke="#1e2538" stroke-width="1"/>'
+    + '<polyline points="' + pts + '" fill="none" stroke="#00bcd4" stroke-width="1.5"/>';
+}
+
+// ============================================================
+// TACTICAL GAMEPLAN RENDERER
+// ============================================================
+function renderGameplan(gp) {
+  const el = document.getElementById('tacticalGameplan');
+  if (!gp) { el.innerHTML = '<div class="text-gray-600 italic">No gameplan data.</div>'; return; }
+  const headline = gp.status_headline || '—';
+  const detail = gp.orderbook_tape_detail || '—';
+  const target = gp.nearest_proximity_target || '—';
+  const mandate = gp.execution_mandate || '—';
+  const isGo = headline.includes('GO') && !headline.includes('NO');
+  const col = isGo ? '#00e676' : headline.includes('CAUTION') ? '#f59e0b' : '#ff5252';
+  el.innerHTML = '<div class="p-2 rounded border mb-2" style="border-color:' + col + '40;background:' + col + '08">'
+    + '<div class="font-black text-[11px] mb-0.5" style="color:' + col + '">' + headline + '</div>'
+    + '<div class="text-[10px] text-gray-300 leading-relaxed">' + detail + '</div>'
+    + '</div>'
+    + '<div class="text-[10px] text-gray-400 mb-1"><span class="text-cyan-400 font-bold">🎯 Target:</span> ' + target + '</div>'
+    + '<div class="text-[10px] text-gray-400"><span class="text-amber-400 font-bold">⚠️ Mandate:</span> ' + mandate + '</div>';
+}
+</script>
+<script>
+// ============================================================
+// GATEKEEPER BADGE UPDATER
+// ============================================================
+function updateGatekeeper(data) {
+  const badge = document.getElementById('gatekeeperBadge');
+  const dec = data.decision || 'STAND_BY';
+  const rationale = data.rationale || [];
+  const hasHazard = rationale.some(r => r.includes('WALL BREAK HAZARD') || r.includes('EMERGENCY RED ALARM'));
+  let cls = 'status-caution', icon = '🛡️', label = 'WALL INTEGRITY CONFIRMED', sub = 'Monitoring resting book structure';
+  if (dec === 'GO' || dec === 'BULLISH_SETUP' || dec === 'LONG_GO') {
+    cls = 'status-go'; icon = '🟢'; label = 'GO — WALL DEFENDING'; sub = 'Entry passport valid. Strict 45s scratch rule.';
+  } else if (hasHazard || dec === 'EMERGENCY_EXIT' || dec === 'NO_GO') {
+    cls = 'status-alarm alarm-pulse'; icon = '🚨'; label = 'STAND ASIDE — WALL BREAK HAZARD'; sub = 'Institutional absorption failing. No entry.';
+  } else if (dec === 'CAUTION' || dec === 'STAND_BY') {
+    cls = 'status-caution'; icon = '⚠️'; label = 'STAND ASIDE — EVALUATING'; sub = 'Wall integrity & cascade risk monitoring';
+  }
+  badge.className = cls + ' px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-md';
+  document.getElementById('gkIcon').textContent = icon;
+  document.getElementById('gkDecision').textContent = label;
+  document.getElementById('gkSub').textContent = sub;
+}
+
+// ============================================================
+// ORDERBOOK CARD A UPDATER
+// ============================================================
+function updateOrderbookCard(ob) {
+  if (!ob) return;
+  const bp = ob.buy_pct || 50;
+  const col = bp > 60 ? '#00e676' : bp < 40 ? '#ff5252' : '#00bcd4';
+  document.getElementById('obBuyPct').innerHTML = Math.round(bp) + '<span class="text-lg">%</span>';
+  document.getElementById('obBuyPct').style.color = col;
+  document.getElementById('obSummary').textContent = ob.summary || '—';
+  document.getElementById('obSummary').style.color = col;
+  document.getElementById('obBar').style.width = bp + '%';
+  document.getElementById('obBar').style.background = col;
+  document.getElementById('bidWallPx').textContent = '$' + (ob.bid_wall_price||0).toLocaleString(undefined,{minimumFractionDigits:2});
+  document.getElementById('bidWallSz').textContent = (ob.bid_wall_size||0).toFixed(2) + ' BTC';
+  document.getElementById('askWallPx').textContent = '$' + (ob.ask_wall_price||0).toLocaleString(undefined,{minimumFractionDigits:2});
+  document.getElementById('askWallSz').textContent = (ob.ask_wall_size||0).toFixed(2) + ' BTC';
+}
+
+// ============================================================
+// WHALES VS RETAIL CARD C
+// ============================================================
+function updateWhalesCard(wvr) {
+  if (!wvr) return;
+  document.getElementById('whalesLong').textContent = (wvr.top_whales_long_pct||0).toFixed(1) + '%';
+  document.getElementById('whalesShort').textContent = 'Short: ' + (wvr.top_whales_short_pct||0).toFixed(1) + '%';
+  document.getElementById('retailLong').textContent = (wvr.retail_long_pct||0).toFixed(1) + '%';
+  document.getElementById('retailShort').textContent = 'Short: ' + (wvr.retail_short_pct||0).toFixed(1) + '%';
+  document.getElementById('whaleDivergence').textContent = wvr.summary || wvr.divergence || 'Monitoring divergence...';
+}
+
+// ============================================================
+// BASIS LEAD CARD E
+// ============================================================
+function updateBasisCard(ll) {
+  if (!ll) return;
+  const bps = ll.basis_bps || 0;
+  const col = bps > 5 ? '#00e676' : bps < -5 ? '#ff5252' : '#00bcd4';
+  const sign = bps >= 0 ? '+' : '';
+  document.getElementById('basisBps').innerHTML = sign + bps.toFixed(2) + ' <span class="text-base">bps</span>';
+  document.getElementById('basisBps').style.color = col;
+  document.getElementById('basisLeader').textContent = 'Status: ' + (ll.lead_exchange||'—') + ' Leading';
+  document.getElementById('basisDir').textContent = (ll.direction||'').replace(/_/g,' ');
+}
+</script>
+<script>
+// ============================================================
+// PRICE TICKER UPDATER
+// ============================================================
+function updatePrice(price) {
+  const el = document.getElementById('topPrice');
+  const badge = document.getElementById('priceDeltaBadge');
+  if (!price) return;
+  const delta = price - prevPrice;
+  const col = delta > 0 ? '#00e676' : delta < 0 ? '#ff5252' : '#00e676';
+  el.textContent = '$' + price.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+  el.style.color = col;
+  if (prevPrice > 0) {
+    const pct = ((delta / prevPrice) * 100).toFixed(3);
+    badge.textContent = (delta >= 0 ? '+' : '') + pct + '%';
+    badge.style.color = col;
+  }
+  prevPrice = price;
+}
+
+// ============================================================
+// MAIN POLL LOOP — 1.5s HIGH-FREQUENCY
+// ============================================================
+async function pollTelemetry() {
+  try {
+    const url = '/api/telemetry?symbol=' + currentCoin + '&vol_tf=' + currentVolTf + '&ls_tf=' + currentLsTf;
+    const resp = await fetch(url);
+    if (!resp.ok) return;
+    const d = await resp.json();
+
+    // --- Price ---
+    updatePrice(d.price || 0);
+
+    // --- Cache MTF bundles for instant switching ---
+    if (d.vol_press_all && Object.keys(d.vol_press_all).length) {
+      cachedVolAll = d.vol_press_all;
+      renderVolCard(cachedVolAll[currentVolTf] || cachedVolAll['1m'] || {});
+    } else if (d.volume_pressure) {
+      renderVolCard(d.volume_pressure);
+    }
+    if (d.ls_all && Object.keys(d.ls_all).length) {
+      cachedLsAll = d.ls_all;
+      renderLsCard(cachedLsAll[currentLsTf] || cachedLsAll['5m'] || {});
+    } else if (d.smart_money_mtf) {
+      renderLsCard(d.smart_money_mtf);
+    }
+    if (d.oi_all && Object.keys(d.oi_all).length) {
+      cachedOiAll = d.oi_all;
+      renderOiCard(cachedOiAll[currentOiTf] || cachedOiAll['5m'] || {}, currentOiTf);
     }
 
-    function clearChat() {
-      chatTranscript.innerHTML = `<div class="text-gray-500 text-center text-xs py-4 font-mono">Chat cleared. Ready for your next War Room query.</div>`;
-    }
+    // --- Card A: Orderbook ---
+    updateOrderbookCard(d.orderbook_pressure);
 
-    // Startup Initialization
-    window.addEventListener('DOMContentLoaded', () => {
-      pollTelemetryAndAlerts();
-      setInterval(pollTelemetryAndAlerts, 1500);
-    });
-  </script>
+    // --- Card C: Whales vs Retail ---
+    updateWhalesCard(d.whales_vs_retail);
+
+    // --- Card E: Basis Lead ---
+    updateBasisCard(d.lead_lag);
+
+    // --- Gatekeeper ---
+    updateGatekeeper(d);
+
+    // --- Gameplan ---
+    renderGameplan(d.dynamic_tactical_gameplan);
+
+    // --- Radar Matrix ---
+    renderRadar(d.distance_radar_matrix);
+
+    // --- CVD ---
+    renderCvd(d.cvd_oscillator);
+
+    // --- Alerts ---
+    renderAlerts(d.recent_alerts);
+
+  } catch(e) {
+    console.warn('Poll error:', e);
+  }
+}
+
+// Start polling on load
+document.addEventListener('DOMContentLoaded', () => {
+  pollTelemetry();
+  setInterval(pollTelemetry, 1500);
+});
+</script>
 </body>
 </html>
