@@ -176,12 +176,6 @@
           <div class="flex flex-wrap items-center justify-between text-xs gap-2">
             <!-- Dynamic Level Toggles -->
             <div class="flex flex-wrap gap-1.5 items-center">
-              <button onclick="scalpFocus()" title="Tight focus on active candles and resting Bookmap walls" class="pill-btn px-2.5 py-1 rounded bg-cyan-950/80 border border-cyan-500 text-cyan-300 hover:text-white text-[11px] font-bold flex items-center gap-1 shadow-[0_0_8px_rgba(6,182,212,0.25)]">
-                <span>🎯</span> Scalp Focus
-              </button>
-              <button onclick="macroFit()" title="Fit macro levels (PDH, Liq pools, Asia range)" class="pill-btn px-2.5 py-1 rounded bg-purple-950/80 border border-purple-500 text-purple-300 hover:text-white text-[11px] font-bold flex items-center gap-1">
-                <span>🌐</span> Macro Fit
-              </button>
               <button id="btnWalls" class="pill-btn px-2.5 py-1 rounded bg-[#ff1744]/20 border border-[#ff1744] text-[#ff5252] font-semibold text-[11px] flex items-center gap-1">
                 <span>🧱</span> Bookmap Walls
               </button>
@@ -194,17 +188,17 @@
               <button id="btnAsia" class="pill-btn px-2.5 py-1 rounded bg-[#00bcd4]/20 border border-[#00bcd4] text-[#00bcd4] font-semibold text-[11px] flex items-center gap-1">
                 <span>🌐</span> Asia Range
               </button>
-              <button id="btnPDH" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#e040fb]/20 border border-[#e040fb] text-[#e040fb] font-semibold text-[11px] flex items-center gap-1" title="Off on 1m default to keep chart clean">
+              <button id="btnPDH" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#e040fb]/20 border border-[#e040fb] text-[#e040fb] font-semibold text-[11px] flex items-center gap-1" title="Off by default to keep candles clear">
                 <span>📅</span> PDH / PDL
               </button>
-              <button id="btnH4" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#ffd700]/20 border border-[#ffd700] text-[#ffd700] font-semibold text-[11px] flex items-center gap-1" title="Off on 1m default to keep chart clean">
+              <button id="btnH4" class="pill-btn pill-inactive px-2.5 py-1 rounded bg-[#ffd700]/20 border border-[#ffd700] text-[#ffd700] font-semibold text-[11px] flex items-center gap-1" title="Off by default to keep candles clear">
                 <span>⏱️</span> 4H High/Low
               </button>
               <button id="btnVWAP" class="pill-btn px-2.5 py-1 rounded bg-[#ff9800]/20 border border-[#ff9800] text-[#ff9800] font-semibold text-[11px] flex items-center gap-1">
                 <span>🟠</span> VWAP
               </button>
-              <button onclick="resetChartFit()" title="Auto-fit visible candles and zoom" class="pill-btn px-2 py-1 rounded bg-[#1e222d] border border-[#37474f] text-gray-300 hover:text-white text-[10.5px] font-mono">
-                ⟲ Auto-Fit
+              <button onclick="resetChartFit()" title="Auto-fit visible candles and zoom" class="pill-btn px-2.5 py-1 rounded bg-[#1e222d] border border-[#37474f] text-cyan-300 hover:text-white text-[11px] font-mono flex items-center gap-1">
+                <span>⟲</span> Reset Fit
               </button>
             </div>
 
@@ -369,12 +363,13 @@
     let currentCoin = 'BTC';
     let currentTimeframe = '1m';
     let activeLoadedTf = '';
+    let activeLoadedCoin = '';
     let showWalls = true;
     let showLiq = true;
     let showOB = true;
     let showAsia = true;
-    let showPDH = false; // Turned OFF by default on 1m to keep chart clean!
-    let showH4 = false;  // Turned OFF by default on 1m to keep chart clean!
+    let showPDH = false; // Turned OFF by default to keep candle heights clear and readable!
+    let showH4 = false;  // Turned OFF by default to keep candle heights clear and readable!
     let showVWAP = true;
 
     // Levels Data
@@ -448,63 +443,8 @@
       const cvdTfEl = document.getElementById('activeCvdTf');
       if (cvdTfEl) cvdTfEl.innerText = tf;
 
-      // When switching to higher timeframe, auto-enable macro lines
-      if (tf !== '1m') {
-        showPDH = true;
-        showH4 = true;
-        toggleBtnStyle(document.getElementById('btnPDH'), true);
-        toggleBtnStyle(document.getElementById('btnH4'), true);
-        updateLevelLines();
-      }
-
+      // Force immediate reload of klines and CVD for newly selected timeframe
       pollTelemetryAndAlerts(true);
-    }
-
-    // Scalp Focus (Tight Auto-Scaling to active candles and immediate Bookmap walls)
-    function scalpFocus() {
-      // Turn OFF distant lines if on 1m so scale is focused on candles
-      showPDH = false;
-      showH4 = false;
-      toggleBtnStyle(document.getElementById('btnPDH'), false);
-      toggleBtnStyle(document.getElementById('btnH4'), false);
-      updateLevelLines();
-
-      if (tvChart && candleSeries) {
-        tvChart.priceScale('right').applyOptions({
-          autoScale: true,
-          scaleMargins: { top: 0.08, bottom: 0.28 }
-        });
-        const len = candlesData.length;
-        if (len > 35) {
-          tvChart.timeScale().setVisibleLogicalRange({ from: len - 35, to: len + 3 });
-        } else {
-          tvChart.timeScale().fitContent();
-        }
-        setTimeout(positionLiqBands, 50);
-      } else {
-        drawCanvas();
-      }
-    }
-
-    // Macro Fit (Scales to include macro levels: PDH, Liq pools, Asia range)
-    function macroFit() {
-      showPDH = true;
-      showH4 = true;
-      showAsia = true;
-      showLiq = true;
-      toggleBtnStyle(document.getElementById('btnPDH'), true);
-      toggleBtnStyle(document.getElementById('btnH4'), true);
-      toggleBtnStyle(document.getElementById('btnAsia'), true);
-      toggleBtnStyle(document.getElementById('btnLiq'), true);
-      updateLevelLines();
-
-      if (tvChart) {
-        tvChart.priceScale('right').applyOptions({ autoScale: true });
-        tvChart.timeScale().fitContent();
-        setTimeout(positionLiqBands, 50);
-      } else {
-        drawCanvas();
-      }
     }
 
     // Sleek Key Levels Distance Radar Strip Updater
@@ -584,19 +524,19 @@
 
     // Quick Action Functions with Intent-Aware Routing
     function debateSelectedCoin() {
-      sendPromptToCouncil(`Debate ${currentCoin} institutional setup with strict stop loss parameters`, 'debate');
+      sendPromptToCouncil(`Council, debate ${currentCoin} setup and risk boundaries.`, 'debate');
     }
 
     function checkWallsSelectedCoin() {
-      sendPromptToCouncil(`Check resting walls and tape absorption for ${currentCoin}`, 'check_walls');
+      sendPromptToCouncil(`Bookmap Specialist, what are the resting walls and tape absorption for ${currentCoin}?`, 'check_walls');
     }
 
     function checkLiqCascadeSelectedCoin() {
-      sendPromptToCouncil(`Evaluate Liquidation Heatmap cascade risk and magnet clusters for ${currentCoin}`, 'check_liq');
+      sendPromptToCouncil(`Derivatives Quant, evaluate the liquidation cascade pools and squeeze risk for ${currentCoin}.`, 'check_liq');
     }
 
     function entryPlanSelectedCoin() {
-      sendPromptToCouncil(`What is the exact position entry plan and 45s scratch rule for ${currentCoin}?`, 'entry_plan');
+      sendPromptToCouncil(`Risk Officer, what is the exact position entry plan or wait condition for ${currentCoin}?`, 'entry_plan');
     }
 
     // -------------------------------------------------------------
@@ -745,6 +685,7 @@
         priceScaleId: 'cvd_scale',
       });
       tvChart.priceScale('cvd_scale').applyOptions({
+        autoScale: true,
         scaleMargins: {
           top: 0.76, // Reserves bottom 24% for CVD Oscillator
           bottom: 0.02,
@@ -1223,7 +1164,11 @@
 
           // Update Candlestick and CVD Chart Data
           if (data.klines && data.klines.length > 0) {
-            if (forceFullUpdate || Math.abs(candlesData.length - data.klines.length) > 5 || candlesData.length === 0) {
+            const tfChanged = (data.timeframe && data.timeframe !== activeLoadedTf);
+            const coinChanged = (currentCoin !== activeLoadedCoin);
+            if (forceFullUpdate || tfChanged || coinChanged || candlesData.length === 0) {
+              activeLoadedTf = data.timeframe || currentTimeframe;
+              activeLoadedCoin = currentCoin;
               candlesData = data.klines;
               if (candleSeries) {
                 candleSeries.setData(candlesData);
@@ -1234,6 +1179,8 @@
               }
               if (tvChart) {
                 tvChart.timeScale().fitContent();
+                tvChart.priceScale('right').applyOptions({ autoScale: true });
+                tvChart.priceScale('cvd_scale').applyOptions({ autoScale: true });
               }
             } else {
               // Update Live Ticking Candle
@@ -1292,11 +1239,15 @@
     }
 
     async function sendPromptToCouncil(promptText, explicitIntent = '') {
-      // 1. Append User Message
-      const intentTag = explicitIntent ? `<span class="px-1.5 py-0.5 rounded bg-cyan-800/60 text-[9.5px] font-mono uppercase font-bold mr-1">${explicitIntent.replace('_', ' ')}</span>` : '';
+      // 1. Append User Message Cleanly
+      const intentBadge = explicitIntent ? `<span class="px-1.5 py-0.5 rounded bg-cyan-800/80 text-[9px] font-mono uppercase font-bold text-cyan-200 border border-cyan-500/40 mr-1.5">${explicitIntent.replace('_', ' ')}</span>` : '';
       const userBubble = `<div class="flex items-start gap-2 justify-end">
-        <div class="bg-cyan-900/40 border border-cyan-700/60 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
-          <span class="font-bold text-cyan-300 text-[11px] font-mono">You:</span> ${intentTag}${promptText}
+        <div class="bg-cyan-950/60 border border-cyan-600/50 p-2.5 rounded-lg text-white max-w-[85%] shadow-md">
+          <div class="flex items-center gap-1.5 mb-1 text-[10.5px] font-mono">
+            <span class="font-bold text-cyan-300">You</span>
+            ${intentBadge}
+          </div>
+          <div class="text-xs text-gray-100 leading-relaxed font-sans">${promptText}</div>
         </div>
       </div>`;
       chatTranscript.innerHTML += userBubble;
@@ -1348,8 +1299,8 @@
     window.addEventListener('DOMContentLoaded', () => {
       initTVChart();
       if (window.location.protocol.startsWith('http')) {
-        setInterval(pollTelemetryAndAlerts, 1500);
-        pollTelemetryAndAlerts();
+        setInterval(() => pollTelemetryAndAlerts(false), 1500);
+        pollTelemetryAndAlerts(true);
       }
     });
   </script>

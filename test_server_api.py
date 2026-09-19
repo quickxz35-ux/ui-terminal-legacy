@@ -83,13 +83,13 @@ def run_tests():
         assert "[🌐 DERIVATIVES & LIQ POOLS]" in reply, "Missing Derivatives badge"
         assert "[🛡️ RISK OFFICER]" in reply, "Missing Risk Officer badge"
         
-        # Check for card structure (Passport or Risk Veto)
+        # Check for card structure (Passport or Risk Veto in dialogue)
         has_passport = "INSTITUTIONAL EXECUTION PASSPORT" in reply
-        has_veto = "RISK VETO SHIELD ACTIVE" in reply
-        assert has_passport or has_veto, "Missing Execution Passport or Risk Veto Card"
+        has_veto = "RISK VETO" in reply or "NO-GO" in reply or "VETO" in reply
+        assert has_passport or has_veto, "Missing Execution Passport or Risk Veto in Council dialogue"
         
         print(f"Verdict: {chat_data.get('verdict')}")
-        print(f"Card Type Rendered: {'EXECUTION PASSPORT' if has_passport else 'RISK VETO SHIELD BANNER'}")
+        print(f"Outcome: {'EXECUTION PASSPORT CLEARED' if has_passport else 'RISK VETO DIALOGUE ENFORCED'}")
         print(">>> TEST 2 (Debate) PASSED! <<<")
 
         # Test 3: POST /api/chat - Intent: check_walls

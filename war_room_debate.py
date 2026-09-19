@@ -324,7 +324,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             "text": "<br>".join(risk_lines)
         })
 
-    # 2. INTENT: CHECK WALLS (Bookmap Specialist leads, Risk Officer adds execution rules, SMC confirms)
+    # 2. INTENT: CHECK WALLS (Bookmap Specialist leads, Risk Officer adds execution rules)
     elif norm_intent == "check_walls":
         bookmap_lines = [
             f"🧱 <b>L2 Resting Wall & Orderbook Tape Audit — {coin} @ ${mid:,.2f}</b>:",
@@ -358,20 +358,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             "text": "<br>".join(risk_lines)
         })
 
-        smc_lines = [
-            f"🏛️ <b>SMC Confluence with Resting Walls:</b>",
-            f"The defending Bid Wall at ${bid_p:,.2f} {'aligns with nearest Bullish Order Block' if bull_ob and abs(bid_p - bull_ob.get('top', 0)) / mid < 0.01 else 'serves as standalone tape defense'}.",
-            f"Daily Anchored VWAP sits at <b>${vwap_val:,.2f}</b> ({vwap_state}) acting as mean-reversion gravity."
-        ]
-        dialogue.append({
-            "agent": "smc",
-            "role": "🏛️ SMC Analyst",
-            "avatar": "🏛️",
-            "color": "#00bcd4",
-            "text": "<br>".join(smc_lines)
-        })
-
-    # 3. INTENT: CHECK LIQUIDATION CASCADE (Derivatives Quant leads on Hyperliquid L1, SMC confirms, Risk enforces)
+    # 3. INTENT: CHECK LIQUIDATION CASCADE (Derivatives Quant leads on Hyperliquid L1, Risk enforces)
     elif norm_intent == "check_liq":
         deriv_lines = [
             f"🔥 <b>Hyperliquid L1 Liquidation Cascade Heatmap — {coin} @ ${mid:,.2f}</b>:",
@@ -387,19 +374,6 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             "avatar": "🌐",
             "color": "#ffb300",
             "text": "<br>".join(deriv_lines)
-        })
-
-        smc_lines = [
-            f"🏛️ <b>SMC HTF Confluence on Liquidation Pools:</b>",
-            f"The downside cascade target at ${long_liq:,.2f} sits {'near PDL ($' + f'{pdl:,.2f})' if abs(long_liq - pdl)/mid < 0.02 else 'in deep discount'}.",
-            f"A fast liquidity sweep into ${long_liq:,.2f} followed by an immediate candle reclamation would form an institutional Swing Failure Pattern (SFP) — prime reversal trigger."
-        ]
-        dialogue.append({
-            "agent": "smc",
-            "role": "🏛️ SMC Analyst",
-            "avatar": "🏛️",
-            "color": "#00bcd4",
-            "text": "<br>".join(smc_lines)
         })
 
         liq_safe_stop = round(long_liq * 0.998, 2)

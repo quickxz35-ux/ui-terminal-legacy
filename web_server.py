@@ -230,6 +230,9 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     content = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
                 self.end_headers()
                 self.wfile.write(content.encode("utf-8"))
             except Exception as e:
@@ -241,7 +244,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             sym = query.get("symbol", ["BTC"])[0]
             tf = query.get("timeframe", ["1m"])[0]
             try:
-                data = generate_telemetry(symbol=sym, risk_enabled=True)
+                data = generate_telemetry(symbol=sym, timeframe=tf, risk_enabled=True)
                 mid = data["metrics"]["mid_price"]
                 skew = data["metrics"].get("skew_top10", 1.0)
                 ask_w = data["metrics"].get("major_ask_wall") or data["metrics"].get("resting_ask_wall") or {}
@@ -449,27 +452,26 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 liq_heat = turn_res.get("liquidation_heatmap", {})
 
                 # Build High-Contrast Institutional Sequential Dialogue Bubbles
-                status_class = "text-emerald-400 border-emerald-500 bg-emerald-950/40" if verdict == "GO" else "text-red-400 border-red-500 bg-red-950/40"
-                status_icon = "🟢" if verdict == "GO" else "🚨"
+                status_class = "text-emerald-400 border-emerald-500/60 bg-emerald-950/30" if verdict == "GO" else "text-amber-400 border-amber-500/60 bg-amber-950/30"
+                status_icon = "🟢" if verdict == "GO" else "🛡️"
+                status_text_col = "text-[#00e676]" if verdict == "GO" else "text-amber-400"
 
-                card_parts = [
-                    f'''<div class="mb-2.5 p-2 rounded-lg border {status_class} flex items-center justify-between">
+                card_parts = []
+
+                # Only include top status bar for full debate intent
+                if turn_res.get("intent") == "debate":
+                    card_parts.append(f'''<div class="mb-2 p-1.5 px-3 rounded-lg border {status_class} flex items-center justify-between font-mono text-xs">
                       <div class="flex items-center gap-2">
-                        <span class="text-base">{status_icon}</span>
-                        <div>
-                          <div class="text-xs font-black tracking-wider uppercase text-white">{turn_res['symbol']} • ${turn_res['current_price']:,.2f}</div>
-                          <div class="text-[10px] text-gray-300 font-mono">{turn_res['signal_tag']} ➔ {turn_res['plain_status']}</div>
-                        </div>
+                        <span class="text-sm">{status_icon}</span>
+                        <span class="font-bold text-white tracking-wider">{turn_res['symbol']} • ${turn_res['current_price']:,.2f}</span>
+                        <span class="text-[10px] text-gray-300">({turn_res['signal_tag']})</span>
                       </div>
-                      <div class="text-right">
-                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border {status_class}">
-                          DECISION: {verdict}
-                        </span>
-                      </div>
-                    </div>''',
+                      <span class="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider border {status_class}">
+                        COUNCIL: <b class="{status_text_col}">{verdict}</b>
+                      </span>
+                    </div>''')
 
-                    '<div class="space-y-2 mb-2.5">'
-                ]
+                card_parts.append('<div class="space-y-2">')
 
                 # Render each agent's conversational dialogue bubble
                 badge_map = {
@@ -487,24 +489,24 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     badge = badge_map.get(ag, f"[{role}]")
 
                     card_parts.append(f'''<div class="bg-[#141824] border rounded-lg p-2.5 shadow-sm" style="border-color: {color}44;">
-                      <div class="flex items-center justify-between mb-1">
+                      <div class="flex items-center justify-between mb-1.5 pb-1 border-b" style="border-color: {color}22;">
                         <div class="flex items-center gap-1.5 text-[10.5px] font-bold" style="color: {color};">
-                          <span class="px-1.5 py-0.5 rounded bg-[#1e222d] border font-mono text-[9.5px] font-black" style="border-color: {color}66;">{badge}</span>
+                          <span class="px-1.5 py-0.5 rounded bg-[#1e222d] border font-mono text-[9px] font-black" style="border-color: {color}66;">{badge}</span>
                           <span>{role}</span>
                         </div>
-                        <span class="text-[9px] font-mono text-gray-500">CONVERSATIONAL DEBATE</span>
+                        <span class="text-[9px] font-mono text-gray-500">Active Council Stream</span>
                       </div>
-                      <div class="text-[11px] text-gray-200 pl-1 leading-relaxed space-y-0.5">
+                      <div class="text-[11px] text-gray-200 pl-0.5 leading-relaxed space-y-1">
                         {text}
                       </div>
                     </div>''')
 
                 card_parts.append('</div>')
 
-                # Execution Passport Card OR Risk Veto Shield Banner
+                # If GO and execution passport is cleared, append the Execution Passport
                 if entry_plan and verdict == "GO":
                     ep = entry_plan
-                    passport_html = f'''<div class="p-3 rounded-xl border-2 border-[#00e676] bg-[#072413]/90 shadow-[0_0_15px_rgba(0,230,118,0.25)] text-gray-100">
+                    passport_html = f'''<div class="p-3 rounded-xl border-2 border-[#00e676] bg-[#072413]/90 shadow-[0_0_15px_rgba(0,230,118,0.25)] text-gray-100 mt-2">
                       <div class="flex items-center justify-between border-b border-[#00e676]/40 pb-2 mb-2">
                         <div class="flex items-center gap-2 font-black text-xs text-[#00e676] uppercase tracking-wider">
                           <span>📋</span> INSTITUTIONAL EXECUTION PASSPORT — {ep['side']}
@@ -526,32 +528,6 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                       </div>
                     </div>'''
                     card_parts.append(passport_html)
-                else:
-                    veto_reason = ro.get("risk_veto_reason") or (ro.get("hazards_or_catalysts")[0] if ro.get("hazards_or_catalysts") else "Entry blocked: conflicting tape absorption or inside cascade magnet.")
-                    veto_html = f'''<div class="p-3 rounded-xl border-2 border-[#ff1744] bg-[#290909]/90 shadow-[0_0_15px_rgba(255,23,68,0.25)] text-gray-100">
-                      <div class="flex items-center justify-between border-b border-[#ff1744]/40 pb-2 mb-2">
-                        <div class="flex items-center gap-2 font-black text-xs text-[#ff5252] uppercase tracking-wider">
-                          <span>🛡️</span> RISK VETO SHIELD ACTIVE — EXECUTION PROHIBITED
-                        </div>
-                        <span class="px-2 py-0.5 rounded bg-[#ff1744]/20 text-[#ff5252] font-bold text-[10px] border border-[#ff1744]">
-                          NO-GO
-                        </span>
-                      </div>
-                      <div class="space-y-1.5 text-[11px] text-gray-200">
-                        <div class="flex items-start gap-1.5">
-                          <span class="text-amber-400">⚠️</span>
-                          <span><b>Cascade Hazard:</b> Long Liq ${liq_heat.get('long_liq', 0):,.2f} ({liq_heat.get('long_cluster_notional', 'N/A')}) │ Short Liq ${liq_heat.get('short_liq', 0):,.2f} ({liq_heat.get('short_cluster_notional', 'N/A')}) — Severity: <b>{liq_heat.get('severity', 'HIGH')}</b></span>
-                        </div>
-                        <div class="flex items-start gap-1.5">
-                          <span class="text-[#ff5252]">🛑</span>
-                          <span><b>Veto Protocol:</b> {veto_reason}</span>
-                        </div>
-                        <div class="text-[10px] text-gray-400 italic pt-1 border-t border-[#ff1744]/20">
-                          Council Rule: Capital preservation takes precedence over trade frequency. Awaiting wall absorption or benchmark sweep.
-                        </div>
-                      </div>
-                    </div>'''
-                    card_parts.append(veto_html)
 
                 reply_html = "\n".join(card_parts)
 
