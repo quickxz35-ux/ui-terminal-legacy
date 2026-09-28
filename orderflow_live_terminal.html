@@ -63,11 +63,11 @@
     </div>
   </div>
 
-  <!-- ===== ROW 1: LIVE ALERTS (LEFT 7 COLS) + TACTICAL GAMEPLAN (RIGHT 5 COLS) ===== -->
+  <!-- ===== ROW 1: LIVE ALERTS (6 COLS) + TACTICAL GAMEPLAN (6 COLS) — 50/50 ZERO-SQUINT SPLIT ===== -->
   <div class="grid grid-cols-12 gap-2.5">
-    <!-- LIVE TELEMETRY & ALERT STREAM (left 7 cols) -->
-    <div class="col-span-7 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col" style="min-height:230px;max-height:270px;">
-      <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-[#18181b]">
+    <!-- LIVE TELEMETRY & ALERT STREAM (6 cols) -->
+    <div class="col-span-12 lg:col-span-6 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col justify-between" style="min-height:245px;max-height:285px;">
+      <div class="flex items-center justify-between mb-2 pb-2 border-b border-[#18181b]">
         <div class="flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full bg-[#00e5ff] live-pulse"></span>
           <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#00e5ff]">LIVE TELEMETRY &amp; ALERT SYSTEM</span>
@@ -78,13 +78,17 @@
         <div class="text-gray-500 italic text-xs">Connecting to exchange feeds...</div>
       </div>
     </div>
-    <!-- CURRENT TACTICAL GAMEPLAN (right 5 cols) -->
-    <div class="col-span-5 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col" style="min-height:230px;max-height:270px;">
-      <div class="flex items-center gap-2 mb-2.5 pb-2 border-b border-[#18181b]">
-        <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#00e676]">⚔️ CURRENT TACTICAL GAMEPLAN</span>
+    <!-- CURRENT TACTICAL GAMEPLAN (6 cols — 50% width, zero squint) -->
+    <div id="gameplanCard" class="col-span-12 lg:col-span-6 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col justify-between shadow-2xl transition-all duration-300" style="min-height:245px;max-height:285px;">
+      <div class="flex items-center justify-between mb-2 pb-2 border-b border-[#18181b]">
+        <div class="flex items-center gap-2">
+          <span class="text-sm">⚔️</span>
+          <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-[#00e676]">CURRENT TACTICAL GAMEPLAN</span>
+        </div>
+        <span id="gameplanPlaybook" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#000000] border border-[#27272a] text-gray-400 uppercase">EQUILIBRIUM</span>
       </div>
-      <div id="tacticalGameplan" class="flex-1 overflow-y-auto space-y-2 bg-[#000000] rounded-lg p-2.5 border border-[#18181b]">
-        <!-- Rendered with resilient institutional fallback -->
+      <div id="tacticalGameplan" class="flex-1 flex flex-col justify-between">
+        <!-- Rendered with resilient institutional layout -->
       </div>
     </div>
   </div>
@@ -663,67 +667,152 @@ function renderRadar(matrix) {
 
 
 // ============================================================
-// TACTICAL GAMEPLAN RENDERER (Defensive Institutional Parsing)
+// TACTICAL GAMEPLAN RENDERER (Zero-Squint High-Contrast Layout)
 // ============================================================
 function renderGameplan(gp) {
   const el = document.getElementById('tacticalGameplan');
   if (!el) return;
 
-  // Defensively parse across various payload schemas
-  let headline = gp?.status_headline || gp?.action || gp?.playbook || '';
-  let detail   = gp?.orderbook_tape_detail || gp?.summary || gp?.wall_hazard || '';
-  let target   = gp?.nearest_proximity_target || gp?.proximity_trigger || gp?.liquidation_buffer || '';
-  let mandate  = gp?.execution_mandate || gp?.invalidation || '';
-
-  // Retrieve market context for resilient fallback
   const coin = currentCoin || 'BTC';
   const px = latestPrice || prevPrice || (coin === 'BTC' ? 84500 : (coin === 'ETH' ? 3150 : (coin === 'SOL' ? 175 : 100)));
-  const bidPx = (latestBidWall && latestBidWall.price > 0) ? latestBidWall.price : (px * 0.995);
-  const askPx = (latestAskWall && latestAskWall.price > 0) ? latestAskWall.price : (px * 1.005);
-  const bidSz = (latestBidWall && latestBidWall.size > 0) ? latestBidWall.size.toFixed(1) : '45.0';
-  const askSz = (latestAskWall && latestAskWall.size > 0) ? latestAskWall.size.toFixed(1) : '52.0';
+  
+  // Extract or calculate defending bid wall & overhead ask wall
+  let bidPx = gp?.bid_floor_price;
+  let askPx = gp?.ask_cap_price;
+  let bidSz = gp?.bid_floor_size;
+  let askSz = gp?.ask_cap_size;
 
-  // Institutional fallbacks if any field is empty, missing, or a dash
-  if (!headline || !headline.trim() || headline === '—') {
-    headline = `DEFENSIVE PROTOCOL: ARBITRAGE & WALL ABSORPTION MONITORING`;
+  if (!bidPx || bidPx <= 0) {
+    bidPx = (latestBidWall && latestBidWall.price > 0) ? latestBidWall.price : (px * 0.998);
   }
-  if (!detail || !detail.trim() || detail === '—') {
-    detail = `Resting bid wall defending at $${formatPrice(bidPx)} (${bidSz} ${coin}) with overhead resistance at $${formatPrice(askPx)} (${askSz} ${coin}). Institutional absorption holding orderbook integrity.`;
+  if (!askPx || askPx <= 0) {
+    askPx = (latestAskWall && latestAskWall.price > 0) ? latestAskWall.price : (px * 1.002);
   }
-  if (!target || !target.trim() || target === '—') {
-    const askPct = (((askPx - px) / px) * 100).toFixed(2);
-    target = `Overhead Liquidity Sweep: $${formatPrice(askPx)} (+${askPct}%) | Defense Floor: $${formatPrice(bidPx)}`;
+  if (!bidSz || bidSz <= 0) {
+    bidSz = (latestBidWall && latestBidWall.size > 0) ? latestBidWall.size.toFixed(1) : (coin === 'BTC' ? '45.0' : '150.0');
+  } else if (typeof bidSz === 'number') {
+    bidSz = bidSz.toFixed(1);
   }
-  if (!mandate || !mandate.trim() || mandate === '—') {
-    mandate = `Strict 45s scratch rule: Invalidate limit setups if defending bid wall pulls >40% resting depth or delta turns negative.`;
+  if (!askSz || askSz <= 0) {
+    askSz = (latestAskWall && latestAskWall.size > 0) ? latestAskWall.size.toFixed(1) : (coin === 'BTC' ? '52.0' : '180.0');
+  } else if (typeof askSz === 'number') {
+    askSz = askSz.toFixed(1);
   }
 
-  // Determine styling based on headline keywords
+  // Determine state & stance
+  let headline = gp?.status_headline || gp?.action || gp?.playbook || '';
+  let playbookText = gp?.playbook || 'EQUILIBRIUM';
+  
   const isGo = (headline.includes('GO') || headline.includes('FRONT_RUN') || headline.includes('BUY') || headline.includes('LONG')) && !headline.includes('NO') && !headline.includes('STAND ASIDE');
   const isDanger = headline.includes('HAZARD') || headline.includes('ALARM') || headline.includes('EMERGENCY') || headline.includes('STAND ASIDE') || headline.includes('REJECTION') || headline.includes('VORTEX');
 
-  const col = isGo ? '#00e676' : isDanger ? '#ff1744' : '#f59e0b';
-  const badgeText = isGo ? '🟢 EXECUTION PASSPORT VALID' : isDanger ? '🚨 STRICT RISK DEFENSE' : '⚠️ CONDITIONAL MONITORING';
-  const containerBg = isGo ? 'rgba(0, 230, 118, 0.08)' : isDanger ? 'rgba(255, 23, 68, 0.08)' : 'rgba(245, 158, 11, 0.08)';
-  const borderCol = isGo ? 'rgba(0, 230, 118, 0.35)' : isDanger ? 'rgba(255, 23, 68, 0.35)' : 'rgba(245, 158, 11, 0.35)';
+  let col = isGo ? '#00e676' : (isDanger ? '#ff1744' : '#f59e0b');
+  let badgeText = isGo ? '🟢 TACTICAL LONG' : (isDanger ? '🚨 STAND ASIDE' : '🟡 STAND ASIDE');
+  let directive = gp?.directive || gp?.action || '';
+
+  if (!directive || directive.includes('PROTOCOL') || directive.length < 5) {
+    if (isGo) {
+      directive = `Front-run defending bid wall at $${formatPrice(bidPx)} — buyer absorption confirmed`;
+    } else if (isDanger) {
+      directive = `Overhead resistance capping at $${formatPrice(askPx)} — defend against rejection`;
+    } else {
+      directive = `Awaiting structural edge — monitor $${formatPrice(askPx)} cap & $${formatPrice(bidPx)} floor`;
+    }
+  }
+
+  // Update playbook badge in header
+  const pbBadge = document.getElementById('gameplanPlaybook');
+  if (pbBadge) {
+    pbBadge.textContent = playbookText.replace(/_/g, ' ').toUpperCase();
+    pbBadge.style.color = col;
+    pbBadge.style.borderColor = col + '55';
+  }
+
+  // Update outer card border accent for subtle ambient glow
+  const cardContainer = document.getElementById('gameplanCard');
+  if (cardContainer) {
+    cardContainer.style.borderColor = col + '44';
+  }
+
+  // Extract target
+  let targetName = gp?.target_name || '';
+  let targetPx = gp?.target_price || 0;
+  let targetDist = gp?.target_dist_pct;
+
+  if (!targetName) {
+    const rawTarget = gp?.nearest_proximity_target || gp?.proximity_trigger || '';
+    if (rawTarget && rawTarget.includes('(')) {
+      targetName = rawTarget.split('(')[0].replace(/🎯/g, '').replace(/Target:/g, '').trim();
+    } else {
+      targetName = 'Overhead Liquidity Sweep';
+    }
+    if (!targetPx || targetPx <= 0) targetPx = askPx;
+    if (targetDist === undefined || targetDist === null) {
+      targetDist = (((targetPx - px) / px) * 100);
+    }
+  }
+  const signTarget = (targetDist >= 0 ? '+' : '');
+  const targetDistFormatted = typeof targetDist === 'number' ? `${signTarget}${targetDist.toFixed(2)}%` : '';
+
+  // Invalidation / Scratch rules
+  let scratchRule = gp?.scratch_rule || 'Mandatory 45s tape stall exit';
+  let invalidationRule = gp?.invalidation_rule || `Invalidate if bid wall pulls >40%`;
 
   el.innerHTML = `
-    <div class="flex flex-col h-full justify-between gap-2.5 font-sans">
-      <div class="p-2.5 rounded-lg border shadow-sm" style="border-color: ${borderCol}; background: ${containerBg};">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <div class="font-black text-sm tracking-wide" style="color: ${col};">${headline}</div>
-          <span class="text-xs font-black uppercase px-2 py-0.5 rounded font-mono shrink-0" style="background:${col}22; color:${col}; border:1px solid ${col}44;">${badgeText}</span>
+    <div class="flex flex-col h-full justify-between gap-2 font-sans">
+      <!-- 1. Stance & Directive Banner -->
+      <div class="p-2 sm:p-2.5 rounded-lg border flex items-center justify-between gap-2.5 shadow-sm" style="border-color:${col}44; background:${col}12;">
+        <span class="text-xs sm:text-sm font-black uppercase px-2.5 py-1 rounded font-mono shrink-0 shadow-sm" style="background:${col}25; color:${col}; border:1px solid ${col}66;">
+          ${badgeText}
+        </span>
+        <div class="text-xs sm:text-[13px] font-black text-[#f4f4f5] tracking-wide truncate text-right flex-1">
+          ${directive}
         </div>
-        <div class="text-xs sm:text-[13px] text-[#f4f4f5] leading-relaxed font-normal">${detail}</div>
       </div>
-      <div class="space-y-2 font-mono text-xs sm:text-[13px]">
-        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-start gap-2">
-          <span class="text-[#00e5ff] font-bold shrink-0">🎯 Target:</span>
-          <span class="text-[#f4f4f5] font-semibold leading-snug">${target}</span>
+
+      <!-- 2. Orderbook Defense Strip (Side-by-Side) -->
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">🧱 Defending Floor</div>
+            <div class="text-base sm:text-lg font-black font-mono text-[#00e676]">$${formatPrice(bidPx)}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-mono text-gray-300 font-bold">${bidSz} ${coin}</div>
+            <div class="text-[10px] font-black uppercase tracking-wider text-[#00e676]">RESTING BID</div>
+          </div>
         </div>
-        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-start gap-2">
-          <span class="text-[#f59e0b] font-bold shrink-0">⚠️ Mandate:</span>
-          <span class="text-amber-200 font-semibold leading-snug">${mandate}</span>
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">🛑 Overhead Cap</div>
+            <div class="text-base sm:text-lg font-black font-mono text-[#ff1744]">$${formatPrice(askPx)}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-mono text-gray-300 font-bold">${askSz} ${coin}</div>
+            <div class="text-[10px] font-black uppercase tracking-wider text-[#ff1744]">RESTING ASK</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Target & Scratch Rules (Side-by-Side) -->
+      <div class="grid grid-cols-2 gap-2">
+        <!-- Target Card -->
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex flex-col justify-between">
+          <div class="text-[11px] text-[#00e5ff] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1">
+            <span>🎯 Nearest Target</span>
+          </div>
+          <div class="text-xs sm:text-sm font-black text-white font-mono truncate">${targetName}</div>
+          <div class="text-xs sm:text-[13px] font-bold font-mono text-[#00e5ff] mt-0.5">
+            $${formatPrice(targetPx)} <span class="text-xs font-semibold text-cyan-200">(${targetDistFormatted} away)</span>
+          </div>
+        </div>
+        <!-- Scratch Rule Card -->
+        <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex flex-col justify-between">
+          <div class="text-[11px] text-[#f59e0b] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1">
+            <span>⏱️ Invalidation / Scratch</span>
+          </div>
+          <div class="text-xs sm:text-[12px] font-bold text-amber-200 truncate">• ${invalidationRule}</div>
+          <div class="text-xs sm:text-[12px] font-bold text-gray-300 truncate mt-0.5">• ${scratchRule}</div>
         </div>
       </div>
     </div>

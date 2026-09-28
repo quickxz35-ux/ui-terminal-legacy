@@ -597,12 +597,22 @@ def compute_dynamic_tactical_gameplan(
         "wall_hazard": wall_hazard,
         "proximity_trigger": proximity_trigger,
         "liquidation_buffer": liq_buffer,
-        "invalidation": invalidation
+        "invalidation": invalidation,
+        "directive": action,
+        "bid_floor_price": bid_p,
+        "bid_floor_size": bid_s,
+        "ask_cap_price": ask_p,
+        "ask_cap_size": ask_s,
+        "target_name": nearest_name,
+        "target_price": nearest_price,
+        "target_dist_pct": nearest_dist,
+        "scratch_rule": "Mandatory 45s scratch rule if tape stalls post-fill",
+        "invalidation_rule": f"Invalidate if defending bid (${bid_p:,.2f}) pulls >40%"
     }
 
-    # Strict fallback guarantee: no null, empty or whitespace-only strings
-    for k in list(res.keys()):
-        if not res[k] or not isinstance(res[k], str) or not res[k].strip():
+    # Strict fallback guarantee for string keys
+    for k in ["status_headline", "orderbook_tape_detail", "nearest_proximity_target", "execution_mandate", "playbook", "action", "summary", "wall_hazard", "proximity_trigger", "liquidation_buffer", "invalidation", "directive", "scratch_rule", "invalidation_rule"]:
+        if not res.get(k) or not isinstance(res[k], str) or not res[k].strip():
             res[k] = f"Active {k.replace('_', ' ')} protocol active for {coin_clean}."
 
     return res
