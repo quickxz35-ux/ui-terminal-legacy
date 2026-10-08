@@ -1,0 +1,126 @@
+================================================================================
+SMART ORDERFLOW & BOOKMAP UI TERMINAL — QUICK REFERENCE
+================================================================================
+Location: C:\Users\gssjr\OneDrive\Desktop\AI AGENT SKILLS\(new crypto-skills-plugins)\ui-terminal
+Cloud Railway URL: https://ui-terminal-production-2c55.up.railway.app
+GitHub Repo: https://github.com/quickxz35-ux/ui-terminal.git (main branch)
+
+1. HOW TO START (1-CLICK BATCH FILES)
+--------------------------------------------------------------------------------
+• CLOUD TERMINAL (RAILWAY):
+  - Accessible on any device (Desktop, Laptop, Tablet, Mobile) at:
+    https://ui-terminal-production-2c55.up.railway.app
+  - Zero local setup needed, automatically updates upon git push.
+
+• LOCAL BROWSER TERMINAL: Double-click "START_BROWSER_TERMINAL.bat"
+  - Opens in Chrome/Edge at http://localhost:8080 (or port in config)
+  - True OLED pitch black layout with live sub-second orderbook telemetry
+  - Streams live updates every 1.5 seconds (<35MB RAM, ~0.2% CPU)
+
+• DESKTOP CONSOLE HUD: Double-click "START_DESKTOP_HUD.bat"
+  - Compact terminal window that snaps right beside Bookmap
+  - ANSI colored live tape, wall timers, and alarms refreshing every 1.5s
+
+2. POWERSHELL / TERMINAL COMMAND LIST
+--------------------------------------------------------------------------------
+# Step 1: Open PowerShell and go to directory
+cd "C:\Users\gssjr\OneDrive\Desktop\AI AGENT SKILLS\(new crypto-skills-plugins)\ui-terminal"
+
+# Launch Browser Terminal Server (runs at http://localhost:8080)
+python web_server.py
+
+# Launch Desktop HUD for Bitcoin (Default)
+python live_hud.py --symbol BTC
+
+# Launch Desktop HUD for Solana
+python live_hud.py --symbol SOL
+
+# Launch Desktop HUD for Ethereum with 1-second refresh
+python live_hud.py --symbol ETH --refresh 1.0
+
+# Stop any running terminal: Press Ctrl + C in the console window.
+
+3. HOW TO READ THE TERMINAL IN 5 SECONDS (ZERO-SQUINT ACTIVE TRADER HUD)
+--------------------------------------------------------------------------------
+[TOP DECISION BADGE & MASTER SCALP GATEKEEPER]
+• 🟢 [BULLISH / LONG] ➔ High-probability trade: Buyers defending real resting wall + smart money aligned. Trade GO.
+• 🔴 [BEARISH / SHORT] ➔ High-probability trade: Sellers defending overhead wall + tape collapsing. Trade GO.
+• ⚠️ [STAND ASIDE / WAIT] ➔ High hazard: Wall under attack, microprice divergence trap, or chop zone.
+• 🚨 [EMERGENCY RED ALARM] ➔ Defending wall was pulled (>40% drop) or toxic sweep in progress. Bail immediately!
+
+[ROW 1: LIVE ALERTS & CURRENT TACTICAL GAMEPLAN]
+• Live Telemetry Alert Feed (Left):
+  - Real-time stream of SFP liquidity sweeps, wall break hazards, proximity alerts, and emergency pulls.
+  - Formatted with Chicago 12-hour AM/PM timestamps.
+• Current Tactical Gameplan (Right):
+  - Stance Banner: Displays immediate playbook (e.g. EQUILIBRIUM, BID WALL DEFENSE, OVERHEAD REJECTION).
+  - Defending Floor vs Overhead Cap: Displays exact resting Bookmap wall prices and live coin sizes.
+  - Nearest Target: Displays the structural target (Asia High, PDH, Liquidity Pool) with exact distance %.
+  - 45s Scratch & Invalidation Rule: Instant exit mandate if the tape stalls or the wall pulls >40%.
+  - 🎯 CLICK-TO-TRADE EXACT EXECUTION TRIGGER:
+    * 🎯 ENTRY: Exact limit order price placed 1-2 ticks AHEAD of defending wall.
+    * 🛑 HARD STOP: Exact invalidation stop placed 1-2 ticks BEHIND the defending wall.
+    * 🏁 TARGET: Exact take-profit price targeting opposing resting liquidity.
+
+[ROW 2: THE 6-CARD INSTITUTIONAL MICROSTRUCTURE GRID]
+• CARD A — Orderbook Pressure & Resting Walls:
+  - Tug-of-War Pressure: 85% Buying vs 15% Selling indicates buyers aggressively eating sell limit orders.
+  - Accurate Coin Wall Sizes: Displays true resting depth (e.g., $82,934.30 | 2.37 BTC) with zero "0.00" errors.
+  - Wall Age Persistence Badges:
+    * "58s REAL": Wall has rested >45s. Verified institutional limit order shelf.
+    * "8s SPOOF?": Wall just appeared (<15s). High probability of algorithmic fakeout or pull.
+  - 🧊 Iceberg Reload Tag: Flags when a whale is secretly refilling hidden size (e.g., "🧊 ICEBERG: 3.8x (BID)").
+  - 🧲 Tape Absorption Index: Measures how many contracts were absorbed without displacing price.
+
+• CARD B — Volume Pressure & Directional VPIN:
+  - 1m, 5m, 15m, 1h Multi-Timeframe Pills: Instant 0ms client-side switching.
+  - Directional VPIN Toxicity Meter:
+    * < 40% [BENIGN FLOW]: Calm, safe trading environment for limit scalp entries.
+    * 40% - 69% [MODERATE FLOW]: Standard volatility; respect resting walls.
+    * ≥ 70% [TOXIC BUY RUNAWAY]: Informed whales aggressively sweeping all overhead ask limit orders. Squeeze runaway active!
+    * ≥ 70% [TOXIC SELL CASCADE]: Informed whales aggressively dumping market sells into bid shelves. Cascade flush active!
+
+• CARD C — Whales vs Retail:
+  - Top Whales Long vs Retail Long: Shows positioning divergence (e.g., Whales 61% Long vs Retail 48% Long).
+  - Identifies who is trapped and where institutional fuel will push the market.
+
+• CARD D — Global Long/Short Ratio:
+  - Real-time trader crowd bias across 5m, 15m, 1h, 4h timeframes.
+  - Flags when longs or shorts are overcrowded (>60% long = long squeeze hazard).
+
+• CARD E — Basis Lead (Fast-Exchange Lead):
+  - Tracks Hyperliquid Perps vs Binance/Bybit Spot basis in basis points (BPS).
+  - Status: "Hyperliquid Leading" flags whether fast smart money is front-running the rest of the market.
+
+• CARD F — Open Interest (OI) % Change:
+  - Shows real-time leverage expansion or flush.
+  - +OI with rising price = Aggressive institutional breakout (+Positions).
+  - -OI with falling price = Retail long liquidation flush (-Positions).
+
+[ROW 3: PROXIMITY HEALTH BAR THREAT METER]
+• 🌪️ AIR POCKET SQUEEZE RUNWAY BANNER:
+  - Scans Auction Market Theory profile for low-volume nodes (<3% volume).
+  - Displays thin-depth liquidity vacuums (e.g., "$82,937 - $82,944 Thin Depth Squeeze Runway").
+  - Warns the trader where price will experience zero-friction free-fall or violent acceleration.
+• 8-Zone Threat Radar:
+  - Monitors distance to: PDH, PDL, Asia High, Asia Low, Bull OB, Bear OB, Long Liq Pool, Short Liq Pool.
+  - Visual Health Bars:
+    * 🟢 SAFE BUFFER (>2.5% away)
+    * 🟡 APPROACHING (0.8% - 2.5% away)
+    * 🔴 🚨 AT LEVEL / TEST (<0.5% away — High-threat trigger zone!)
+
+[ROW 4: CONTINUOUS CVD LINE OSCILLATOR]
+• Plots 1-minute candlestick price overlaid with Cumulative Volume Delta (CVD).
+• Instantly flags Absorption Divergences:
+  - Bullish Absorption Divergence: Price falling into support while CVD rises (Whale silently buying).
+  - Bearish Absorption Divergence: Price rising into resistance while CVD falls (Whale silently dumping).
+
+4. ZERO-DRAWDOWN SCALPER EXECUTION RULES
+--------------------------------------------------------------------------------
+1. Front-Run Entry: Place limit order 1 to 2 ticks AHEAD of defending Bookmap wall.
+2. Hard Invalidation: Place Stop Loss 1 to 2 ticks BEHIND defending wall (outside the liquidation magnet).
+3. 45s Scratch Rule: If filled and the trade does not immediately produce momentum within 45 seconds, scratch at break-even (+0 or -1 tick). Never let a winning scalp turn into a loser.
+4. Wall-Pull Alarm: If the defending wall cancels or drops by >40% volume, exit immediately.
+5. VPIN Toxicity Gate: Never enter limit bids into a `TOXIC_SELL_CASCADE` (VPIN ≥ 70%). Wait for the toxic cascade to exhaust before entering on an absorption wick.
+
+================================================================================
