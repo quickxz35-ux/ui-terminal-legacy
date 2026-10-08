@@ -271,8 +271,8 @@
       </div>
       <span id="airPocketStatus" class="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800">LOW VACUUM RESISTANCE</span>
     </div>
-    <div id="radarMatrix" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
-      <div class="text-gray-500 italic col-span-8 text-center py-3 text-xs">Loading proximity threat bars...</div>
+    <div id="radarMatrix" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <div class="text-gray-500 italic col-span-full text-center py-3 text-xs">Loading proximity threat bars...</div>
     </div>
   </div>
 
@@ -615,14 +615,14 @@ function renderRadar(matrix) {
   // Target 8 key structural zones matching trader requirements:
   // 1. PDH, 2. PDL, 3. Asia High, 4. Asia Low, 5. Bull OB, 6. Bear OB, 7. Long Liq Pool, 8. Short Liq Pool
   const targetLevels = [
-    { key: 'pdh', label: 'PDH', defaultOffset: 0.015 },
-    { key: 'pdl', label: 'PDL', defaultOffset: -0.015 },
-    { key: 'asia_high', label: 'Asia High', defaultOffset: 0.008 },
-    { key: 'asia_low', label: 'Asia Low', defaultOffset: -0.008 },
-    { key: 'bull_ob', label: 'Bull OB', defaultOffset: -0.009 },
-    { key: 'bear_ob', label: 'Bear OB', defaultOffset: 0.012 },
-    { key: 'long_liq', label: 'Long Liq Pool', defaultOffset: -0.020 },
-    { key: 'short_liq', label: 'Short Liq Pool', defaultOffset: 0.020 }
+    { key: 'pdh', label: 'PDH (Prev Day High)', defaultOffset: 0.015, icon: '📈' },
+    { key: 'pdl', label: 'PDL (Prev Day Low)', defaultOffset: -0.015, icon: '📉' },
+    { key: 'asia_high', label: 'Asia Session High', defaultOffset: 0.008, icon: '🌏' },
+    { key: 'asia_low', label: 'Asia Session Low', defaultOffset: -0.008, icon: '🌏' },
+    { key: 'bull_ob', label: 'Bullish Order Block', defaultOffset: -0.009, icon: '🟩' },
+    { key: 'bear_ob', label: 'Bearish Order Block', defaultOffset: 0.012, icon: '🟥' },
+    { key: 'long_liq', label: 'Long Liquidation Pool', defaultOffset: -0.020, icon: '💧' },
+    { key: 'short_liq', label: 'Short Squeeze Pool', defaultOffset: 0.020, icon: '🧲' }
   ];
 
   el.innerHTML = '';
@@ -676,23 +676,26 @@ function renderRadar(matrix) {
     }
 
     const card = document.createElement('div');
-    card.className = `bg-[#000000] border ${isAlarm ? 'border-[#ff1744] alarm-pulse ring-1 ring-[#ff1744]/50' : 'border-[#27272a]'} rounded-xl p-3 flex flex-col justify-between transition-all hover:border-[#3f3f46] shadow-sm`;
+    card.className = `bg-[#000000] border ${isAlarm ? 'border-[#ff1744] alarm-pulse ring-1 ring-[#ff1744]/50' : 'border-[#27272a]'} rounded-xl p-3 sm:p-3.5 flex flex-col justify-between transition-all hover:border-[#3f3f46] shadow-md`;
 
     card.innerHTML = `
-      <div class="flex items-center justify-between gap-1 mb-1.5">
-        <span class="text-xs font-black tracking-wider text-[#f4f4f5] uppercase truncate">${def.label}</span>
-        <span class="text-xs font-bold px-1.5 py-0.5 rounded font-mono shrink-0 ${statusBadgeClass}">${threatLabel}</span>
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-sm shrink-0">${def.icon || '📍'}</span>
+          <span class="text-xs sm:text-[13px] font-black tracking-wide text-[#f4f4f5] uppercase whitespace-nowrap overflow-hidden text-ellipsis">${def.label}</span>
+        </div>
+        <span class="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded font-mono shrink-0 ${statusBadgeClass}">${threatLabel}</span>
       </div>
-      <div class="flex items-baseline justify-between gap-1 my-1">
-        <div class="text-sm font-bold font-mono text-white tracking-tight">$${formatPrice(lvlPrice)}</div>
-        <div class="text-xs font-mono font-bold shrink-0" style="color: ${barColor}">
+      <div class="flex items-baseline justify-between gap-2 my-1.5">
+        <div class="text-base sm:text-lg font-black font-mono text-white tracking-tight">$${formatPrice(lvlPrice)}</div>
+        <div class="text-xs sm:text-[13px] font-mono font-bold shrink-0 text-right" style="color: ${barColor}">
           ${distPct >= 0 ? '+' : ''}${distPct.toFixed(2)}%
-          <span class="text-xs font-normal text-gray-400">(${formatDeltaDollars(dollarDelta)})</span>
+          <span class="text-xs font-normal text-gray-400 ml-0.5">(${formatDeltaDollars(dollarDelta)})</span>
         </div>
       </div>
-      <div class="mt-1.5">
+      <div class="mt-2">
         <div class="flex justify-between items-center text-xs text-gray-400 font-mono mb-1">
-          <span class="text-gray-400 font-bold uppercase tracking-wider text-xs">PROXIMITY THREAT</span>
+          <span class="text-gray-400 font-bold uppercase tracking-wider text-[11px]">PROXIMITY THREAT</span>
           <span class="font-bold text-xs" style="color: ${barColor}">${fillPct}%</span>
         </div>
         <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden border border-[#27272a] relative">
