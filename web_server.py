@@ -531,31 +531,44 @@ def compute_dynamic_tactical_gameplan(
     near_struct = bool(nearest.get("is_near"))
 
     # Dynamic Playbook selection & Status Headline
+    direction = "STAND_ASIDE"
     if verdict in ["GO", "BULLISH_SETUP", "LONG_GO"]:
+        direction = "LONG"
         playbook = "FRONT_RUN_DEFENDING_BID_WALL"
         status_headline = f"[🟢 GO / LONG ENTRY] FRONT-RUNNING DEFENDING BID WALL AT ${bid_p:,.2f} — BUYER ABSORPTION CONFIRMED"
         action = f"EXECUTE LIMIT LONG FRONT-RUNNING ${bid_p:,.2f} BID WALL"
         summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${bid_p:,.2f} with hard stop behind it."
         execution_mandate = f"Execute limit long front-running defending bid wall at ${bid_p:,.2f}. Hard invalidation stop sitting 1-2 ticks behind wall (${bid_p*0.998:,.2f}). Strict 45s scratch rule post-fill."
+    elif verdict in ["SHORT_GO", "BEARISH_SETUP"]:
+        direction = "SHORT"
+        playbook = "FRONT_RUN_OVERHEAD_ASK_WALL"
+        status_headline = f"[🔴 GO / SHORT ENTRY] FRONT-RUNNING OVERHEAD ASK WALL AT ${ask_p:,.2f} — SELLER PRESSURE CONFIRMED"
+        action = f"EXECUTE LIMIT SHORT FRONT-RUNNING ${ask_p:,.2f} ASK WALL"
+        summary = f"Council execution passport cleared for SHORT. Sellers defending overhead resistance (${ask_p:,.2f}) with aggressive tape distribution ({sell_pct:.0f}% sell flow). Limit short sits ahead of wall with stop above."
+        execution_mandate = f"Execute limit short front-running overhead ask wall at ${ask_p:,.2f}. Hard invalidation stop sitting 1-2 ticks behind wall (${ask_p*1.002:,.2f}). Strict 45s scratch rule post-fill."
     elif near_liq:
+        direction = "STAND_ASIDE"
         playbook = "LIQUIDATION_CASCADE_DEFENSE"
         status_headline = f"[🚨 STAND ASIDE / HAZARD] LIQUIDATION CASCADE VORTEX NEAR {nearest_name.upper()} (${nearest_price:,.2f})"
         action = "STAND ASIDE — AVOID RETAIL STOP CASCADE VORTEX"
         summary = f"Price is within {abs(nearest_dist):.2f}% of {nearest_name} (${nearest_price:,.2f}). Retail liquidation cascade vortex imminent. Await cascade exhaustion before engaging."
         execution_mandate = f"Stand aside. Avoid liquidation cascade vortex at ${nearest_price:,.2f}. High probability of violent slippage. Re-evaluate only after post-liquidation absorption wick."
     elif near_struct:
+        direction = "STAND_ASIDE"
         playbook = "AWAIT_KEY_LEVEL_SFP_SWEEP"
         status_headline = f"[⚠️ CAUTION / PROXIMITY] STRUCTURAL BENCHMARK APPROACH: {nearest_name.upper()} (${nearest_price:,.2f}) AT {nearest_dist:+.2f}%"
         action = f"MONITOR {nearest_name.upper()} FOR SFP WICK REVERSAL"
         summary = f"High proximity trigger active: {nearest_name} is only {nearest_dist:+.2f}% away (${nearest_price:,.2f}). Watch for a liquidity grab sweep followed by absorption delta confirmation."
         execution_mandate = f"Await confirmed liquidity sweep of {nearest_name} (${nearest_price:,.2f}). Enter only upon high-volume reclaim wick. Mandatory 45s scratch rule if tape momentum stalls."
     elif has_wall_hazard:
+        direction = "STAND_ASIDE"
         playbook = "OVERHEAD_WALL_REJECTION_DEFENSE"
         status_headline = f"[🚨 STAND ASIDE / HAZARD] OVERHEAD RESISTANCE CAPPING AT ${ask_p:,.2f} ({ask_s:.1f} {coin_clean})"
         action = "DEFEND AGAINST ASK WALL REJECTION"
         summary = f"Heavy resting ask wall at ${ask_p:,.2f} ({ask_s:.1f} {coin_clean}) capping upside while sellers dominate tape volume ({sell_pct:.0f}% sell flow). No longs permitted into resistance."
         execution_mandate = f"No long entries permitted into overhead resistance. Defend against ask wall rejection at ${ask_p:,.2f}. Scratch any existing longs immediately."
     else:
+        direction = "STAND_ASIDE"
         playbook = "EQUILIBRIUM_PATIENCE_PROTOCOL"
         status_headline = f"[⚠️ CAUTION / MONITORING] ORDERBOOK INTEGRITY MONITORING — AWAITING STRUCTURAL EDGE ON {coin_clean}"
         action = "STAND ASIDE — AWAIT STRUCTURAL EDGE"
@@ -592,9 +605,44 @@ def compute_dynamic_tactical_gameplan(
     hard_stop = round(bid_p - tick_sz * 2, 2) if bid_p > 0 else round(mid * 0.995, 2)
     entry_short = round(ask_p - tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.002, 2)
     short_stop = round(ask_p + tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.005, 2)
-    target_px = round(nearest_price, 2) if nearest_price > 0 else round(ask_p if ask_p > 0 else mid * 1.005, 2)
+
+    if direction == "LONG":
+        active_entry = entry_long
+        active_stop = hard_stop
+        if nearest_price > mid * 1.0005:
+            active_target_px = round(nearest_price, 2)
+            active_target_name = nearest_name
+            active_target_dist = nearest_dist
+        else:
+            active_target_px = round(ask_p if ask_p > mid else mid * 1.008, 2)
+            active_target_name = "Overhead Ask Wall / Resistance"
+            active_target_dist = round(((active_target_px - mid) / mid) * 100, 2)
+    elif direction == "SHORT":
+        active_entry = entry_short
+        active_stop = short_stop
+        if nearest_price < mid * 0.9995:
+            active_target_px = round(nearest_price, 2)
+            active_target_name = nearest_name
+            active_target_dist = nearest_dist
+        else:
+            active_target_px = round(bid_p if bid_p < mid else mid * 0.992, 2)
+            active_target_name = "Defending Bid Floor / Support"
+            active_target_dist = round(((active_target_px - mid) / mid) * 100, 2)
+    else:
+        active_entry = 0.0
+        active_stop = 0.0
+        active_target_px = round(nearest_price, 2) if nearest_price > 0 else round(mid, 2)
+        active_target_name = nearest_name
+        active_target_dist = nearest_dist
 
     res = {
+        "direction": direction,
+        "direction_badge": "🟢 DIRECTION: LONG" if direction == "LONG" else ("🔴 DIRECTION: SHORT" if direction == "SHORT" else "⏸️ DIRECTION: STAND ASIDE"),
+        "active_entry": active_entry,
+        "active_stop": active_stop,
+        "active_target_price": active_target_px,
+        "active_target_name": active_target_name,
+        "active_target_dist_pct": active_target_dist,
         "status_headline": status_headline,
         "orderbook_tape_detail": orderbook_tape_detail,
         "nearest_proximity_target": nearest_proximity_target,
@@ -615,9 +663,9 @@ def compute_dynamic_tactical_gameplan(
         "hard_stop": hard_stop,
         "entry_short": entry_short,
         "short_stop": short_stop,
-        "target_name": nearest_name,
-        "target_price": target_px,
-        "target_dist_pct": nearest_dist,
+        "target_name": active_target_name,
+        "target_price": active_target_px,
+        "target_dist_pct": active_target_dist,
         "scratch_rule": "Mandatory 45s scratch rule if tape stalls post-fill",
         "invalidation_rule": f"Invalidate if defending bid (${bid_p:,.2f}) pulls >40%"
     }

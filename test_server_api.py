@@ -70,9 +70,9 @@ def run_tests():
         # 4. Dynamic Tactical Gameplan
         assert "dynamic_tactical_gameplan" in data, "Missing 'dynamic_tactical_gameplan'"
         dtg = data["dynamic_tactical_gameplan"]
-        for k in ["playbook", "action", "summary", "wall_hazard", "proximity_trigger", "liquidation_buffer", "invalidation"]:
+        for k in ["playbook", "action", "summary", "wall_hazard", "proximity_trigger", "liquidation_buffer", "invalidation", "direction", "direction_badge"]:
             assert k in dtg, f"Missing key '{k}' in dynamic_tactical_gameplan"
-        print(f"Tactical Gameplan: Playbook=[{dtg['playbook']}] Action='{dtg['action']}'")
+        print(f"Tactical Gameplan: Direction=[{dtg['direction']}] ({dtg['direction_badge']}) Playbook=[{dtg['playbook']}] Action='{dtg['action']}'")
 
         # 5. Live Alert Stream
         assert "recent_alerts" in data, "Missing 'recent_alerts'"

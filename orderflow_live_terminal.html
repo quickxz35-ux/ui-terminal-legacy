@@ -750,13 +750,35 @@ function renderGameplan(gp) {
   const isGo = (headline.includes('GO') || headline.includes('FRONT_RUN') || headline.includes('BUY') || headline.includes('LONG')) && !headline.includes('NO') && !headline.includes('STAND ASIDE');
   const isDanger = headline.includes('HAZARD') || headline.includes('ALARM') || headline.includes('EMERGENCY') || headline.includes('STAND ASIDE') || headline.includes('REJECTION') || headline.includes('VORTEX');
 
-  let col = isGo ? '#00e676' : (isDanger ? '#ff1744' : '#f59e0b');
-  let badgeText = isGo ? '🟢 TACTICAL LONG' : (isDanger ? '🚨 STAND ASIDE' : '🟡 STAND ASIDE');
+  let direction = gp?.direction || '';
+  if (!direction) {
+    if (isGo) {
+      direction = (headline.includes('SHORT') || headline.includes('BEARISH')) ? 'SHORT' : 'LONG';
+    } else {
+      direction = 'STAND_ASIDE';
+    }
+  }
+
+  let col = '#f59e0b';
+  let badgeText = '⏸️ STAND ASIDE';
+  if (direction === 'LONG') {
+    col = '#00e676';
+    badgeText = '🟢 LONG GO';
+  } else if (direction === 'SHORT') {
+    col = '#ff1744';
+    badgeText = '🔴 SHORT GO';
+  } else {
+    col = isDanger ? '#ff1744' : '#f59e0b';
+    badgeText = isDanger ? '🚨 STAND ASIDE' : '⏸️ STAND ASIDE';
+  }
+
   let directive = gp?.directive || gp?.action || '';
 
   if (!directive || directive.includes('PROTOCOL') || directive.length < 5) {
-    if (isGo) {
+    if (direction === 'LONG') {
       directive = `Front-run defending bid wall at $${formatPrice(bidPx)} — buyer absorption confirmed`;
+    } else if (direction === 'SHORT') {
+      directive = `Front-run overhead ask wall at $${formatPrice(askPx)} — seller pressure confirmed`;
     } else if (isDanger) {
       directive = `Overhead resistance capping at $${formatPrice(askPx)} — defend against rejection`;
     } else {
@@ -779,18 +801,18 @@ function renderGameplan(gp) {
   }
 
   // Extract target
-  let targetName = gp?.target_name || '';
-  let targetPx = gp?.target_price || 0;
-  let targetDist = gp?.target_dist_pct;
+  let targetName = gp?.target_name || gp?.active_target_name || '';
+  let targetPx = gp?.target_price || gp?.active_target_price || 0;
+  let targetDist = gp?.target_dist_pct ?? gp?.active_target_dist_pct;
 
   if (!targetName) {
     const rawTarget = gp?.nearest_proximity_target || gp?.proximity_trigger || '';
     if (rawTarget && rawTarget.includes('(')) {
       targetName = rawTarget.split('(')[0].replace(/🎯/g, '').replace(/Target:/g, '').trim();
     } else {
-      targetName = 'Overhead Liquidity Sweep';
+      targetName = direction === 'LONG' ? 'Overhead Resistance' : (direction === 'SHORT' ? 'Defending Support' : 'Structural Benchmark');
     }
-    if (!targetPx || targetPx <= 0) targetPx = askPx;
+    if (!targetPx || targetPx <= 0) targetPx = (direction === 'LONG' ? askPx : (direction === 'SHORT' ? bidPx : px));
     if (targetDist === undefined || targetDist === null) {
       targetDist = (((targetPx - px) / px) * 100);
     }
@@ -801,6 +823,74 @@ function renderGameplan(gp) {
   // Invalidation / Scratch rules
   let scratchRule = gp?.scratch_rule || 'Mandatory 45s tape stall exit';
   let invalidationRule = gp?.invalidation_rule || `Invalidate if bid wall pulls >40%`;
+
+  // Build Click-to-Trade Exact Execution Strip based on Direction
+  const tickOffset = (px > 5000 ? 0.2 : 0.02);
+  let execStripHtml = '';
+
+  if (direction === 'LONG') {
+    const entryPx = gp?.active_entry || gp?.entry_long || (bidPx + tickOffset);
+    const stopPx = gp?.active_stop || gp?.hard_stop || (bidPx - tickOffset);
+    execStripHtml = `
+      <div class="bg-[#000000] border border-[#00e676]/50 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono shadow-sm">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-black px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">🟢 DIRECTION: LONG</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🎯 LIMIT ENTRY:</span>
+          <span class="text-xs sm:text-sm font-black text-[#00e676]">$${formatPrice(entryPx)}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🛑 HARD STOP:</span>
+          <span class="text-xs sm:text-sm font-black text-[#ff1744]">$${formatPrice(stopPx)}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🏁 TARGET:</span>
+          <span class="text-xs sm:text-sm font-black text-[#00e5ff]">$${formatPrice(targetPx)}</span>
+        </div>
+      </div>
+    `;
+  } else if (direction === 'SHORT') {
+    const entryPx = gp?.active_entry || gp?.entry_short || (askPx - tickOffset);
+    const stopPx = gp?.active_stop || gp?.short_stop || (askPx + tickOffset);
+    execStripHtml = `
+      <div class="bg-[#000000] border border-[#ff1744]/50 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono shadow-sm">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-black px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800">🔴 DIRECTION: SHORT</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🎯 LIMIT ENTRY:</span>
+          <span class="text-xs sm:text-sm font-black text-[#ff1744]">$${formatPrice(entryPx)}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🛑 HARD STOP:</span>
+          <span class="text-xs sm:text-sm font-black text-[#f59e0b]">$${formatPrice(stopPx)}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🏁 TARGET:</span>
+          <span class="text-xs sm:text-sm font-black text-[#00e5ff]">$${formatPrice(targetPx)}</span>
+        </div>
+      </div>
+    `;
+  } else {
+    execStripHtml = `
+      <div class="bg-[#000000] border border-[#27272a] rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-black px-2 py-0.5 rounded bg-amber-950/70 text-amber-400 border border-amber-800">⏸️ DIRECTION: STAND ASIDE</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-amber-400 font-bold">🚫 STATUS:</span>
+          <span class="text-xs font-bold text-gray-300">NO ACTIVE ENTRY (CAPITAL PRESERVATION)</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🛡️ TRIGGERS:</span>
+          <span class="text-xs font-bold text-[#00e676]">Long &gt;$${formatPrice(bidPx)}</span>
+          <span class="text-gray-500">|</span>
+          <span class="text-xs font-bold text-[#ff1744]">Short &lt;$${formatPrice(askPx)}</span>
+        </div>
+      </div>
+    `;
+  }
 
   el.innerHTML = `
     <div class="flex flex-col h-full justify-between gap-2 font-sans">
@@ -843,7 +933,7 @@ function renderGameplan(gp) {
         <!-- Target Card -->
         <div class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-2 flex flex-col justify-between">
           <div class="text-[11px] text-[#00e5ff] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1">
-            <span>🎯 Nearest Target</span>
+            <span>🎯 ${direction === 'LONG' ? 'Upside Target' : (direction === 'SHORT' ? 'Downside Target' : 'Nearest Benchmark')}</span>
           </div>
           <div class="text-xs sm:text-sm font-black text-white font-mono truncate">${targetName}</div>
           <div class="text-xs sm:text-[13px] font-bold font-mono text-[#00e5ff] mt-0.5">
@@ -861,20 +951,7 @@ function renderGameplan(gp) {
       </div>
 
       <!-- 4. Click-to-Trade Exact Execution Numbers -->
-      <div class="bg-[#000000] border border-[#27272a] rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs font-mono">
-        <div class="flex items-center gap-1.5">
-          <span class="text-xs text-gray-400 font-bold">🎯 ENTRY:</span>
-          <span class="text-xs sm:text-sm font-black text-[#00e676]">$${formatPrice(gp?.entry_long || (bidPx + (px > 5000 ? 0.2 : 0.02)))}</span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <span class="text-xs text-gray-400 font-bold">🛑 HARD STOP:</span>
-          <span class="text-xs sm:text-sm font-black text-[#ff1744]">$${formatPrice(gp?.hard_stop || (bidPx - (px > 5000 ? 0.2 : 0.02)))}</span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <span class="text-xs text-gray-400 font-bold">🏁 TARGET:</span>
-          <span class="text-xs sm:text-sm font-black text-[#00e5ff]">$${formatPrice(targetPx)}</span>
-        </div>
-      </div>
+      ${execStripHtml}
     </div>
   `;
 }
