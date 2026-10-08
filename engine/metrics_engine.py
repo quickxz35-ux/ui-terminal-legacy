@@ -771,6 +771,131 @@ def detect_iceberg_and_spoofing(
     }
 
 # -------------------------------------------------------------------------
+# Directional VPIN Engine (Volume-Synchronized Probability of Toxicity)
+# -------------------------------------------------------------------------
+
+def calculate_directional_vpin(
+    trades: List[Dict[str, Any]],
+    bucket_size: float = 0.0,
+    n_buckets: int = 20
+) -> Dict[str, Any]:
+    """
+    Computes Volume-Synchronized Probability of Toxicity (VPIN) with Directional Flow:
+    1. Groups executed trades chronologically into volume buckets V.
+    2. Measures volume toxicity: VPIN = sum(|V_buy - V_sell|) / (N * V).
+    3. Measures directional net drift: dir_net = sum(V_buy - V_sell) / (N * V).
+    4. Categorizes into institutional regimes:
+       - TOXIC_BUY_RUNAWAY (Whale aggressive sweep into asks)
+       - TOXIC_SELL_CASCADE (Whale dumping into bids)
+       - HIGH_TOXICITY_CHURN (Two-way institutional battle)
+       - MODERATE_FLOW / BENIGN_FLOW (Safe scalping conditions)
+    """
+    if not trades or len(trades) < 2:
+        return {
+            "vpin_pct": 25.0,
+            "toxicity_status": "BENIGN_FLOW",
+            "directional_bias": "NEUTRAL",
+            "is_toxic": False,
+            "vpin_raw": 0.25,
+            "dir_net": 0.0
+        }
+
+    total_vol = sum(t.get("size", t.get("qty", 0.0)) for t in trades)
+    if total_vol <= 0:
+        return {
+            "vpin_pct": 25.0,
+            "toxicity_status": "BENIGN_FLOW",
+            "directional_bias": "NEUTRAL",
+            "is_toxic": False,
+            "vpin_raw": 0.25,
+            "dir_net": 0.0
+        }
+
+    # Determine bucket size dynamically if not provided
+    if bucket_size <= 0:
+        bucket_size = max(0.001, total_vol / max(1, n_buckets))
+
+    # Chronological trade sequence
+    sorted_trades = sorted(trades, key=lambda x: x.get("time", 0))
+
+    buckets: List[Tuple[float, float]] = []
+    cur_b = 0.0
+    cur_s = 0.0
+    cur_rem = bucket_size
+
+    for t in sorted_trades:
+        sz = float(t.get("size", t.get("qty", 0.0)))
+        if sz <= 0:
+            continue
+        side = str(t.get("side", "")).lower()
+        is_buy = side in ("buy", "b", "taker_buy")
+
+        while sz > 0:
+            fill = min(sz, cur_rem)
+            if is_buy:
+                cur_b += fill
+            else:
+                cur_s += fill
+            sz -= fill
+            cur_rem -= fill
+
+            if cur_rem <= 1e-7:
+                buckets.append((cur_b, cur_s))
+                cur_b = 0.0
+                cur_s = 0.0
+                cur_rem = bucket_size
+
+    if not buckets and (cur_b + cur_s) > 0:
+        buckets.append((cur_b, cur_s))
+
+    recent_buckets = buckets[-n_buckets:]
+    if not recent_buckets:
+        return {
+            "vpin_pct": 25.0,
+            "toxicity_status": "BENIGN_FLOW",
+            "directional_bias": "NEUTRAL",
+            "is_toxic": False,
+            "vpin_raw": 0.25,
+            "dir_net": 0.0
+        }
+
+    denom = sum(b[0] + b[1] for b in recent_buckets)
+    if denom <= 0:
+        denom = 1.0
+
+    abs_imb = sum(abs(b[0] - b[1]) for b in recent_buckets)
+    dir_imb = sum(b[0] - b[1] for b in recent_buckets)
+
+    vpin_raw = min(1.0, max(0.0, abs_imb / denom))
+    dir_net = max(-1.0, min(1.0, dir_imb / denom))
+    vpin_pct = round(vpin_raw * 100.0, 1)
+
+    if vpin_raw >= 0.70 and dir_net >= 0.20:
+        status = "TOXIC_BUY_RUNAWAY"
+        bias = "BULLISH"
+    elif vpin_raw >= 0.70 and dir_net <= -0.20:
+        status = "TOXIC_SELL_CASCADE"
+        bias = "BEARISH"
+    elif vpin_raw >= 0.65:
+        status = "HIGH_TOXICITY_CHURN"
+        bias = "NEUTRAL"
+    elif vpin_raw >= 0.40:
+        status = "MODERATE_FLOW"
+        bias = "BULLISH" if dir_net > 0 else ("BEARISH" if dir_net < 0 else "NEUTRAL")
+    else:
+        status = "BENIGN_FLOW"
+        bias = "NEUTRAL"
+
+    return {
+        "vpin_pct": vpin_pct,
+        "toxicity_status": status,
+        "directional_bias": bias,
+        "is_toxic": vpin_raw >= 0.70,
+        "vpin_raw": round(vpin_raw, 3),
+        "dir_net": round(dir_net, 3)
+    }
+
+# -------------------------------------------------------------------------
 # Complete Microstructure Master Aggregator
 # -------------------------------------------------------------------------
 
@@ -794,13 +919,16 @@ def calculate_complete_microstructure_metrics(
     tape_metrics = analyze_tape_and_delta(trades)
     iceberg_metrics = detect_iceberg_and_spoofing(trades, bids, asks)
 
-    # 2. 1-Minute Microstructure & Momentum Matrix
+    # 2. Directional VPIN Metrics
+    vpin_metrics = calculate_directional_vpin(trades)
+
+    # 3. 1-Minute Microstructure & Momentum Matrix
     matrix_1m = calculate_1m_microstructure_matrix(klines or [], recent_trades=trades)
 
-    # 3. Microprice Divergence Trap
+    # 4. Microprice Divergence Trap
     trap_metrics = detect_microprice_divergence_trap(micro_metrics, wall_metrics)
 
-    # 4. Sweep Velocity & Flow Toxicity Filter
+    # 5. Sweep Velocity & Flow Toxicity Filter
     tick_sz = wall_metrics.get("estimated_tick_size", 0.01)
     sweep_metrics = detect_sweep_velocity_and_toxicity(trades, tick_size=tick_sz)
 
@@ -811,12 +939,14 @@ def calculate_complete_microstructure_metrics(
         **wall_metrics,
         **tape_metrics,
         **iceberg_metrics,
+        "vpin_metrics": vpin_metrics,
+        **vpin_metrics,
         **matrix_1m,
         **trap_metrics,
         **sweep_metrics
     }
 
-    # 5. Update Persistent Rolling Memory Buffer
+    # 6. Update Persistent Rolling Memory Buffer
     buffer_stats = update_rolling_memory(sym, merged)
     merged["rolling_buffer"] = buffer_stats
 

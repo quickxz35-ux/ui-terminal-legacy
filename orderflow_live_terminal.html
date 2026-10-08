@@ -98,23 +98,35 @@
     <!-- CARD A: Orderbook Pressure & Resting Walls -->
     <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
       <div>
-        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
-          🧱 <span>Orderbook Pressure</span>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            🧱 <span>Orderbook Pressure</span>
+          </div>
+          <span id="obIcebergTag" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 hidden">🧊 ICEBERG: 3.5x</span>
         </div>
         <div id="obBuyPct" class="text-3xl font-black text-[#00e676] mb-1">--<span class="text-lg">%</span></div>
-        <div class="text-xs font-bold mb-2" id="obSummary">—</div>
+        <div class="text-xs font-bold mb-2 flex items-center justify-between" id="obSubRow">
+          <span id="obSummary">—</span>
+          <span id="obAbsorptionTag" class="text-[10px] font-mono font-bold text-emerald-400">🧲 ABSORPTION: 0.8x</span>
+        </div>
         <div class="w-full h-2.5 bg-[#18181b] rounded-full overflow-hidden mb-2.5 border border-[#27272a]">
           <div id="obBar" class="h-2.5 rounded-full bg-[#00e676]" style="width:50%;transition:width .5s ease;"></div>
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2 text-xs font-mono mt-1">
         <div class="bg-[#000000] border border-[#00e676]/30 rounded-lg p-2">
-          <div class="text-xs text-gray-400 uppercase font-bold">BID WALL</div>
+          <div class="flex items-center justify-between mb-0.5">
+            <span class="text-xs text-gray-400 uppercase font-bold">BID WALL</span>
+            <span id="bidWallAge" class="text-[9px] font-bold px-1 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">--s REAL</span>
+          </div>
           <div id="bidWallPx" class="text-[#00e676] font-black text-sm font-mono">$—</div>
           <div id="bidWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
         </div>
         <div class="bg-[#000000] border border-[#ff1744]/30 rounded-lg p-2">
-          <div class="text-xs text-gray-400 uppercase font-bold">ASK WALL</div>
+          <div class="flex items-center justify-between mb-0.5">
+            <span class="text-xs text-gray-400 uppercase font-bold">ASK WALL</span>
+            <span id="askWallAge" class="text-[9px] font-bold px-1 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800">--s REAL</span>
+          </div>
           <div id="askWallPx" class="text-[#ff1744] font-black text-sm font-mono">$—</div>
           <div id="askWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
         </div>
@@ -140,6 +152,10 @@
         </div>
       </div>
       <div id="vpDetail" class="text-xs text-gray-300 font-mono mt-1">—</div>
+      <div id="vpinBox" class="mt-2 pt-1.5 border-t border-[#18181b] flex items-center justify-between text-xs font-mono">
+        <span class="text-gray-400 font-bold flex items-center gap-1">⚡ VPIN TOXICITY:</span>
+        <span id="vpinBadge" class="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-emerald-400 border border-emerald-800">25.0% [BENIGN]</span>
+      </div>
     </div>
 
     <!-- CARD C: Whales vs Retail -->
@@ -245,6 +261,15 @@
         <span class="flex items-center gap-1.5 text-[#f59e0b] font-bold"><span class="w-2 h-2 rounded-full bg-[#f59e0b]"></span> APPROACHING (0.8-2.5%)</span>
         <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744]"></span> 🚨 AT LEVEL / TEST (&lt;0.5%)</span>
       </div>
+    </div>
+    <!-- Air Pocket (Vacuum) Squeeze Runway Banner -->
+    <div id="airPocketBanner" class="mb-2.5 px-3 py-1.5 rounded-lg bg-[#000000] border border-[#00e5ff]/30 flex items-center justify-between text-xs font-mono">
+      <div class="flex items-center gap-2">
+        <span class="text-sm">🌪️</span>
+        <span class="text-[#00e5ff] font-bold uppercase tracking-wider">AIR POCKET SQUEEZE RUNWAY:</span>
+        <span id="airPocketText" class="text-gray-200">Scanning thin depth vacuum highway...</span>
+      </div>
+      <span id="airPocketStatus" class="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800">LOW VACUUM RESISTANCE</span>
     </div>
     <div id="radarMatrix" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
       <div class="text-gray-500 italic col-span-8 text-center py-3 text-xs">Loading proximity threat bars...</div>
@@ -410,6 +435,22 @@ function renderVolCard(vp) {
   document.getElementById('vpBar').style.background = col;
   const sv = vp.sell_pct || vp.sell_volume_pct || (100 - bp);
   document.getElementById('vpDetail').textContent = 'Buy vol: ' + Math.round(bp) + '% | Sell vol: ' + Math.round(sv) + '%';
+
+  // VPIN Toxicity Meter
+  const vpin = vp.vpin || {};
+  const vpinPct = (vp.vpin_pct !== undefined) ? vp.vpin_pct : (vpin.vpin_pct !== undefined ? vpin.vpin_pct : 25.0);
+  const vpinStatus = vp.vpin_status || vpin.toxicity_status || 'BENIGN_FLOW';
+  const vpinBadge = document.getElementById('vpinBadge');
+  if (vpinBadge) {
+    let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+    if (vpinPct >= 70.0 || vp.is_toxic) {
+      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+    } else if (vpinPct >= 40.0) {
+      vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
+    }
+    vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${vpinStatus.replace(/_/g, ' ')}]`;
+    vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
+  }
 }
 
 function renderLsCard(ls) {
@@ -815,6 +856,22 @@ function renderGameplan(gp) {
           <div class="text-xs sm:text-[12px] font-bold text-gray-300 truncate mt-0.5">• ${scratchRule}</div>
         </div>
       </div>
+
+      <!-- 4. Click-to-Trade Exact Execution Numbers -->
+      <div class="bg-[#000000] border border-[#27272a] rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs font-mono">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🎯 ENTRY:</span>
+          <span class="text-xs sm:text-sm font-black text-[#00e676]">$${formatPrice(gp?.entry_long || (bidPx + (px > 5000 ? 0.2 : 0.02)))}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🛑 HARD STOP:</span>
+          <span class="text-xs sm:text-sm font-black text-[#ff1744]">$${formatPrice(gp?.hard_stop || (bidPx - (px > 5000 ? 0.2 : 0.02)))}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-gray-400 font-bold">🏁 TARGET:</span>
+          <span class="text-xs sm:text-sm font-black text-[#00e5ff]">$${formatPrice(targetPx)}</span>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -856,10 +913,53 @@ function updateOrderbookCard(ob) {
   document.getElementById('obSummary').style.color = col;
   document.getElementById('obBar').style.width = bp + '%';
   document.getElementById('obBar').style.background = col;
-  document.getElementById('bidWallPx').textContent = '$' + formatPrice(ob.bid_wall_price || 0);
-  document.getElementById('bidWallSz').textContent = (ob.bid_wall_size || 0).toFixed(2) + ' ' + currentCoin;
-  document.getElementById('askWallPx').textContent = '$' + formatPrice(ob.ask_wall_price || 0);
-  document.getElementById('askWallSz').textContent = (ob.ask_wall_size || 0).toFixed(2) + ' ' + currentCoin;
+
+  // Wall Price & Quantity (guarantee fallback to latest walls or qty)
+  const bidPx = ob.bid_wall_price || (latestBidWall && latestBidWall.price) || 0;
+  const bidSz = ob.bid_wall_size || ob.bid_wall_qty || (latestBidWall && latestBidWall.size) || 0;
+  document.getElementById('bidWallPx').textContent = '$' + formatPrice(bidPx);
+  document.getElementById('bidWallSz').textContent = (typeof bidSz === 'number' ? bidSz.toFixed(2) : bidSz) + ' ' + currentCoin;
+
+  const askPx = ob.ask_wall_price || (latestAskWall && latestAskWall.price) || 0;
+  const askSz = ob.ask_wall_size || ob.ask_wall_qty || (latestAskWall && latestAskWall.size) || 0;
+  document.getElementById('askWallPx').textContent = '$' + formatPrice(askPx);
+  document.getElementById('askWallSz').textContent = (typeof askSz === 'number' ? askSz.toFixed(2) : askSz) + ' ' + currentCoin;
+
+  // Wall Age Badges
+  const bidAgeEl = document.getElementById('bidWallAge');
+  if (bidAgeEl) {
+    const age = ob.bid_wall_age || 0;
+    const isReal = age >= 45 || ob.bid_wall_status === 'REAL_SHELF';
+    bidAgeEl.textContent = `${age}s ${isReal ? 'REAL' : 'SPOOF?'}`;
+    bidAgeEl.className = `text-[9px] font-bold px-1 py-0.2 rounded ${isReal ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
+  }
+  const askAgeEl = document.getElementById('askWallAge');
+  if (askAgeEl) {
+    const age = ob.ask_wall_age || 0;
+    const isReal = age >= 45 || ob.ask_wall_status === 'REAL_SHELF';
+    askAgeEl.textContent = `${age}s ${isReal ? 'REAL' : 'SPOOF?'}`;
+    askAgeEl.className = `text-[9px] font-bold px-1 py-0.2 rounded ${isReal ? 'bg-rose-950 text-rose-400 border border-rose-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
+  }
+
+  // Iceberg Tag
+  const iceEl = document.getElementById('obIcebergTag');
+  if (iceEl) {
+    if (ob.iceberg_detected) {
+      iceEl.classList.remove('hidden');
+      const side = (ob.iceberg_side || 'BID').replace('_ICEBERG', '');
+      iceEl.textContent = `🧊 ICEBERG: ${ob.iceberg_ratio || 3.5}x (${side})`;
+    } else {
+      iceEl.classList.add('hidden');
+    }
+  }
+
+  // Absorption Tag
+  const absEl = document.getElementById('obAbsorptionTag');
+  if (absEl) {
+    const absIdx = ob.tape_absorption_index || 0;
+    const dState = ob.delta_state || 'NEUTRAL';
+    absEl.textContent = `🧲 ABSORPTION: ${absIdx} (${dState})`;
+  }
 }
 
 // ============================================================
@@ -910,6 +1010,27 @@ function updatePrice(price) {
     badge.style.color = '#00e676';
   }
   prevPrice = price;
+}
+
+function updateAirPocketBanner(airPockets, profile, price) {
+  const textEl = document.getElementById('airPocketText');
+  const badgeEl = document.getElementById('airPocketStatus');
+  if (!textEl || !badgeEl) return;
+
+  const curPx = price || latestPrice || 84000;
+  if (Array.isArray(airPockets) && airPockets.length > 0) {
+    const formatted = airPockets.map(p => '$' + formatPrice(p)).join(', ');
+    const shape = (profile && profile.profile_shape) ? profile.profile_shape.replace(/_/g, '-') : 'AUCTION';
+    textEl.textContent = `Air Pockets at ${formatted} (${shape} Profile — Thin Depth Squeeze Runway)`;
+    badgeEl.textContent = `ACTIVE VACUUM ZONE (${airPockets.length} NODES)`;
+    badgeEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800';
+  } else {
+    const pMin = formatPrice(curPx * 0.994);
+    const pMax = formatPrice(curPx * 1.006);
+    textEl.textContent = `Balanced Depth Distribution ($${pMin} - $${pMax}) — No High-Slippage Vacuums Detected`;
+    badgeEl.textContent = 'AUCTION BALANCED';
+    badgeEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a]';
+  }
 }
 
 // ============================================================
@@ -974,6 +1095,8 @@ async function pollTelemetry() {
     // --- Proximity Health Bar Threat Meter ---
     renderRadar(d.distance_radar_matrix);
 
+    // --- Air Pocket Runway ---
+    updateAirPocketBanner(d.air_pockets, d.auction_profile, d.price);
 
     // --- Alerts ---
     renderAlerts(d.recent_alerts);

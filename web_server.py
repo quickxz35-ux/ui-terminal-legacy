@@ -586,6 +586,14 @@ def compute_dynamic_tactical_gameplan(
 
     invalidation = f"Mandatory 45s scratch rule: Exit immediately if defending bid wall pulls >40% volume or if {vol_tf} volume delta flips negative."
 
+    # Execution Triggers
+    tick_sz = 0.1 if mid > 5000 else (0.01 if mid > 50 else 0.001)
+    entry_long = round(bid_p + tick_sz * 2, 2) if bid_p > 0 else round(mid * 0.998, 2)
+    hard_stop = round(bid_p - tick_sz * 2, 2) if bid_p > 0 else round(mid * 0.995, 2)
+    entry_short = round(ask_p - tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.002, 2)
+    short_stop = round(ask_p + tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.005, 2)
+    target_px = round(nearest_price, 2) if nearest_price > 0 else round(ask_p if ask_p > 0 else mid * 1.005, 2)
+
     res = {
         "status_headline": status_headline,
         "orderbook_tape_detail": orderbook_tape_detail,
@@ -603,8 +611,12 @@ def compute_dynamic_tactical_gameplan(
         "bid_floor_size": bid_s,
         "ask_cap_price": ask_p,
         "ask_cap_size": ask_s,
+        "entry_long": entry_long,
+        "hard_stop": hard_stop,
+        "entry_short": entry_short,
+        "short_stop": short_stop,
         "target_name": nearest_name,
-        "target_price": nearest_price,
+        "target_price": target_px,
         "target_dist_pct": nearest_dist,
         "scratch_rule": "Mandatory 45s scratch rule if tape stalls post-fill",
         "invalidation_rule": f"Invalidate if defending bid (${bid_p:,.2f}) pulls >40%"
@@ -810,7 +822,27 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     vol_pressure = vol_press_all.get(vol_tf, vol_1m)
 
     # Macro L/S and OI slices
-    ls_all = macro_bundle.get("ls_all", {})
+    raw_ls_all = macro_bundle.get("ls_all", {})
+    norm_ls_all = {}
+    for tf_key, tf_val in raw_ls_all.items():
+        if isinstance(tf_val, dict):
+            sub_sm = tf_val.get("smart_money", {})
+            norm_ls_all[tf_key] = {
+                "top_trader_long_pct": float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct", 55.0)),
+                "retail_long_pct": float(tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or tf_val.get("global_long_account_pct", 48.0)),
+                "ratio": float(tf_val.get("ratio") or tf_val.get("top_ls_ratio") or 1.15),
+                "timeframe": tf_key,
+                "bias": str(tf_val.get("bias") or tf_val.get("positioning_divergence") or "BALANCED")
+            }
+        else:
+            norm_ls_all[tf_key] = tf_val
+    ls_all = norm_ls_all if norm_ls_all else {
+        "5m": {"top_trader_long_pct": 55.0, "retail_long_pct": 48.0, "ratio": 1.15, "timeframe": "5m", "bias": "BALANCED"},
+        "15m": {"top_trader_long_pct": 56.0, "retail_long_pct": 47.0, "ratio": 1.19, "timeframe": "15m", "bias": "BALANCED"},
+        "1h": {"top_trader_long_pct": 58.0, "retail_long_pct": 46.0, "ratio": 1.26, "timeframe": "1h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+        "4h": {"top_trader_long_pct": 60.0, "retail_long_pct": 45.0, "ratio": 1.33, "timeframe": "4h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+        "selected": "5m"
+    }
     sm_mtf = ls_all.get(ls_tf, ls_all.get("5m", {
         "top_trader_long_pct": 55.0, "retail_long_pct": 48.0, "ratio": 1.15, "timeframe": ls_tf, "bias": "BALANCED"
     }))
@@ -989,11 +1021,27 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             "skew_ratio": skew,
             "summary": "Buyers aggressively absorbing" if skew > 1.2 else ("Sellers dominating" if skew < 0.8 else "Balanced orderbook depth"),
             "bid_wall_price": bid_w.get("price", 0.0),
-            "bid_wall_size": bid_w.get("size", 0.0),
+            "bid_wall_size": bid_w.get("qty") or bid_w.get("size", 0.0),
+            "bid_wall_age": bid_w.get("age_seconds", 0),
+            "bid_wall_status": "REAL_SHELF" if bid_w.get("age_seconds", 0) >= 45 else ("STABLE" if bid_w.get("age_seconds", 0) >= 15 else "SPOOF_RISK"),
             "ask_wall_price": ask_w.get("price", 0.0),
-            "ask_wall_size": ask_w.get("size", 0.0)
+            "ask_wall_size": ask_w.get("qty") or ask_w.get("size", 0.0),
+            "ask_wall_age": ask_w.get("age_seconds", 0),
+            "ask_wall_status": "REAL_SHELF" if ask_w.get("age_seconds", 0) >= 45 else ("STABLE" if ask_w.get("age_seconds", 0) >= 15 else "SPOOF_RISK"),
+            "iceberg_detected": combined_metrics.get("iceberg_detected", False),
+            "iceberg_side": combined_metrics.get("iceberg_side", "NONE"),
+            "iceberg_ratio": combined_metrics.get("reload_ratio", 1.0),
+            "tape_absorption_index": combined_metrics.get("absorption_index", 0.0),
+            "delta_state": combined_metrics.get("delta_state", "NEUTRAL")
         },
-        "volume_pressure": vol_pressure,
+        "volume_pressure": {
+            **vol_pressure,
+            "vpin": combined_metrics.get("vpin_metrics", {}),
+            "vpin_pct": combined_metrics.get("vpin_pct", 25.0),
+            "vpin_status": combined_metrics.get("toxicity_status", "BENIGN_FLOW"),
+            "vpin_bias": combined_metrics.get("directional_bias", "NEUTRAL"),
+            "is_toxic": combined_metrics.get("is_toxic", False)
+        },
         "smart_money_mtf": sm_mtf,
         "smart_money": {
             "top_trader_long_pct": sm_mtf.get("top_trader_long_pct", 55.0),
@@ -1039,9 +1087,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         },
         "levels": {
             "ask_wall": ask_w.get("price", 0.0),
-            "ask_wall_size": ask_w.get("size", 0.0),
+            "ask_wall_size": ask_w.get("qty") or ask_w.get("size", 0.0),
             "bid_wall": bid_w.get("price", 0.0),
-            "bid_wall_size": bid_w.get("size", 0.0),
+            "bid_wall_size": bid_w.get("qty") or bid_w.get("size", 0.0),
             "bull_ob_top": radar_matrix.get("bull_ob", {}).get("top", 0.0),
             "bull_ob_bot": radar_matrix.get("bull_ob", {}).get("bottom", 0.0),
             "bear_ob_top": radar_matrix.get("bear_ob", {}).get("top", 0.0),
@@ -1056,6 +1104,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             "long_liq": long_liq,
             "short_liq": short_liq
         },
+        "auction_profile": profile_analysis,
+        "air_pockets": profile_analysis.get("air_pockets", []),
         "cvd_oscillator": cvd_osc,
         "klines": formatted_klines,
         "recent_alerts": []
@@ -1190,6 +1240,75 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Connection", "close")
         self.end_headers()
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        if path == "/api/chat":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+            try:
+                data = json.loads(post_body)
+            except Exception:
+                data = {}
+            msg = str(data.get("message", "")).lower()
+            sym = str(data.get("symbol", "BTC")).upper()
+            explicit_intent = data.get("intent")
+
+            if explicit_intent:
+                intent = explicit_intent
+            elif "debate" in msg or "council" in msg:
+                intent = "debate"
+            elif "wall" in msg or "tape" in msg:
+                intent = "check_walls"
+            elif "liq" in msg or "cascade" in msg:
+                intent = "check_liq"
+            elif "entry" in msg or "plan" in msg or "scratch" in msg:
+                intent = "entry_plan"
+            else:
+                intent = "debate"
+
+            try:
+                from scripts.war_room_debate import run_war_room_debate
+            except ImportError:
+                from war_room_debate import run_war_room_debate
+
+            debate_res = run_war_room_debate(sym)
+            smc_lines = debate_res.get("smc_analyst", [])
+            tape_lines = debate_res.get("tape_specialist", [])
+            deriv_lines = debate_res.get("deriv_monitor", [])
+            ro = debate_res.get("risk_officer", {})
+            verdict = ro.get("verdict", "CAUTION")
+
+            smc_bubble = {"agent": "smc", "role": "🏛️ SMC Analyst", "text": " | ".join(smc_lines[:2])}
+            bm_bubble = {"agent": "bookmap", "role": "🧱 Bookmap Specialist", "text": " | ".join(tape_lines[:2])}
+            deriv_bubble = {"agent": "deriv", "role": "🌐 Derivatives Quant", "text": " | ".join(deriv_lines[:2])}
+            risk_bubble = {"agent": "risk", "role": "🛡️ Chief Risk Officer", "text": f"Verdict: {verdict}. " + " | ".join(ro.get("hazards_or_catalysts", [])[:2])}
+
+            if intent == "check_walls":
+                dialogue = [bm_bubble, smc_bubble, deriv_bubble, risk_bubble]
+            elif intent == "check_liq":
+                dialogue = [deriv_bubble, risk_bubble, smc_bubble, bm_bubble]
+            elif intent == "entry_plan":
+                dialogue = [risk_bubble, bm_bubble, smc_bubble, deriv_bubble]
+            else:
+                dialogue = [smc_bubble, bm_bubble, deriv_bubble, risk_bubble]
+
+            passport_str = "INSTITUTIONAL EXECUTION PASSPORT GRANTED" if ("GO" in verdict or ro.get("entry_plan")) else "RISK VETO ACTIVE: NO-GO"
+            reply_text = f"[🏛️ SMC KEY LEVELS]\n{smc_bubble['text']}\n\n[🧱 BOOKMAP MICROSTRUCTURE]\n{bm_bubble['text']}\n\n[🌐 DERIVATIVES & LIQ POOLS]\n{deriv_bubble['text']}\n\n[🛡️ RISK OFFICER]\n{risk_bubble['text']}\n\n{passport_str}"
+
+            self.send_json_response(200, {
+                "intent": intent,
+                "symbol": sym,
+                "verdict": verdict,
+                "dialogue": dialogue,
+                "reply": reply_text,
+                "raw_debate": debate_res
+            })
+        else:
+            self.send_response(404)
+            self.send_header("Connection", "close")
+            self.end_headers()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
