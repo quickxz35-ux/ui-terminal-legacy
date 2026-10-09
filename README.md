@@ -8,10 +8,11 @@ Designed specifically for active scalpers using **Bookmap** and **TradingView** 
 
 ## 🚀 Quick Start (1-Click Launchers)
 
-This directory contains two standalone interfaces:
+This directory contains three standalone interfaces:
 
 | Interface | Launcher File | Best Used For |
 | :--- | :--- | :--- |
+| **🔊 Floating Audio HUD** | `START_AUDIO_SIGNAL_PANEL.bat` | Minimalist always-on-top floating card over Bookmap with audio alerts (Bull/Bear/Warning beeps). Zero screen clutter, <20MB RAM. |
 | **🌐 Interactive Browser Terminal** | `START_BROWSER_TERMINAL.bat` | Visual candlestick chart with Bookmap walls, tug-of-war pressure bars, and toggle buttons. Opens in Chrome/Edge at `http://localhost:8765`. |
 | **💻 Desktop Console HUD** | `START_DESKTOP_HUD.bat` | Compact, dark-mode terminal window streaming live ANSI colored metrics every 1.5s. Snaps right beside Bookmap. |
 
@@ -21,7 +22,16 @@ This directory contains two standalone interfaces:
 
 If you prefer running commands directly from PowerShell or Command Prompt:
 
-### 1. Start Browser Terminal
+### 1. Start Floating Audio HUD (Always-on-Top over Bookmap)
+```powershell
+# Launch default (BTC)
+python signal_panel.py
+
+# Launch for any coin with custom refresh
+python signal_panel.py --symbol SOL --refresh 1.5
+```
+
+### 2. Start Browser Terminal
 ```powershell
 # Navigate to this directory
 cd "C:\Users\gssjr\OneDrive\Desktop\AI AGENT SKILLS\(new crypto-skills-plugins)\ui-terminal"
@@ -31,7 +41,7 @@ python web_server.py
 ```
 *Then open your browser to `http://localhost:8765`.*
 
-### 2. Start Desktop Console HUD (Any Coin)
+### 3. Start Desktop Console HUD (Any Coin)
 ```powershell
 # Monitor Bitcoin (Default)
 python live_hud.py --symbol BTC
@@ -79,9 +89,12 @@ python live_hud.py --symbol ETH --refresh 1.0
 ---
 
 ## 📁 File Manifest
+* `signal_panel.py`: Always-on-top floating desktop audio HUD with dynamic card states and audio beeps.
+* `START_AUDIO_SIGNAL_PANEL.bat`: 1-click batch launcher for the Floating Audio HUD.
 * `orderflow_live_terminal.html`: Standalone interactive HTML5/Canvas visual terminal.
 * `web_server.py`: Zero-dependency Python server streaming real-time telemetry to the browser.
 * `live_hud.py`: Standalone ANSI terminal console HUD.
 * `START_BROWSER_TERMINAL.bat`: 1-click batch launcher for Browser Terminal.
 * `START_DESKTOP_HUD.bat`: 1-click batch launcher for Desktop Console HUD.
 * `README.md`: This reference documentation.
+
