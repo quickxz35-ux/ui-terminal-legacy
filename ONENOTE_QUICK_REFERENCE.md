@@ -2,15 +2,19 @@
 SMART ORDERFLOW & BOOKMAP UI TERMINAL — QUICK REFERENCE
 ================================================================================
 Location: C:\Users\gssjr\OneDrive\Desktop\AI AGENT SKILLS\(new crypto-skills-plugins)\ui-terminal
-Cloud Railway URL: https://ui-terminal-production-2c55.up.railway.app
+Cloud Railway URL: https://ui-terminal-production-2e55.up.railway.app
 GitHub Repo: https://github.com/quickxz35-ux/ui-terminal.git (main branch)
 
 1. HOW TO START (1-CLICK BATCH FILES)
 --------------------------------------------------------------------------------
 • CLOUD TERMINAL (RAILWAY):
   - Accessible on any device (Desktop, Laptop, Tablet, Mobile) at:
-    https://ui-terminal-production-2c55.up.railway.app
+    https://ui-terminal-production-2e55.up.railway.app
   - Zero local setup needed, automatically updates upon git push.
+
+• FLOATING AUDIO HUD: Double-click "START_AUDIO_SIGNAL_PANEL.bat"
+  - Minimalist always-on-top floating card over Bookmap
+  - Plays audio tone beeps (Bullish tone, Bearish tone, Warning beep) for zero screen clutter (<20MB RAM)
 
 • LOCAL BROWSER TERMINAL: Double-click "START_BROWSER_TERMINAL.bat"
   - Opens in Chrome/Edge at http://localhost:8080 (or port in config)
@@ -70,7 +74,9 @@ python live_hud.py --symbol ETH --refresh 1.0
     * "58s REAL": Wall has rested >45s. Verified institutional limit order shelf.
     * "8s SPOOF?": Wall just appeared (<15s). High probability of algorithmic fakeout or pull.
   - 🧊 Iceberg Reload Tag: Flags when a whale is secretly refilling hidden size (e.g., "🧊 ICEBERG: 3.8x (BID)").
-  - 🧲 Tape Absorption Index: Measures how many contracts were absorbed without displacing price.
+  - 🛡️ Bookmap Displacement Efficiency & Absorption:
+    * 🛡️ "WALL HOLDING (SOAKING SELLS)": Heavy volume absorbed with minimal price movement (Efficiency < 0.2). Wall holding strong!
+    * 🕳️ "THIN BOOK (AIR POCKET)": Minimal volume displacing price easily (Efficiency > 1.0). Fast slippage/air pocket hazard!
 
 • CARD B — Volume Pressure & Directional VPIN:
   - 1m, 5m, 15m, 1h Multi-Timeframe Pills: Instant 0ms client-side switching.
@@ -88,9 +94,13 @@ python live_hud.py --symbol ETH --refresh 1.0
   - Real-time trader crowd bias across 5m, 15m, 1h, 4h timeframes.
   - Flags when longs or shorts are overcrowded (>60% long = long squeeze hazard).
 
-• CARD E — Basis Lead (Fast-Exchange Lead):
-  - Tracks Hyperliquid Perps vs Binance/Bybit Spot basis in basis points (BPS).
-  - Status: "Hyperliquid Leading" flags whether fast smart money is front-running the rest of the market.
+• CARD E — Basis Lead (Plain-English Scalper Decisions):
+  - Tracks live Perp vs Spot basis spread in basis points (BPS) and rolling 30-period basis deviations.
+  - Direct Actionable Scalper Badges:
+    * 🛑 [DON'T GO LONG]: Retail FOMO longing into overhead resistance. High top reversal / long trap risk.
+    * 🧲 [REVERSAL BOUNCE]: Sellers panic-exhausted into discount. High-probability bounce setup off defending bid wall.
+    * ⚡ [CATCH-UP IMMINENT]: Binance velocity broke out while Hyperliquid is lagging. Expect rapid follower catch-up pop/drop.
+    * ✅ [NORMAL FLOW]: Exchanges closely synchronized within normal arbitrage. Trade standard setup.
 
 • CARD F — Open Interest (OI) % Change:
   - Shows real-time leverage expansion or flush.
