@@ -1,0 +1,69 @@
+---
+name: ui-terminal
+description: Smart Orderflow & Bookmap UI Terminal Suite. Includes the interactive browser-based trading cockpit, desktop ANSI console HUD, always-on-top floating audio signal panel, and war room consensus engine. Provides sub-second microstructure analytics, resting wall tracking, toxic sweep alerts, and audio cues for active crypto scalpers.
+---
+
+# Smart Orderflow & Bookmap UI Terminal Suite Skill
+
+A zero-dependency, ultra-low resource ($< 45\text{MB}$ RAM, $\sim 0.2\%$ CPU) real-time orderflow cockpit and trade execution terminal connecting directly to **Binance**, **Bybit**, and **Hyperliquid** L2 orderbooks and taker trade feeds.
+
+Designed specifically for active scalpers using **Bookmap** and **TradingView** who require instant, plain-English human decision support without confusing quant jargon.
+
+---
+
+## 1. Available Terminal Interfaces
+
+| Interface | Launcher / Script | Best Used For |
+| :--- | :--- | :--- |
+| **🔊 Floating Audio HUD** | `START_AUDIO_SIGNAL_PANEL.bat`<br>`signal_panel.py` | Minimalist always-on-top floating card over Bookmap with audio alerts (Bull/Bear/Warning beeps). Zero screen clutter, $<20\text{MB}$ RAM. |
+| **🌐 Interactive Browser Terminal** | `START_BROWSER_TERMINAL.bat`<br>`web_server.py` | Full visual candlestick chart with Bookmap walls, tug-of-war pressure bars, and toggle buttons at `http://localhost:8765`. |
+| **💻 Desktop Console HUD** | `START_DESKTOP_HUD.bat`<br>`live_hud.py` | Compact dark-mode terminal window streaming live ANSI colored metrics every 1.5s beside Bookmap. |
+| **⚔️ War Room Consensus Engine** | `RUN_WAR_ROOM_CHAT.bat`<br>`war_room_debate.py` | Multi-agent scalping debate panel evaluating setups across orderbook defense, tape momentum, and structure. |
+
+---
+
+## 2. CLI Usage & Launch Commands
+
+### 1. Launch Always-On-Top Floating Audio HUD
+```powershell
+# Default asset (BTC)
+python signal_panel.py
+
+# Custom asset with 1.5s refresh
+python signal_panel.py --symbol SOL --refresh 1.5
+```
+
+### 2. Launch Desktop Console HUD
+```powershell
+# Monitor Bitcoin
+python live_hud.py --symbol BTC
+
+# Monitor Solana or Ethereum
+python live_hud.py --symbol SOL
+python live_hud.py --symbol ETH --refresh 1.0
+```
+
+### 3. Launch Browser Terminal Web Server
+```powershell
+python web_server.py
+```
+*Then open browser to `http://localhost:8765`.*
+
+### 4. Run War Room Agent Debate
+```powershell
+python war_room_debate.py --symbol BTCUSDT
+```
+
+---
+
+## 3. Core Scalper Signals & Telemetry
+
+- **Decision Badge**:
+  - `🟢 [BULLISH / LONG]`: Buyers defending prominent wall + tape aligned.
+  - `🔴 [BEARISH / SHORT]`: Sellers defending ask ceiling + tape collapsing.
+  - `⚠️ [CAUTION / STAND ASIDE]`: Mixed signals / wall under attack / retail trap.
+  - `🚨 [EMERGENCY RED ALARM]`: Defending wall canceled ($> 40\%$ drop) or toxic sweep detected.
+- **Tug-of-War Pressure Meter**: Real-time ratio of aggressive market buyers eating limit orders vs sellers hitting bids.
+- **Top Trader vs Retail Positioning**: Contrasts Binance Top Trader positioning with retail sentiment to prevent crowd traps.
+- **Hyperliquid Lead-Lag Lead**: Quantifies perp premium and velocity leads between Hyperliquid and Binance.
+- **Bookmap Resting Walls**: Live detection of $\ge \$300\text{k}-\$1\text{M}$ resting limit walls to lean on for stop-loss protection.
