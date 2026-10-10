@@ -711,12 +711,27 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     trades_per_sec = len(trades) / (time_span_ms / 1000.0)
     clustering = "HIGH_BURST" if trades_per_sec > 15 else ("MODERATE" if trades_per_sec > 5 else "LOW_DRIFT")
 
+    # Displacement Efficiency (Bookmap quantitative index: |disp| / tot_vol)
+    disp_efficiency = round(disp / max(0.01, tot_vol), 4) if tot_vol > 0 else 0.5
+    if disp_efficiency < 0.2:
+        disp_regime = "WALL_HOLDING"
+        disp_label = "🛡️ WALL HOLDING (SOAKING SELLS)"
+    elif disp_efficiency > 1.0:
+        disp_regime = "AIR_POCKET"
+        disp_label = "🕳️ THIN BOOK (AIR POCKET)"
+    else:
+        disp_regime = "BALANCED"
+        disp_label = "⚖️ BALANCED"
+
     return {
         "buy_volume": round(buy_vol, 2),
         "sell_volume": round(sell_vol, 2),
         "net_delta": round(net_delta, 2),
         "delta_state": delta_state,
         "absorption_index": absorption_idx,
+        "displacement_efficiency": disp_efficiency,
+        "displacement_regime": disp_regime,
+        "displacement_label": disp_label,
         "delta_acceleration": delta_accel,
         "trades_per_second": round(trades_per_sec, 1),
         "bubble_clustering": clustering,

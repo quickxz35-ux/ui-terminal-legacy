@@ -14,7 +14,12 @@ Synthesizes:
 - Low Volume Nodes (LVNs) & Air Pockets
 """
 
+import time
+from collections import deque
 from typing import Dict, List, Tuple, Any, Optional
+
+_ROLLING_BASIS_DEQUE = deque(maxlen=30)
+_LAST_PRICES = {"binance": 0.0, "hyperliquid": 0.0, "time": 0.0}
 
 def compute_exchange_lead_lag_matrix(
     mid_binance: float,
@@ -25,7 +30,12 @@ def compute_exchange_lead_lag_matrix(
     Compares mid-prices across Binance, Bybit, and Hyperliquid.
     Calculates the live Lead-Lag Basis Spread in basis points (bps):
         Basis = ((P_Hyperliquid - P_Binance) / P_Binance) * 10,000
-    Identifies which exchange is leading price discovery and flags arbitrage/lead regimes.
+    Computes rolling Basis Z-Score and detects Leader Disconnect (Drift Stall).
+    Translates into direct, plain-English scalper decisions:
+    - 🛑 DON'T GO LONG (OVERHEATED TOP)
+    - 🧲 REVERSAL BOUNCE (OVERSOLD BOTTOM)
+    - ⚡ CATCH-UP IMMINENT (LAG DETECTED)
+    - ✅ NORMAL FLOW (IN SYNC)
     """
     if mid_binance > 0 and mid_hyperliquid > 0:
         basis_hl_binance = ((mid_hyperliquid - mid_binance) / mid_binance) * 10000.0
@@ -37,24 +47,77 @@ def compute_exchange_lead_lag_matrix(
     else:
         basis_bybit_binance = 0.0
 
-    # Determine lead venue and regime
-    # Hyperliquid often leads when decentralized smart money trades aggressively
+    # Rolling Z-score calculation
+    _ROLLING_BASIS_DEQUE.append(basis_hl_binance)
+    n = len(_ROLLING_BASIS_DEQUE)
+    b_mean = sum(_ROLLING_BASIS_DEQUE) / n
+    variance = sum((x - b_mean) ** 2 for x in _ROLLING_BASIS_DEQUE) / n if n > 1 else 0.0
+    b_std = variance ** 0.5
+    z_score = round((basis_hl_binance - b_mean) / b_std, 2) if b_std > 0.05 and n >= 5 else 0.0
+
+    # Velocity / Drift Stall check
+    now = time.time()
+    dt = now - _LAST_PRICES["time"]
+    drift_stall = False
+    drift_direction = "NONE"
+
+    if _LAST_PRICES["binance"] > 0 and _LAST_PRICES["hyperliquid"] > 0 and 0.2 <= dt <= 20.0:
+        binance_move_bps = ((mid_binance - _LAST_PRICES["binance"]) / _LAST_PRICES["binance"]) * 10000.0
+        hl_move_bps = ((mid_hyperliquid - _LAST_PRICES["hyperliquid"]) / _LAST_PRICES["hyperliquid"]) * 10000.0
+        
+        # Leader velocity disconnect: Binance moves >= 5 bps while Hyperliquid lags with >= 4 bps spread
+        if abs(binance_move_bps) >= 5.0 and abs(basis_hl_binance) >= 4.0:
+            drift_stall = True
+            if binance_move_bps > 0 and mid_hyperliquid < mid_binance:
+                drift_direction = "BULLISH_CATCHUP"
+            elif binance_move_bps < 0 and mid_hyperliquid > mid_binance:
+                drift_direction = "BEARISH_CATCHUP"
+
+    _LAST_PRICES["binance"] = mid_binance
+    _LAST_PRICES["hyperliquid"] = mid_hyperliquid
+    _LAST_PRICES["time"] = now
+
+    # Determine lead venue
     if basis_hl_binance >= 1.5:
         lead_exchange = "Hyperliquid"
         lead_lag_status = "HYPERLIQUID_PREMIUM_LEAD"
-        interpretation = "Hyperliquid trading at premium (+{:.2f} bps); DEX smart money bidding aggressively ahead of CEX.".format(basis_hl_binance)
     elif basis_hl_binance <= -1.5:
         lead_exchange = "Hyperliquid"
         lead_lag_status = "HYPERLIQUID_DISCOUNT_LAG"
-        interpretation = "Hyperliquid trading at discount ({:.2f} bps); DEX flow selling aggressively ahead of CEX.".format(basis_hl_binance)
     elif abs(basis_bybit_binance) >= 1.5:
         lead_exchange = "Bybit"
         lead_lag_status = "BYBIT_LEAD"
-        interpretation = "Bybit leading Binance by {:.2f} bps.".format(basis_bybit_binance)
     else:
         lead_exchange = "In_Sync"
         lead_lag_status = "SYNCHRONIZED_ARBITRAGE"
-        interpretation = "All 3 venues closely synchronized within normal arbitrage band (< 1.5 bps)."
+
+    # Actionable Plain-English Scalper Decisions:
+    if drift_stall:
+        if drift_direction == "BULLISH_CATCHUP":
+            action_badge = "⚡ CATCH-UP IMMINENT"
+            action_color = "#00e5ff" # Cyan
+            badge_tag = "LAG DETECTED"
+            scalper_advice = "Binance surged ahead! Hyperliquid lagging below — expect quick catch-up bounce."
+        else:
+            action_badge = "⚡ CATCH-UP IMMINENT"
+            action_color = "#f59e0b" # Amber
+            badge_tag = "LAG DETECTED"
+            scalper_advice = "Binance flushed down! Hyperliquid lagging above — expect quick catch-up drop."
+    elif z_score >= 2.5 or basis_hl_binance >= 15.0:
+        action_badge = "🛑 DON'T GO LONG"
+        action_color = "#ff1744" # Red
+        badge_tag = "OVERHEATED TOP"
+        scalper_advice = "Perps over-leveraged into resistance. Do NOT chase longs — high reversal drop risk."
+    elif z_score <= -2.5 or basis_hl_binance <= -15.0:
+        action_badge = "🧲 REVERSAL BOUNCE"
+        action_color = "#00e676" # Green
+        badge_tag = "EXHAUSTION BOUNCE"
+        scalper_advice = "Sellers panic-exhausted into discount. Watch defending bid wall for long bounce entry."
+    else:
+        action_badge = "✅ NORMAL FLOW"
+        action_color = "#00e5ff" # Cyan
+        badge_tag = "IN SYNC"
+        scalper_advice = "Exchanges in sync within normal arbitrage. Trade standard Bookmap setup."
 
     return {
         "binance_mid": round(mid_binance, 4),
@@ -64,7 +127,14 @@ def compute_exchange_lead_lag_matrix(
         "basis_bybit_binance_bps": round(basis_bybit_binance, 2),
         "lead_exchange": lead_exchange,
         "lead_lag_status": lead_lag_status,
-        "lead_lag_interpretation": interpretation
+        "lead_lag_interpretation": scalper_advice,
+        "z_score": z_score,
+        "drift_stall": drift_stall,
+        "drift_direction": drift_direction,
+        "action_badge": action_badge,
+        "action_color": action_color,
+        "badge_tag": badge_tag,
+        "scalper_advice": scalper_advice
     }
 
 def analyze_trader_sentiment_ratios(

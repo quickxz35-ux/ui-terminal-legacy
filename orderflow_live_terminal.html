@@ -206,16 +206,17 @@
       <div id="lsBias" class="text-xs font-bold text-[#00e676] mt-1">—</div>
     </div>
 
-    <!-- CARD E: Basis Lead -->
+    <!-- CARD E: Basis Lead & Plain English Scalper Decision -->
     <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
       <div>
-        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
-          ⚡ <span>Basis Lead</span>
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center justify-between">
+          <div class="flex items-center gap-2">⚡ <span>Basis Lead</span></div>
+          <span id="basisBadgeTag" class="px-2 py-0.5 rounded text-[10px] font-black tracking-wide border border-[#00e5ff] text-[#00e5ff] bg-black/40">IN SYNC</span>
         </div>
-        <div id="basisBps" class="text-3xl font-black text-[#00e5ff] mb-1">+-.-- <span class="text-base">bps</span></div>
-        <div id="basisLeader" class="text-xs font-bold text-[#00e5ff] mb-1">Status: —</div>
+        <div id="basisAction" class="text-2xl font-black text-[#00e5ff] mb-1 tracking-tight">✅ NORMAL FLOW</div>
+        <div id="basisBps" class="text-xs font-mono text-gray-400 mb-1">+0.00 bps (Hyperliquid Leading)</div>
       </div>
-      <div id="basisDir" class="text-xs font-mono text-gray-300 mt-1">Fast money arbitrage lead-lag.</div>
+      <div id="basisAdvice" class="text-xs font-mono text-gray-300 mt-1">Exchanges in sync within normal arbitrage. Trade standard setup.</div>
     </div>
 
     <!-- CARD F: Open Interest % Change (MTF) -->
@@ -1033,12 +1034,16 @@ function updateOrderbookCard(ob) {
     }
   }
 
-  // Absorption Tag
+  // Absorption & Bookmap Displacement Tag
   const absEl = document.getElementById('obAbsorptionTag');
   if (absEl) {
-    const absIdx = ob.tape_absorption_index || 0;
-    const dState = ob.delta_state || 'NEUTRAL';
-    absEl.textContent = `🧲 ABSORPTION: ${absIdx} (${dState})`;
+    if (ob.disp_label) {
+      absEl.textContent = ob.disp_label;
+    } else {
+      const absIdx = ob.tape_absorption_index || 0;
+      const dState = ob.delta_state || 'NEUTRAL';
+      absEl.textContent = `🧲 ABSORPTION: ${absIdx} (${dState})`;
+    }
   }
 }
 
@@ -1055,18 +1060,37 @@ function updateWhalesCard(wvr) {
 }
 
 // ============================================================
-// BASIS LEAD CARD E
+// BASIS LEAD CARD E (Plain English Scalper Decision)
 // ============================================================
 function updateBasisCard(ll) {
   if (!ll) return;
   const bps = ll.basis_bps || 0;
-  const col = bps > 5 ? '#00e676' : bps < -5 ? '#ff1744' : '#00e5ff';
+  const action = ll.action_badge || '✅ NORMAL FLOW';
+  const color = ll.action_color || (bps > 5 ? '#00e676' : bps < -5 ? '#ff1744' : '#00e5ff');
+  const tag = ll.badge_tag || 'IN SYNC';
+  const advice = ll.scalper_advice || 'Exchanges in sync within normal arbitrage. Trade standard setup.';
+  const leader = ll.lead_exchange || 'Hyperliquid';
   const sign = bps >= 0 ? '+' : '';
-  document.getElementById('basisBps').innerHTML = sign + bps.toFixed(2) + ' <span class="text-base">bps</span>';
-  document.getElementById('basisBps').style.color = col;
-  document.getElementById('basisLeader').textContent = 'Status: ' + (ll.lead_exchange||'—') + ' Leading';
-  document.getElementById('basisLeader').style.color = col;
-  document.getElementById('basisDir').textContent = (ll.direction||'').replace(/_/g,' ');
+
+  const elAction = document.getElementById('basisAction');
+  if (elAction) {
+    elAction.textContent = action;
+    elAction.style.color = color;
+  }
+  const elTag = document.getElementById('basisBadgeTag');
+  if (elTag) {
+    elTag.textContent = tag;
+    elTag.style.borderColor = color;
+    elTag.style.color = color;
+  }
+  const elBps = document.getElementById('basisBps');
+  if (elBps) {
+    elBps.textContent = `${sign}${bps.toFixed(2)} bps (${leader} Leading)`;
+  }
+  const elAdvice = document.getElementById('basisAdvice');
+  if (elAdvice) {
+    elAdvice.textContent = advice;
+  }
 }
 
 // ============================================================

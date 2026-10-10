@@ -1080,6 +1080,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             "iceberg_side": combined_metrics.get("iceberg_side", "NONE"),
             "iceberg_ratio": combined_metrics.get("reload_ratio", 1.0),
             "tape_absorption_index": combined_metrics.get("absorption_index", 0.0),
+            "displacement_efficiency": combined_metrics.get("displacement_efficiency", 0.5),
+            "disp_label": combined_metrics.get("displacement_label", "⚖️ BALANCED"),
             "delta_state": combined_metrics.get("delta_state", "NEUTRAL")
         },
         "volume_pressure": {
@@ -1113,8 +1115,14 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         },
         "lead_lag": {
             "basis_bps": lead_lag.get("basis_hl_binance_bps", 0.0),
-            "lead_exchange": lead_lag.get("leader_exchange", "Hyperliquid"),
-            "direction": lead_lag.get("lead_direction", "BULLISH_LEAD")
+            "lead_exchange": lead_lag.get("lead_exchange", "Hyperliquid"),
+            "direction": lead_lag.get("lead_lag_status", "SYNCHRONIZED_ARBITRAGE"),
+            "action_badge": lead_lag.get("action_badge", "✅ NORMAL FLOW"),
+            "action_color": lead_lag.get("action_color", "#00e5ff"),
+            "badge_tag": lead_lag.get("badge_tag", "IN SYNC"),
+            "scalper_advice": lead_lag.get("scalper_advice", "Exchanges in sync within normal arbitrage. Trade standard setup."),
+            "z_score": lead_lag.get("z_score", 0.0),
+            "drift_stall": lead_lag.get("drift_stall", False)
         },
         # Full MTF bundles for instant 0ms client-side switching
         "vol_press_all": vol_press_all,
