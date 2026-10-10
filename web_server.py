@@ -280,32 +280,48 @@ def compute_cvd_oscillator(klines: list, current_mid: float = 0.0, skew_ratio: f
         "cvd_series": cvd_series
     }
 
-def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_price: float = 0.0, skew: float = 1.0, klines: list = None) -> dict:
+def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_price: float = 0.0, skew: float = 1.0, klines: list = None, trades: list = None) -> dict:
     """
     Computes streaming volume pressure metrics across adjustable timeframes (1m, 5m, 15m, 1h).
-    Returns buy_pct, sell_pct, buy_vol, sell_vol, net_delta, dominance, timeframe.
+    Returns buy_pct, sell_pct, buy_vol, sell_vol, net_delta, dominance, timeframe, and dynamic VPIN metrics.
     """
     valid_tf = timeframe if timeframe in ["1m", "5m", "15m", "1h"] else "1m"
     bars = klines or []
 
     total_buy = 0.0
     total_sell = 0.0
+    denom = 0.0
+    abs_imb = 0.0
+    dir_imb = 0.0
 
     if bars and len(bars) >= 3:
-        for b in bars[-10:]:
+        for b in bars[-20:]:
             o = float(b.get("open", 0.0))
             c = float(b.get("close", 0.0))
             h = float(b.get("high", 0.0))
             l = float(b.get("low", 0.0))
             v = float(b.get("volume", 0.0))
-            rng = max(0.0001, h - l)
-            if c >= o:
-                buy_ratio = 0.5 + 0.4 * ((c - o) / rng)
+            tbv = float(b.get("taker_buy_volume", 0.0))
+            tsv = float(b.get("taker_sell_volume", 0.0))
+
+            if tbv > 0.0 or tsv > 0.0:
+                b_vol = tbv
+                s_vol = tsv
             else:
-                buy_ratio = 0.5 - 0.4 * ((o - c) / rng)
-            buy_ratio = max(0.08, min(0.92, buy_ratio))
-            total_buy += v * buy_ratio
-            total_sell += v * (1.0 - buy_ratio)
+                rng = max(0.0001, h - l)
+                if c >= o:
+                    buy_ratio = 0.5 + 0.4 * ((c - o) / rng)
+                else:
+                    buy_ratio = 0.5 - 0.4 * ((o - c) / rng)
+                buy_ratio = max(0.08, min(0.92, buy_ratio))
+                b_vol = v * buy_ratio
+                s_vol = v * (1.0 - buy_ratio)
+
+            total_buy += b_vol
+            total_sell += s_vol
+            denom += (b_vol + s_vol)
+            abs_imb += abs(b_vol - s_vol)
+            dir_imb += (b_vol - s_vol)
     else:
         # Fallback baseline calculated with current skew bias
         base_v = 420.0 if "BTC" in symbol.upper() else (2100.0 if "ETH" in symbol.upper() else 15000.0)
@@ -320,6 +336,9 @@ def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_pr
             buy_share = 0.50
         total_buy = base_v * tf_mult * buy_share
         total_sell = base_v * tf_mult * (1.0 - buy_share)
+        denom = total_buy + total_sell
+        abs_imb = abs(total_buy - total_sell)
+        dir_imb = total_buy - total_sell
 
     tot = total_buy + total_sell
     if tot > 0:
@@ -337,14 +356,74 @@ def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_pr
     else:
         dominance = "BALANCED"
 
+    # Compute VPIN
+    if valid_tf == "1m" and trades and len(trades) >= 5 and calculate_complete_microstructure_metrics is not None:
+        try:
+            from engine.metrics_engine import calculate_directional_vpin
+            vpin_data = calculate_directional_vpin(trades)
+            vpin_raw = vpin_data.get("vpin_raw", 0.25)
+            vpin_pct = vpin_data.get("vpin_pct", 25.0)
+            v_status = vpin_data.get("toxicity_status", "BENIGN_FLOW")
+            v_bias = vpin_data.get("directional_bias", "NEUTRAL")
+            is_toxic = vpin_data.get("is_toxic", False)
+            dir_net = vpin_data.get("dir_net", 0.0)
+        except Exception:
+            vpin_data = None
+    else:
+        vpin_data = None
+
+    if not vpin_data:
+        if denom > 0:
+            vpin_raw = min(1.0, max(0.0, abs_imb / denom))
+            dir_net = max(-1.0, min(1.0, dir_imb / denom))
+        else:
+            vpin_raw = 0.25
+            dir_net = 0.0
+        vpin_pct = round(vpin_raw * 100.0, 1)
+
+        if vpin_raw >= 0.70 and dir_net >= 0.20:
+            v_status = "TOXIC_BUY_RUNAWAY"
+            v_bias = "BULLISH"
+        elif vpin_raw >= 0.70 and dir_net <= -0.20:
+            v_status = "TOXIC_SELL_CASCADE"
+            v_bias = "BEARISH"
+        elif vpin_raw >= 0.65:
+            v_status = "HIGH_TOXICITY_CHURN"
+            v_bias = "NEUTRAL"
+        elif vpin_raw >= 0.40:
+            v_status = "MODERATE_FLOW"
+            v_bias = "BULLISH" if dir_net > 0 else ("BEARISH" if dir_net < 0 else "NEUTRAL")
+        else:
+            v_status = "BENIGN_FLOW"
+            v_bias = "NEUTRAL"
+        is_toxic = vpin_raw >= 0.70
+
     return {
         "buy_pct": buy_pct,
         "sell_pct": sell_pct,
+        "buy_volume_pct": buy_pct,
+        "sell_volume_pct": sell_pct,
         "buy_vol": round(total_buy, 2),
         "sell_vol": round(total_sell, 2),
+        "buy_volume": round(total_buy, 2),
+        "sell_volume": round(total_sell, 2),
         "net_delta": net_delta,
+        "net_volume_delta": net_delta,
         "dominance": dominance,
-        "timeframe": valid_tf
+        "dominance_status": dominance,
+        "timeframe": valid_tf,
+        "vpin": {
+            "vpin_pct": vpin_pct,
+            "toxicity_status": v_status,
+            "directional_bias": v_bias,
+            "is_toxic": is_toxic,
+            "vpin_raw": round(vpin_raw, 3),
+            "dir_net": round(dir_net, 3)
+        },
+        "vpin_pct": vpin_pct,
+        "vpin_status": v_status,
+        "vpin_bias": v_bias,
+        "is_toxic": is_toxic
     }
 
 def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float) -> tuple[dict, list]:
@@ -857,12 +936,19 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     cvd_osc = compute_cvd_oscillator(klines, current_mid=mid, skew_ratio=skew)
 
     # Volume Pressure
-    vol_1m = compute_streaming_volume_pressure(symbol=coin_clean, timeframe="1m", mid_price=mid, skew=skew, klines=klines)
-    vol_5m = compute_streaming_volume_pressure(symbol=coin_clean, timeframe="5m", mid_price=mid, skew=skew, klines=klines)
+    vol_1m = compute_streaming_volume_pressure(symbol=coin_clean, timeframe="1m", mid_price=mid, skew=skew, klines=klines, trades=trades)
+    if combined_metrics.get("vpin_pct") is not None and combined_metrics.get("vpin_pct") != 25.0:
+        vol_1m["vpin"] = combined_metrics.get("vpin_metrics", vol_1m.get("vpin", {}))
+        vol_1m["vpin_pct"] = combined_metrics.get("vpin_pct")
+        vol_1m["vpin_status"] = combined_metrics.get("toxicity_status", vol_1m.get("vpin_status", "BENIGN_FLOW"))
+        vol_1m["vpin_bias"] = combined_metrics.get("directional_bias", vol_1m.get("vpin_bias", "NEUTRAL"))
+        vol_1m["is_toxic"] = combined_metrics.get("is_toxic", vol_1m.get("is_toxic", False))
+
+    vol_5m = compute_streaming_volume_pressure(symbol=coin_clean, timeframe="5m", mid_price=mid, skew=skew, klines=klines, trades=trades)
     vol_macro = macro_bundle.get("vol_press_macro", {})
     vol_press_all = {
         "1m": vol_1m,
-        "5m": vol_5m,
+        "5m": vol_macro.get("5m", vol_5m),
         "15m": vol_macro.get("15m", vol_5m),
         "1h": vol_macro.get("1h", vol_5m),
         "selected": vol_tf
@@ -1086,11 +1172,11 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         },
         "volume_pressure": {
             **vol_pressure,
-            "vpin": combined_metrics.get("vpin_metrics", {}),
-            "vpin_pct": combined_metrics.get("vpin_pct", 25.0),
-            "vpin_status": combined_metrics.get("toxicity_status", "BENIGN_FLOW"),
-            "vpin_bias": combined_metrics.get("directional_bias", "NEUTRAL"),
-            "is_toxic": combined_metrics.get("is_toxic", False)
+            "vpin": vol_pressure.get("vpin") or combined_metrics.get("vpin_metrics", {}),
+            "vpin_pct": vol_pressure.get("vpin_pct", combined_metrics.get("vpin_pct", 25.0)),
+            "vpin_status": vol_pressure.get("vpin_status", combined_metrics.get("toxicity_status", "BENIGN_FLOW")),
+            "vpin_bias": vol_pressure.get("vpin_bias", combined_metrics.get("directional_bias", "NEUTRAL")),
+            "is_toxic": vol_pressure.get("is_toxic", combined_metrics.get("is_toxic", False))
         },
         "smart_money_mtf": sm_mtf,
         "smart_money": {

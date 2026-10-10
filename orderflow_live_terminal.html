@@ -441,15 +441,28 @@ function renderVolCard(vp) {
   const vpin = vp.vpin || {};
   const vpinPct = (vp.vpin_pct !== undefined) ? vp.vpin_pct : (vpin.vpin_pct !== undefined ? vpin.vpin_pct : 25.0);
   const vpinStatus = vp.vpin_status || vpin.toxicity_status || 'BENIGN_FLOW';
+  const isToxic = vp.is_toxic !== undefined ? vp.is_toxic : (vpin.is_toxic !== undefined ? vpin.is_toxic : (vpinPct >= 70.0));
   const vpinBadge = document.getElementById('vpinBadge');
   if (vpinBadge) {
     let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
-    if (vpinPct >= 70.0 || vp.is_toxic) {
+    let label = 'BENIGN (SAFE)';
+    if (vpinStatus === 'TOXIC_BUY_RUNAWAY') {
+      label = 'TOXIC BUYS (RUNAWAY)';
       vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-    } else if (vpinPct >= 40.0) {
+    } else if (vpinStatus === 'TOXIC_SELL_CASCADE') {
+      label = 'TOXIC SELLS (CASCADE)';
+      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+    } else if (vpinStatus === 'HIGH_TOXICITY_CHURN' || isToxic) {
+      label = 'WHIPLASH CHURN';
+      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+    } else if (vpinStatus === 'MODERATE_FLOW' || vpinPct >= 40.0) {
+      label = 'ACTIVE FLOW';
       vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
+    } else {
+      label = 'BENIGN (SAFE)';
+      vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
     }
-    vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${vpinStatus.replace(/_/g, ' ')}]`;
+    vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
     vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
   }
 }
@@ -1071,6 +1084,8 @@ function updateBasisCard(ll) {
   const advice = ll.scalper_advice || 'Exchanges in sync within normal arbitrage. Trade standard setup.';
   const leader = ll.lead_exchange || 'Hyperliquid';
   const sign = bps >= 0 ? '+' : '';
+  const isSync = !leader || leader.toLowerCase().includes('sync');
+  const leaderText = isSync ? 'Exchanges In Sync' : `${leader} Leading`;
 
   const elAction = document.getElementById('basisAction');
   if (elAction) {
@@ -1085,7 +1100,7 @@ function updateBasisCard(ll) {
   }
   const elBps = document.getElementById('basisBps');
   if (elBps) {
-    elBps.textContent = `${sign}${bps.toFixed(2)} bps (${leader} Leading)`;
+    elBps.textContent = `${sign}${bps.toFixed(2)} bps (${leaderText})`;
   }
   const elAdvice = document.getElementById('basisAdvice');
   if (elAdvice) {

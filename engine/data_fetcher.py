@@ -545,8 +545,26 @@ def compute_volume_pressure_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
             "buy_volume_pct": 50.0,
             "sell_volume_pct": 50.0,
             "dominance_status": "BALANCED",
+            "buy_pct": 50.0,
+            "sell_pct": 50.0,
+            "buy_vol": 0.0,
+            "sell_vol": 0.0,
+            "net_delta": 0.0,
+            "dominance": "BALANCED",
             "total_volume": 0.0,
-            "kline_venue": venue
+            "kline_venue": venue,
+            "vpin": {
+                "vpin_pct": 25.0,
+                "toxicity_status": "BENIGN_FLOW",
+                "directional_bias": "NEUTRAL",
+                "is_toxic": False,
+                "vpin_raw": 0.25,
+                "dir_net": 0.0
+            },
+            "vpin_pct": 25.0,
+            "vpin_status": "BENIGN_FLOW",
+            "vpin_bias": "NEUTRAL",
+            "is_toxic": False
         }
 
     latest = klines[-1]
@@ -555,8 +573,15 @@ def compute_volume_pressure_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
     sell_vol = float(latest.get("taker_sell_volume", 0.0))
 
     if buy_vol == 0.0 and sell_vol == 0.0 and vol > 0.0:
-        buy_vol = vol * 0.5
-        sell_vol = vol * 0.5
+        o = float(latest.get("open", 0.0))
+        c = float(latest.get("close", 0.0))
+        h = float(latest.get("high", 0.0))
+        l = float(latest.get("low", 0.0))
+        rng = max(0.0001, h - l)
+        ratio = 0.5 + 0.4 * ((c - o) / rng) if c >= o else 0.5 - 0.4 * ((o - c) / rng)
+        ratio = max(0.08, min(0.92, ratio))
+        buy_vol = vol * ratio
+        sell_vol = vol * (1.0 - ratio)
 
     total_vol = buy_vol + sell_vol
     if total_vol > 0.0:
@@ -575,6 +600,54 @@ def compute_volume_pressure_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
     else:
         dominance = "BALANCED"
 
+    # Dynamic VPIN across rolling klines (last 20 bars)
+    bars_for_vpin = klines[-20:]
+    denom = 0.0
+    abs_imb = 0.0
+    dir_imb = 0.0
+    for k in bars_for_vpin:
+        b = float(k.get("taker_buy_volume", 0.0))
+        s = float(k.get("taker_sell_volume", 0.0))
+        v = float(k.get("volume", 0.0))
+        if b == 0.0 and s == 0.0 and v > 0.0:
+            ko = float(k.get("open", 0.0))
+            kc = float(k.get("close", 0.0))
+            kh = float(k.get("high", 0.0))
+            kl_low = float(k.get("low", 0.0))
+            krng = max(0.0001, kh - kl_low)
+            kratio = 0.5 + 0.4 * ((kc - ko) / krng) if kc >= ko else 0.5 - 0.4 * ((ko - kc) / krng)
+            kratio = max(0.08, min(0.92, kratio))
+            b = v * kratio
+            s = v * (1.0 - kratio)
+        tot_k = b + s
+        denom += tot_k
+        abs_imb += abs(b - s)
+        dir_imb += (b - s)
+
+    if denom > 0:
+        vpin_raw = min(1.0, max(0.0, abs_imb / denom))
+        dir_net = max(-1.0, min(1.0, dir_imb / denom))
+    else:
+        vpin_raw = 0.25
+        dir_net = 0.0
+    vpin_pct = round(vpin_raw * 100.0, 1)
+
+    if vpin_raw >= 0.70 and dir_net >= 0.20:
+        v_status = "TOXIC_BUY_RUNAWAY"
+        v_bias = "BULLISH"
+    elif vpin_raw >= 0.70 and dir_net <= -0.20:
+        v_status = "TOXIC_SELL_CASCADE"
+        v_bias = "BEARISH"
+    elif vpin_raw >= 0.65:
+        v_status = "HIGH_TOXICITY_CHURN"
+        v_bias = "NEUTRAL"
+    elif vpin_raw >= 0.40:
+        v_status = "MODERATE_FLOW"
+        v_bias = "BULLISH" if dir_net > 0 else ("BEARISH" if dir_net < 0 else "NEUTRAL")
+    else:
+        v_status = "BENIGN_FLOW"
+        v_bias = "NEUTRAL"
+
     return {
         "timeframe": tf,
         "buy_volume": round(buy_vol, 4),
@@ -583,8 +656,26 @@ def compute_volume_pressure_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
         "buy_volume_pct": buy_pct,
         "sell_volume_pct": sell_pct,
         "dominance_status": dominance,
+        "buy_pct": buy_pct,
+        "sell_pct": sell_pct,
+        "buy_vol": round(buy_vol, 4),
+        "sell_vol": round(sell_vol, 4),
+        "net_delta": net_delta,
+        "dominance": dominance,
         "total_volume": round(total_vol, 4),
-        "kline_venue": venue
+        "kline_venue": venue,
+        "vpin": {
+            "vpin_pct": vpin_pct,
+            "toxicity_status": v_status,
+            "directional_bias": v_bias,
+            "is_toxic": vpin_raw >= 0.70,
+            "vpin_raw": round(vpin_raw, 3),
+            "dir_net": round(dir_net, 3)
+        },
+        "vpin_pct": vpin_pct,
+        "vpin_status": v_status,
+        "vpin_bias": v_bias,
+        "is_toxic": vpin_raw >= 0.70
     }
 
 # -------------------------------------------------------------------------
@@ -867,7 +958,22 @@ def fetch_all_volume_pressures(symbol: str = "SOLUSDT") -> Dict[str, Any]:
                     "buy_volume": 0.0, "sell_volume": 0.0,
                     "net_volume_delta": 0.0,
                     "buy_volume_pct": 50.0, "sell_volume_pct": 50.0,
-                    "dominance_status": "BALANCED"
+                    "dominance_status": "BALANCED",
+                    "buy_pct": 50.0, "sell_pct": 50.0,
+                    "buy_vol": 0.0, "sell_vol": 0.0,
+                    "net_delta": 0.0, "dominance": "BALANCED",
+                    "vpin": {
+                        "vpin_pct": 25.0,
+                        "toxicity_status": "BENIGN_FLOW",
+                        "directional_bias": "NEUTRAL",
+                        "is_toxic": False,
+                        "vpin_raw": 0.25,
+                        "dir_net": 0.0
+                    },
+                    "vpin_pct": 25.0,
+                    "vpin_status": "BENIGN_FLOW",
+                    "vpin_bias": "NEUTRAL",
+                    "is_toxic": False
                 }
     res["selected"] = "1m"
     return res
