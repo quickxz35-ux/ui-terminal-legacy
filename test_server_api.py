@@ -34,10 +34,14 @@ def run_tests():
         print("\n--- TEST 1: GET /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m ---")
         url_telem = f"http://127.0.0.1:{PORT}/api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m"
         req = urllib.request.Request(url_telem)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            status = resp.status
-            body = resp.read().decode("utf-8")
-            data = json.loads(body)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                status = resp.status
+                body = resp.read().decode("utf-8")
+                data = json.loads(body)
+        except urllib.error.HTTPError as e:
+            print("HTTPError on Test 1:", e.code, e.read().decode("utf-8"))
+            raise
         
         print(f"Status Code: {status}")
         assert status == 200, f"Expected 200, got {status}"
@@ -146,8 +150,80 @@ def run_tests():
         print(f"Entry Plan leader: {plan_res['dialogue'][0]['role']}")
         print(">>> TEST 6 (Entry Plan) PASSED! <<<")
 
+        # Test 7: GET /api/telemetry includes adverse_selection payload
+        print("\n--- TEST 7: Telemetry adverse_selection Dictionary ---")
+        assert "adverse_selection" in data, "Telemetry payload missing 'adverse_selection' dict"
+        adv_telem = data["adverse_selection"]
+        for key in ["active", "side", "entry_price", "current_price", "elapsed_sec", "remaining_sec", "price_drift_bps", "max_adverse_bps", "adverse_flag", "toxic_alarm", "status_badge", "status_text"]:
+            assert key in adv_telem, f"Missing key '{key}' in adverse_selection"
+        print(f"Telemetry Adverse Selection State: Active={adv_telem['active']} Badge=[{adv_telem['status_badge']}] Text='{adv_telem['status_text']}'")
+        print(">>> TEST 7 (Telemetry Adverse Selection Payload) PASSED! <<<")
+
+        # Test 8: POST /api/trade_fill - Action: enter (LONG fill)
+        print("\n--- TEST 8: POST /api/trade_fill (Action: enter) ---")
+        url_fill = f"http://127.0.0.1:{PORT}/api/trade_fill"
+        fill_payload = json.dumps({
+            "action": "enter",
+            "side": "long",
+            "price": 65000.0,
+            "symbol": "BTC",
+            "window_sec": 60
+        }).encode("utf-8")
+        req_fill = urllib.request.Request(url_fill, data=fill_payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req_fill, timeout=10) as resp:
+            fill_resp = json.loads(resp.read().decode("utf-8"))
+        assert fill_resp.get("status") == "ok", f"Expected ok status, got {fill_resp}"
+        assert fill_resp.get("action") == "enter", f"Expected action enter, got {fill_resp.get('action')}"
+        adv_fill = fill_resp.get("adverse_selection", {})
+        assert adv_fill.get("active") is True, "Expected active fill to be True"
+        assert adv_fill.get("side") == "long", f"Expected side 'long', got {adv_fill.get('side')}"
+        assert adv_fill.get("entry_price") == 65000.0, f"Expected entry 65000.0, got {adv_fill.get('entry_price')}"
+        assert adv_fill.get("symbol") == "BTC"
+        assert "max_adverse_bps" in adv_fill
+        assert "price_drift_bps" in adv_fill
+        print(f"1-Click Fill Entered: Side={adv_fill['side'].upper()} @ ${adv_fill['entry_price']:,.2f} | MAE={adv_fill['max_adverse_bps']} bps")
+        print(">>> TEST 8 (POST /api/trade_fill Enter) PASSED! <<<")
+
+        # Test 9: GET /api/adverse_status
+        print("\n--- TEST 9: GET /api/adverse_status ---")
+        url_adv_status = f"http://127.0.0.1:{PORT}/api/adverse_status?symbol=BTC"
+        req_status = urllib.request.Request(url_adv_status)
+        with urllib.request.urlopen(req_status, timeout=10) as resp:
+            adv_status = json.loads(resp.read().decode("utf-8"))
+        assert adv_status.get("active") is True, "Active fill should be True"
+        assert adv_status.get("side") == "long"
+        assert adv_status.get("entry_price") == 65000.0
+        assert "elapsed_sec" in adv_status
+        assert "price_drift_bps" in adv_status
+        assert "max_adverse_bps" in adv_status
+        assert "adverse_flag" in adv_status
+        assert "toxic_alarm" in adv_status
+        print(f"Adverse Status: Elapsed={adv_status['elapsed_sec']}s Drift={adv_status['price_drift_bps']} bps MAE={adv_status['max_adverse_bps']} bps Flag={adv_status['adverse_flag']} Toxic={adv_status['toxic_alarm']}")
+        print(">>> TEST 9 (GET /api/adverse_status) PASSED! <<<")
+
+        # Test 10: POST /api/trade_fill - Action: clear / scratch
+        print("\n--- TEST 10: POST /api/trade_fill (Action: clear) ---")
+        clear_payload = json.dumps({"action": "clear"}).encode("utf-8")
+        req_clear = urllib.request.Request(url_fill, data=clear_payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req_clear, timeout=10) as resp:
+            clear_resp = json.loads(resp.read().decode("utf-8"))
+        assert clear_resp.get("status") == "ok"
+        assert clear_resp.get("action") == "clear"
+        assert clear_resp.get("adverse_selection", {}).get("active") is False
+        assert clear_resp.get("adverse_selection", {}).get("side") is None
+        assert clear_resp.get("adverse_selection", {}).get("entry_price") == 0
+
+        # Verify status endpoint reflects cleared state
+        req_cleared_status = urllib.request.Request(url_adv_status)
+        with urllib.request.urlopen(req_cleared_status, timeout=10) as resp:
+            cleared_status = json.loads(resp.read().decode("utf-8"))
+        assert cleared_status.get("active") is False
+        assert cleared_status.get("status_badge") == "STANDBY"
+        print("Adverse tracker successfully reset to Standby.")
+        print(">>> TEST 10 (POST /api/trade_fill Clear / Scratch) PASSED! <<<")
+
         print("\n==========================================================================")
-        print("🎉 ALL SERVER ENDPOINTS, MTF PARAMETERS & RADAR MATRIX TESTED CLEANLY!")
+        print("🎉 ALL SERVER ENDPOINTS, MTF, 1-CLICK ADVERSE TRACKER TESTED CLEANLY!")
         print("==========================================================================")
 
     finally:

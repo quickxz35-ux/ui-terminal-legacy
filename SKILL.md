@@ -67,3 +67,31 @@ python war_room_debate.py --symbol BTCUSDT
 - **Top Trader vs Retail Positioning**: Contrasts Binance Top Trader positioning with retail sentiment to prevent crowd traps.
 - **Hyperliquid Lead-Lag Lead**: Quantifies perp premium and velocity leads between Hyperliquid and Binance.
 - **Bookmap Resting Walls**: Live detection of $\ge \$300\text{k}-\$1\text{M}$ resting limit walls to lean on for stop-loss protection.
+
+---
+
+## 4. 1-Click Post-Fill Adverse Selection Tracker & Cockpit Controls
+
+Designed around the **Zero-Drawdown Entry Doctrine**: in institutional crypto futures scalping, sitting through adverse excursion indicates that resting liquidity failed to absorb aggressive aggressors. A valid scalp should defend entry immediately within 3 to 10 seconds.
+
+### Control Panel & Cockpit HUD
+- **`[⚡ LONG FILL]`**: Instantly records long execution at live price and starts 60-second markout countdown.
+- **`[⚡ SHORT FILL]`**: Instantly records short execution at live price and starts 60-second markout countdown.
+- **`[✕ SCRATCH / EXIT]`**: Clears active fill, logs scratch event, and resets cockpit to Standby.
+- **`[🔊 AUDIO ON / MUTED]`**: Toggles built-in Web Audio API synthesizer for instant acoustic telemetry.
+
+### Visual & Audio Alert States
+| State | Trigger Threshold | Visual Display | Audio Cue |
+| :--- | :--- | :--- | :--- |
+| **🛡️ DEFENDED** | $\text{Adverse Drift} \le 1.0\text{ bps}$ | Glowing green badge (`#00e676`) | Soft confirmation chime (587Hz $\rightarrow$ 880Hz) |
+| **⚠️ NOISE BAND** | $1.0\text{ bps} < \text{Adverse Drift} \le 6.0\text{ bps}$ | Amber warning badge (`#f59e0b`) | Silent monitoring |
+| **🚨 TOXIC ALARM** | $\text{Adverse Drift} > 6.0\text{ bps}$ | Pulsing red alarm badge (`#ff1744`) + `alarm-pulse` | High-frequency two-tone emergency siren (880Hz $\rightarrow$ 440Hz sweep) |
+
+### REST Endpoints
+- **`POST /api/trade_fill`**:
+  - Enter: `{"action": "enter", "side": "long"|"short", "price": 82850.0, "symbol": "BTC", "window_sec": 60}`
+  - Scratch: `{"action": "clear"}`
+- **`GET /api/adverse_status?symbol=BTC`**:
+  - Returns `{ active, side, entry_price, current_price, elapsed_sec, remaining_sec, price_drift_bps, max_adverse_bps, adverse_flag, toxic_alarm, status_badge, status_text }`.
+- **`GET /api/telemetry`**:
+  - Returns `adverse_selection` dictionary embedded in the live 1.5s stream.

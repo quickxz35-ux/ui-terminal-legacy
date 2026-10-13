@@ -21,6 +21,10 @@
     .alert-row{animation:alertSlide .3s ease forwards;}
     @keyframes redPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,23,68,.5)}70%{box-shadow:0 0 0 8px rgba(255,23,68,0)}}
     .alarm-pulse{animation:redPulse 1.2s infinite;}
+    @keyframes sirenPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,23,68,.7);background-color:rgba(255,23,68,.25)}50%{box-shadow:0 0 0 12px rgba(255,23,68,0);background-color:rgba(255,23,68,.45)}}
+    .siren-active{animation:sirenPulse .9s infinite ease-in-out;border-color:#ff1744!important;}
+    .defended-glow{box-shadow:0 0 14px rgba(0,230,118,.25);border-color:rgba(0,230,118,.6)!important;}
+    .drift-glow{box-shadow:0 0 14px rgba(245,158,11,.25);border-color:rgba(245,158,11,.6)!important;}
   </style>
 </head>
 <body class="bg-[#000000] antialiased text-[#f4f4f5]">
@@ -60,6 +64,96 @@
         <span class="font-mono text-[#00e5ff] font-bold">1.5s Stream</span>
         <span class="text-gray-400">• Binance • Bybit • HL</span>
       </span>
+    </div>
+  </div>
+
+  <!-- ===== 1-CLICK POST-FILL ADVERSE SELECTION TRACKER & COCKPIT CONTROL ===== -->
+  <div id="markoutContainer" class="bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3 sm:p-3.5 shadow-2xl transition-all duration-300">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-2.5 pb-2.5 border-b border-[#18181b]">
+      <!-- Title & 60s Timer Badge -->
+      <div class="flex items-center gap-3">
+        <span class="text-xl">🎯</span>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs sm:text-sm font-black tracking-widest uppercase text-white">1-CLICK POST-FILL ADVERSE SELECTION TRACKER</span>
+            <span id="markoutTimerBadge" class="text-[11px] font-mono font-black px-2 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a]">STANDBY (60s WINDOW)</span>
+          </div>
+          <div class="text-[11px] text-gray-400 font-medium">Zero-drawdown defense • Post-fill markout drift • Toxic knife bail-out alarm</div>
+        </div>
+      </div>
+
+      <!-- 1-Click Fill & Markout Control Panel -->
+      <div class="flex items-center gap-2">
+        <button onclick="handleFillAction('long')" id="btnLongFill" class="px-3.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-800 text-[#00e676] hover:text-white border border-[#00e676]/60 font-black text-xs sm:text-sm tracking-wide transition-all shadow-lg active:scale-95 flex items-center gap-1.5 cursor-pointer">
+          <span>⚡</span> <span>LONG FILL</span>
+        </button>
+        <button onclick="handleFillAction('short')" id="btnShortFill" class="px-3.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-800 text-[#ff1744] hover:text-white border border-[#ff1744]/60 font-black text-xs sm:text-sm tracking-wide transition-all shadow-lg active:scale-95 flex items-center gap-1.5 cursor-pointer">
+          <span>⚡</span> <span>SHORT FILL</span>
+        </button>
+        <button onclick="handleFillAction('clear')" id="btnScratchFill" class="px-3 py-1.5 rounded-lg bg-[#18181b] hover:bg-[#27272a] text-gray-300 hover:text-white border border-[#27272a] font-bold text-xs sm:text-sm tracking-wide transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer">
+          <span>✕</span> <span>SCRATCH / EXIT</span>
+        </button>
+        <!-- Audio Siren Toggle -->
+        <button onclick="toggleAudioAlarm()" id="btnAudioToggle" class="px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#27272a] text-xs font-mono text-[#00e5ff] hover:border-[#00e5ff] transition-all flex items-center gap-1 cursor-pointer" title="Toggle audio alert siren">
+          <span id="audioIcon">🔊</span> <span id="audioStatus">AUDIO ON</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Adverse Selection Markout HUD Card Grid -->
+    <div class="grid grid-cols-12 gap-2.5 items-stretch">
+      <!-- HUD Card 1: Entry & Live Price -->
+      <div class="col-span-6 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between">
+        <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
+          <span>ENTRY &amp; LIVE PRICE</span>
+          <span id="markoutSideBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400">FLAT</span>
+        </div>
+        <div class="flex items-baseline gap-2 mt-1">
+          <span id="markoutEntryPx" class="text-lg sm:text-xl font-black font-mono text-white">$—</span>
+          <span id="markoutCurrentPx" class="text-xs sm:text-sm font-mono text-gray-400">Live: $—</span>
+        </div>
+        <div class="text-[10px] text-gray-400 font-mono mt-0.5" id="markoutSymbolTag">Asset: BTCUSDT</div>
+      </div>
+
+      <!-- HUD Card 2: Live PnL (bps and $) -->
+      <div class="col-span-6 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between">
+        <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
+          <span>LIVE DRIFT / PNL</span>
+          <span id="markoutPnlBpsBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400">0.0 bps</span>
+        </div>
+        <div class="flex items-baseline gap-2 mt-1">
+          <span id="markoutPnlBps" class="text-lg sm:text-xl font-black font-mono text-gray-300">0.0 <span class="text-xs font-normal">bps</span></span>
+          <span id="markoutPnlUsd" class="text-xs sm:text-sm font-mono font-bold text-gray-400">$0.00</span>
+        </div>
+        <div class="text-[10px] text-gray-400 font-mono mt-0.5">Post-fill markout trajectory</div>
+      </div>
+
+      <!-- HUD Card 3: Max Adverse Excursion (MAE) -->
+      <div class="col-span-6 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between">
+        <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
+          <span>MAX ADVERSE EXCURSION</span>
+          <span class="text-[9px] font-mono text-gray-400">MAE CAP: 6.0 bps</span>
+        </div>
+        <div class="flex items-baseline gap-2 mt-1">
+          <span id="markoutMaeBps" class="text-lg sm:text-xl font-black font-mono text-[#00e676]">0.0 <span class="text-xs font-normal">bps</span></span>
+          <span id="markoutMaeStatus" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">ZERO MAE</span>
+        </div>
+        <div class="text-[10px] text-gray-400 font-mono mt-0.5">Worst adverse drawdown in 60s</div>
+      </div>
+
+      <!-- HUD Card 4: Dynamic Visual Alert State Banner -->
+      <div id="markoutStatusCard" class="col-span-12 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between transition-all">
+        <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
+          <span>ADVERSE SELECTION STATUS</span>
+          <span id="markoutElapsedSec" class="text-[10px] font-mono text-[#00e5ff] font-bold">0.0s / 60s</span>
+        </div>
+        <div id="markoutStatusText" class="text-xs sm:text-sm font-black tracking-tight mt-1 text-gray-300">
+          🛡️ STANDBY (No Active Fill)
+        </div>
+        <div id="markoutSubAction" class="text-[10px] text-gray-400 font-medium mt-0.5">
+          Click LONG or SHORT on fill execution
+        </div>
+      </div>
     </div>
   </div>
 
@@ -421,6 +515,365 @@ function switchCoin(val) {
 </script>
 
 <script>
+// ============================================================
+// 1-CLICK POST-FILL ADVERSE SELECTION TRACKER & AUDIO SYNTH
+// ============================================================
+let adverseSelectionState = null;
+let audioAlarmEnabled = true;
+let audioCtx = null;
+let lastSirenTime = 0;
+
+function getAudioContext() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      audioCtx = new AudioContextClass();
+    }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  return audioCtx;
+}
+
+function toggleAudioAlarm() {
+  audioAlarmEnabled = !audioAlarmEnabled;
+  const icon = document.getElementById('audioIcon');
+  const status = document.getElementById('audioStatus');
+  const btn = document.getElementById('btnAudioToggle');
+  if (audioAlarmEnabled) {
+    getAudioContext();
+    if (icon) icon.textContent = '🔊';
+    if (status) status.textContent = 'AUDIO ON';
+    if (btn) {
+      btn.className = 'px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#00e5ff] text-xs font-mono text-[#00e5ff] hover:border-[#00e5ff] transition-all flex items-center gap-1 cursor-pointer';
+    }
+  } else {
+    if (icon) icon.textContent = '🔇';
+    if (status) status.textContent = 'MUTED';
+    if (btn) {
+      btn.className = 'px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#27272a] text-xs font-mono text-gray-500 hover:border-gray-400 transition-all flex items-center gap-1 cursor-pointer';
+    }
+  }
+}
+
+function playToxicSiren() {
+  if (!audioAlarmEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.22);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.44);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.45);
+  } catch(e) {
+    console.warn('Audio siren error:', e);
+  }
+}
+
+function playDefendedChime() {
+  if (!audioAlarmEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, now); // D5
+    osc.frequency.setValueAtTime(880.0, now + 0.12); // A5
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.35);
+  } catch(e) {
+    console.warn('Defended chime error:', e);
+  }
+}
+
+function triggerToxicSirenThrottled() {
+  const now = Date.now();
+  if (now - lastSirenTime > 2500) {
+    lastSirenTime = now;
+    playToxicSiren();
+  }
+}
+
+async function handleFillAction(action) {
+  try {
+    getAudioContext(); // Unlock audio on user click
+    if (action === 'long' || action === 'short') {
+      const payload = {
+        action: 'enter',
+        side: action,
+        price: latestPrice > 0 ? latestPrice : (prevPrice > 0 ? prevPrice : null),
+        symbol: currentCoin,
+        window_sec: 60
+      };
+      const res = await fetch('/api/trade_fill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.adverse_selection) {
+          renderAdverseSelectionHUD(data.adverse_selection);
+        }
+        playDefendedChime();
+      }
+    } else if (action === 'clear') {
+      const res = await fetch('/api/trade_fill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear' })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.adverse_selection) {
+          renderAdverseSelectionHUD(data.adverse_selection);
+        }
+      }
+    }
+    // Poll telemetry immediately to refresh HUD and live alerts
+    pollTelemetry();
+  } catch (err) {
+    console.error('Fill action failed:', err);
+  }
+}
+
+function renderAdverseSelectionHUD(adv) {
+  if (!adv) {
+    adv = {
+      active: false,
+      side: null,
+      entry_price: 0,
+      current_price: latestPrice,
+      symbol: currentCoin,
+      elapsed_sec: 0,
+      remaining_sec: 0,
+      window_sec: 60,
+      price_drift_bps: 0.0,
+      pnl_usd: 0.0,
+      max_adverse_bps: 0.0,
+      adverse_flag: false,
+      toxic_alarm: false,
+      status_badge: 'STANDBY',
+      status_text: '🛡️ STANDBY (No Active Fill)'
+    };
+  }
+  adverseSelectionState = adv;
+
+  const timerBadge = document.getElementById('markoutTimerBadge');
+  const sideBadge = document.getElementById('markoutSideBadge');
+  const entryPx = document.getElementById('markoutEntryPx');
+  const currentPx = document.getElementById('markoutCurrentPx');
+  const symTag = document.getElementById('markoutSymbolTag');
+  const pnlBps = document.getElementById('markoutPnlBps');
+  const pnlBpsBadge = document.getElementById('markoutPnlBpsBadge');
+  const pnlUsd = document.getElementById('markoutPnlUsd');
+  const maeBps = document.getElementById('markoutMaeBps');
+  const maeStatus = document.getElementById('markoutMaeStatus');
+  const elapsedSec = document.getElementById('markoutElapsedSec');
+  const statusCard = document.getElementById('markoutStatusCard');
+  const statusText = document.getElementById('markoutStatusText');
+  const subAction = document.getElementById('markoutSubAction');
+  const btnLong = document.getElementById('btnLongFill');
+  const btnShort = document.getElementById('btnShortFill');
+
+  const livePx = adv.current_price > 0 ? adv.current_price : latestPrice;
+  if (currentPx) currentPx.textContent = 'Live: $' + formatPrice(livePx);
+  if (symTag) symTag.textContent = 'Asset: ' + (adv.symbol || currentCoin) + 'USDT';
+
+  if (!adv.active) {
+    if (timerBadge) {
+      timerBadge.textContent = 'STANDBY (60s WINDOW)';
+      timerBadge.className = 'text-[11px] font-mono font-black px-2 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a]';
+    }
+    if (sideBadge) {
+      sideBadge.textContent = 'FLAT';
+      sideBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400';
+    }
+    if (entryPx) {
+      entryPx.textContent = '$—';
+      entryPx.className = 'text-lg sm:text-xl font-black font-mono text-white';
+    }
+    if (pnlBps) {
+      pnlBps.innerHTML = '0.0 <span class="text-xs font-normal">bps</span>';
+      pnlBps.className = 'text-lg sm:text-xl font-black font-mono text-gray-400';
+    }
+    if (pnlBpsBadge) {
+      pnlBpsBadge.textContent = '0.0 bps';
+      pnlBpsBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400';
+    }
+    if (pnlUsd) {
+      pnlUsd.textContent = '$0.00';
+      pnlUsd.className = 'text-xs sm:text-sm font-mono font-bold text-gray-400';
+    }
+    if (maeBps) {
+      maeBps.innerHTML = '0.0 <span class="text-xs font-normal">bps</span>';
+      maeBps.className = 'text-lg sm:text-xl font-black font-mono text-[#00e676]';
+    }
+    if (maeStatus) {
+      maeStatus.textContent = 'ZERO MAE';
+      maeStatus.className = 'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800';
+    }
+    if (elapsedSec) elapsedSec.textContent = '0.0s / 60s';
+    if (statusCard) {
+      statusCard.className = 'col-span-12 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between transition-all';
+    }
+    if (statusText) {
+      statusText.textContent = '🛡️ STANDBY (No Active Fill)';
+      statusText.className = 'text-xs sm:text-sm font-black tracking-tight mt-1 text-gray-300';
+    }
+    if (subAction) {
+      subAction.textContent = 'Click LONG or SHORT on fill execution';
+      subAction.className = 'text-[10px] text-gray-400 font-medium mt-0.5';
+    }
+    if (btnLong) btnLong.classList.remove('ring-2', 'ring-[#00e676]');
+    if (btnShort) btnShort.classList.remove('ring-2', 'ring-[#ff1744]');
+    return;
+  }
+
+  // Active Fill State
+  const isLong = adv.side === 'long';
+  if (btnLong) {
+    if (isLong) btnLong.classList.add('ring-2', 'ring-[#00e676]');
+    else btnLong.classList.remove('ring-2', 'ring-[#00e676]');
+  }
+  if (btnShort) {
+    if (!isLong) btnShort.classList.add('ring-2', 'ring-[#ff1744]');
+    else btnShort.classList.remove('ring-2', 'ring-[#ff1744]');
+  }
+
+  // Side Badge
+  if (sideBadge) {
+    sideBadge.textContent = isLong ? '⚡ LONG FILL' : '⚡ SHORT FILL';
+    sideBadge.className = isLong 
+      ? 'text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
+      : 'text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800';
+  }
+
+  // Entry Price
+  if (entryPx) {
+    entryPx.textContent = '$' + formatPrice(adv.entry_price);
+    entryPx.className = isLong ? 'text-lg sm:text-xl font-black font-mono text-[#00e676]' : 'text-lg sm:text-xl font-black font-mono text-[#ff1744]';
+  }
+
+  // Timer Badge
+  if (timerBadge) {
+    if (adv.elapsed_sec >= adv.window_sec) {
+      timerBadge.textContent = `⏱️ 60s MARKOUT COMPLETED (${adv.elapsed_sec}s)`;
+      timerBadge.className = 'text-[11px] font-mono font-black px-2 py-0.5 rounded bg-zinc-900 text-yellow-400 border border-yellow-800';
+    } else {
+      timerBadge.textContent = `⏱️ ${adv.remaining_sec}s REMAINING (${adv.elapsed_sec}s ELAPSED)`;
+      timerBadge.className = 'text-[11px] font-mono font-black px-2 py-0.5 rounded bg-cyan-950 text-[#00e5ff] border border-cyan-800';
+    }
+  }
+
+  // Elapsed Seconds Counter
+  if (elapsedSec) {
+    elapsedSec.textContent = `${adv.elapsed_sec}s / ${adv.window_sec}s`;
+  }
+
+  // Live PnL (bps and $)
+  const pnlVal = adv.price_drift_bps || 0.0;
+  const isPnlPositive = pnlVal >= 0;
+  if (pnlBps) {
+    const sign = pnlVal > 0 ? '+' : '';
+    pnlBps.innerHTML = `${sign}${pnlVal.toFixed(1)} <span class="text-xs font-normal">bps</span>`;
+    pnlBps.className = `text-lg sm:text-xl font-black font-mono ${isPnlPositive ? 'text-[#00e676]' : (pnlVal < -6.0 ? 'text-[#ff1744]' : 'text-yellow-400')}`;
+  }
+  if (pnlBpsBadge) {
+    const sign = pnlVal > 0 ? '+' : '';
+    pnlBpsBadge.textContent = `${sign}${pnlVal.toFixed(1)} bps`;
+    pnlBpsBadge.className = isPnlPositive 
+      ? 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
+      : (pnlVal < -6.0 
+         ? 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800 alarm-pulse'
+         : 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-950 text-amber-400 border border-amber-800');
+  }
+  if (pnlUsd) {
+    const sign = adv.pnl_usd >= 0 ? '+' : '-';
+    pnlUsd.textContent = sign + '$' + Math.abs(adv.pnl_usd || 0).toFixed(2);
+    pnlUsd.className = `text-xs sm:text-sm font-mono font-bold ${isPnlPositive ? 'text-[#00e676]' : (pnlVal < -6.0 ? 'text-[#ff1744]' : 'text-yellow-400')}`;
+  }
+
+  // Max Adverse Excursion (MAE)
+  const maeVal = adv.max_adverse_bps || 0.0;
+  if (maeBps) {
+    maeBps.innerHTML = `-${maeVal.toFixed(1)} <span class="text-xs font-normal">bps</span>`;
+    maeBps.className = `text-lg sm:text-xl font-black font-mono ${maeVal <= 1.0 ? 'text-[#00e676]' : (maeVal <= 6.0 ? 'text-yellow-400' : 'text-[#ff1744]')}`;
+  }
+  if (maeStatus) {
+    if (maeVal <= 1.0) {
+      maeStatus.textContent = 'ZERO MAE';
+      maeStatus.className = 'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800';
+    } else if (maeVal <= 6.0) {
+      maeStatus.textContent = 'NOISE BAND';
+      maeStatus.className = 'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800';
+    } else {
+      maeStatus.textContent = 'TOXIC MAE';
+      maeStatus.className = 'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800 alarm-pulse';
+    }
+  }
+
+  // Dynamic visual alert state:
+  // Green: 🛡️ FILL DEFENDED (Zero adverse drift)
+  // Yellow: ⚠️ MONITORING DRIFT (Within noise band)
+  // Red Flashing Alarm: 🚨 ADVERSE SELECTION — BAIL OUT (Toxic orderflow / knife detected)
+  if (adv.toxic_alarm) {
+    if (statusCard) {
+      statusCard.className = 'col-span-12 sm:col-span-3 bg-rose-950/70 border border-[#ff1744] rounded-lg p-2.5 flex flex-col justify-between siren-active shadow-2xl';
+    }
+    if (statusText) {
+      statusText.textContent = adv.status_text || '🚨 ADVERSE SELECTION — BAIL OUT (Toxic orderflow / knife detected)';
+      statusText.className = 'text-xs sm:text-sm font-black tracking-tight mt-1 text-[#ff1744]';
+    }
+    if (subAction) {
+      subAction.textContent = 'Bail out immediately: Aggressive aggressor knife blew through defensive walls';
+      subAction.className = 'text-[10px] text-rose-300 font-bold mt-0.5';
+    }
+    triggerToxicSirenThrottled();
+  } else if (adv.adverse_flag || adv.status_badge === 'NOISE_BAND') {
+    if (statusCard) {
+      statusCard.className = 'col-span-12 sm:col-span-3 bg-amber-950/40 border border-[#f59e0b]/70 rounded-lg p-2.5 flex flex-col justify-between drift-glow shadow-md';
+    }
+    if (statusText) {
+      statusText.textContent = adv.status_text || '⚠️ MONITORING DRIFT (Within noise band)';
+      statusText.className = 'text-xs sm:text-sm font-black tracking-tight mt-1 text-[#f59e0b]';
+    }
+    if (subAction) {
+      subAction.textContent = 'Sub-6.0 bps normal spread noise. Watch resting wall reload.';
+      subAction.className = 'text-[10px] text-amber-300 font-medium mt-0.5';
+    }
+  } else {
+    // Green: FILL DEFENDED
+    if (statusCard) {
+      statusCard.className = 'col-span-12 sm:col-span-3 bg-emerald-950/40 border border-[#00e676]/70 rounded-lg p-2.5 flex flex-col justify-between defended-glow shadow-md';
+    }
+    if (statusText) {
+      statusText.textContent = adv.status_text || '🛡️ FILL DEFENDED (Zero adverse drift)';
+      statusText.className = 'text-xs sm:text-sm font-black tracking-tight mt-1 text-[#00e676]';
+    }
+    if (subAction) {
+      subAction.textContent = 'Zero adverse excursion. Institutional limit wall holding firmly.';
+      subAction.className = 'text-[10px] text-emerald-300 font-medium mt-0.5';
+    }
+  }
+}
+
 // ============================================================
 // MICROSTRUCTURE CARD RENDERERS
 // ============================================================
@@ -1220,6 +1673,11 @@ async function pollTelemetry() {
     // --- Alerts ---
     renderAlerts(d.recent_alerts);
 
+    // --- Adverse Selection Markout HUD ---
+    if (d.adverse_selection) {
+      renderAdverseSelectionHUD(d.adverse_selection);
+    }
+
   } catch(e) {
     console.warn('Poll error:', e);
   }
@@ -1229,6 +1687,7 @@ async function pollTelemetry() {
 document.addEventListener('DOMContentLoaded', () => {
   renderGameplan(null);
   renderRadar(null);
+  renderAdverseSelectionHUD(null);
   pollTelemetry();
   setInterval(pollTelemetry, 1500);
 });

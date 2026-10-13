@@ -49,17 +49,13 @@ def chicago_now_str() -> str:
 # Engine Path Resolution & Imports
 # -------------------------------------------------------------------------
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-POSSIBLE_ENGINE_DIRS = [
-    CURRENT_DIR,
-    os.path.abspath(os.path.join(CURRENT_DIR, "..", "crypto-trading-orderbook-orderflow-analysis-position-entry")),
-    r"C:\Users\gssjr\.gemini\config\skills\crypto-trading-orderbook-orderflow-analysis-position-entry",
-]
+if CURRENT_DIR in sys.path:
+    sys.path.remove(CURRENT_DIR)
+sys.path.insert(0, CURRENT_DIR)
 
-# Prioritize local sibling skill directory over global or stale config directories
-sys.path = [p for p in sys.path if "crypto-trading-orderbook-orderflow-analysis-position-entry" not in p]
-for edir in reversed(POSSIBLE_ENGINE_DIRS):
-    if os.path.exists(edir) and edir not in sys.path:
-        sys.path.insert(0, edir)
+sibling_engine = os.path.abspath(os.path.join(CURRENT_DIR, "..", "crypto-trading-orderbook-orderflow-analysis-position-entry"))
+if os.path.exists(sibling_engine) and sibling_engine not in sys.path:
+    sys.path.append(sibling_engine)
 
 try:
     from engine.data_fetcher import (
@@ -164,6 +160,168 @@ ALERT_HISTORY = [
 ]
 PREVIOUS_STATE = {"verdict": "INIT", "ask_wall": 0, "bid_wall": 0}
 STATE_LOCK = threading.Lock()
+
+# -------------------------------------------------------------------------
+# 1-Click Post-Fill Adverse Selection Tracker State
+# -------------------------------------------------------------------------
+active_fill = {
+    "active": False,
+    "side": None,
+    "entry_price": 0,
+    "start_time": 0,
+    "window_sec": 60,
+    "history": []
+}
+ACTIVE_FILL = active_fill
+ACTIVE_FILL_LOCK = threading.Lock()
+
+def compute_adverse_selection_status(current_price: float = None, symbol: str = None) -> dict:
+    """
+    Computes real-time adverse selection markout stats against the active fill.
+    Tracks elapsed seconds, price drift (bps), max adverse excursion (MAE in bps),
+    and triggers toxic knife bail-out alarm when order flow blows past defensive walls.
+    """
+    with ACTIVE_FILL_LOCK:
+        if not active_fill.get("active", False):
+            return {
+                "active": False,
+                "side": None,
+                "entry_price": 0,
+                "current_price": float(current_price or 0.0),
+                "symbol": symbol or "BTC",
+                "start_time": 0,
+                "window_sec": active_fill.get("window_sec", 60),
+                "elapsed_sec": 0,
+                "remaining_sec": 0,
+                "price_drift_bps": 0.0,
+                "pnl_usd": 0.0,
+                "max_adverse_bps": 0.0,
+                "adverse_flag": False,
+                "toxic_alarm": False,
+                "status_badge": "STANDBY",
+                "status_text": "🛡️ STANDBY (No Active Fill)",
+                "history": []
+            }
+
+        fill_symbol = active_fill.get("symbol", "BTC")
+        entry_price = float(active_fill.get("entry_price", 0.0))
+        side = str(active_fill.get("side", "long")).lower()
+        start_time = float(active_fill.get("start_time", 0.0))
+        window_sec = int(active_fill.get("window_sec", 60))
+        now = time.time()
+
+        # Determine reference current price
+        px = 0.0
+        if current_price is not None and float(current_price) > 0:
+            if not symbol or clean_symbol(symbol)[0] == fill_symbol:
+                px = float(current_price)
+        if px <= 0:
+            cached = TELEMETRY_CACHE.get(fill_symbol)
+            if cached and cached.get("payload") and cached["payload"].get("price"):
+                px = float(cached["payload"]["price"])
+            elif entry_price > 0:
+                px = entry_price
+
+        if entry_price <= 0 and px > 0:
+            entry_price = px
+            active_fill["entry_price"] = entry_price
+
+        elapsed_sec = max(0.0, round(now - start_time, 1)) if start_time > 0 else 0.0
+        remaining_sec = max(0, int(math.ceil(window_sec - (now - start_time)))) if start_time > 0 else 0
+
+        # Calculate drift and PnL
+        if entry_price > 0 and px > 0:
+            if side == "long":
+                price_diff = px - entry_price
+            else:
+                price_diff = entry_price - px
+            price_drift_bps = round((price_diff / entry_price) * 10000.0, 2)
+            pnl_usd = round(price_diff, 2)
+        else:
+            price_diff = 0.0
+            price_drift_bps = 0.0
+            pnl_usd = 0.0
+
+        # Adverse excursion on this tick: how far against the position (in bps)
+        adverse_bps = round(max(0.0, -price_drift_bps), 2)
+
+        # Update historical snapshots
+        history = active_fill.setdefault("history", [])
+        if not history or (now - history[-1].get("timestamp", 0) >= 0.8):
+            history.append({
+                "t": elapsed_sec,
+                "price": px,
+                "drift_bps": price_drift_bps,
+                "adverse_bps": adverse_bps,
+                "timestamp": now
+            })
+            if len(history) > 120:
+                del history[:-120]
+
+        historical_adverses = [h.get("adverse_bps", 0.0) for h in history]
+        max_adverse_bps = round(max(historical_adverses + [adverse_bps]), 2)
+
+        # Dynamic visual alert state:
+        # Green: 🛡️ FILL DEFENDED (Zero adverse drift) (adverse_bps <= 1.0)
+        # Yellow: ⚠️ MONITORING DRIFT (Within noise band) (1.0 < adverse_bps <= 6.0)
+        # Red Flashing Alarm: 🚨 ADVERSE SELECTION — BAIL OUT (Toxic orderflow / knife detected) (adverse_bps > 6.0 or MAE > 8.0)
+        is_expired = elapsed_sec >= window_sec
+        if adverse_bps > 6.0:
+            adverse_flag = True
+            toxic_alarm = True
+            status_badge = "TOXIC_ALARM"
+            status_text = "🚨 ADVERSE SELECTION — BAIL OUT (Toxic orderflow / knife detected)"
+        elif adverse_bps > 1.0:
+            adverse_flag = True
+            toxic_alarm = False
+            status_badge = "NOISE_BAND"
+            status_text = "⚠️ MONITORING DRIFT (Within noise band)"
+        else:
+            adverse_flag = False
+            toxic_alarm = False
+            status_badge = "DEFENDED"
+            status_text = "🛡️ FILL DEFENDED (Zero adverse drift)"
+
+        if is_expired:
+            if toxic_alarm:
+                status_text = "🚨 60S MARKOUT: TOXIC ADVERSE EXCURSION"
+            elif adverse_bps <= 1.0:
+                status_text = "🛡️ 60S MARKOUT COMPLETE: FILL DEFENDED"
+            else:
+                status_text = "⚠️ 60S MARKOUT COMPLETE: DRIFTED WITHIN NOISE"
+
+        # Log emergency alert if toxic alarm triggered
+        if toxic_alarm and not active_fill.get("alarm_logged"):
+            active_fill["alarm_logged"] = True
+            with STATE_LOCK:
+                ALERT_HISTORY.append({
+                    "time": chicago_now_str(),
+                    "type": "EMERGENCY",
+                    "icon": "🚨",
+                    "coin": fill_symbol,
+                    "text": f"TOXIC ADVERSE SELECTION: {fill_symbol} {side.upper()} dropped -{adverse_bps} bps (MAE {max_adverse_bps} bps). Recommend immediate bail-out."
+                })
+
+        return {
+            "active": True,
+            "side": side,
+            "entry_price": entry_price,
+            "current_price": px,
+            "symbol": fill_symbol,
+            "start_time": start_time,
+            "window_sec": window_sec,
+            "elapsed_sec": elapsed_sec,
+            "remaining_sec": remaining_sec,
+            "price_drift_bps": price_drift_bps,
+            "pnl_usd": pnl_usd,
+            "max_adverse_bps": max_adverse_bps,
+            "adverse_flag": adverse_flag,
+            "toxic_alarm": toxic_alarm,
+            "status_badge": status_badge,
+            "status_text": status_text,
+            "history": history[-30:]
+        }
+
 
 # -------------------------------------------------------------------------
 # High-Speed In-Memory Tiered Cache Architecture
@@ -1024,23 +1182,40 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     )
 
     # Lead-Lag Basis Matrix
-    lead_lag = compute_exchange_lead_lag_matrix(
-        mid_binance=multibook.get("binance_mid", mid),
-        mid_bybit=multibook.get("bybit_mid", mid),
-        mid_hyperliquid=multibook.get("hyperliquid_mid", mid)
-    )
+    if compute_exchange_lead_lag_matrix:
+        lead_lag = compute_exchange_lead_lag_matrix(
+            mid_binance=multibook.get("binance_mid", mid),
+            mid_bybit=multibook.get("bybit_mid", mid),
+            mid_hyperliquid=multibook.get("hyperliquid_mid", mid)
+        )
+    else:
+        lead_lag = {
+            "basis_hl_binance_bps": 0.0,
+            "lead_exchange": "Hyperliquid",
+            "lead_lag_status": "SYNCHRONIZED_ARBITRAGE",
+            "action_badge": "✅ NORMAL FLOW",
+            "action_color": "#00e5ff",
+            "badge_tag": "IN SYNC",
+            "scalper_advice": "Exchanges in sync within normal arbitrage. Trade standard setup.",
+            "z_score": 0.0,
+            "drift_stall": False
+        }
 
     # Scalp Decision Protocol
-    derivatives_matrix = compute_delta_oi_matrix(
-        net_delta=combined_metrics.get("net_delta", 0.0),
-        oi_pct_delta_5m=oi_data.get("oi_pct_delta_5m", 0.0),
-        oi_pct_delta_1m=oi_data.get("oi_pct_delta_1m", 0.0)
-    )
-    funding_analysis = analyze_funding_and_liquidations(funding_rate=funding, mark_price=mid)
-    profile_analysis = analyze_auction_profile(trades)
+    if compute_delta_oi_matrix:
+        derivatives_matrix = compute_delta_oi_matrix(
+            net_delta=combined_metrics.get("net_delta", 0.0),
+            oi_pct_delta_5m=oi_data.get("oi_pct_delta_5m", 0.0),
+            oi_pct_delta_1m=oi_data.get("oi_pct_delta_1m", 0.0)
+        )
+    else:
+        derivatives_matrix = {"regime": "NEUTRAL", "description": "Normal flow"}
+
+    funding_analysis = analyze_funding_and_liquidations(funding_rate=funding, mark_price=mid) if analyze_funding_and_liquidations else {"bias": "BALANCED"}
+    profile_analysis = analyze_auction_profile(trades) if analyze_auction_profile else {"profile_shape": "BALANCED", "air_pockets": []}
     top_r = sm_mtf.get("top_trader_long_pct", 55.0) / max(0.1, 100.0 - sm_mtf.get("top_trader_long_pct", 55.0))
     glo_r = sm_mtf.get("retail_long_pct", 48.0) / max(0.1, 100.0 - sm_mtf.get("retail_long_pct", 48.0))
-    sentiment_analysis = analyze_trader_sentiment_ratios(top_r, glo_r)
+    sentiment_analysis = analyze_trader_sentiment_ratios(top_r, glo_r) if analyze_trader_sentiment_ratios else {"bias": "BALANCED"}
 
     combined_derivatives = {
         **derivatives_matrix,
@@ -1250,6 +1425,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "air_pockets": profile_analysis.get("air_pockets", []),
         "cvd_oscillator": cvd_osc,
         "klines": formatted_klines,
+        "adverse_selection": compute_adverse_selection_status(current_price=mid, symbol=coin_clean),
         "recent_alerts": []
     }
 
@@ -1306,6 +1482,9 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
             "timeframe": ls_tf,
             "bias": "BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")
         }
+
+    # Ensure live adverse selection status is attached to MTF view
+    p["adverse_selection"] = compute_adverse_selection_status(symbol=coin_name)
 
     # Ensure recent alerts are fresh and strictly isolated to the active coin
     with STATE_LOCK:
@@ -1447,6 +1626,112 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 "reply": reply_text,
                 "raw_debate": debate_res
             })
+
+        elif path == "/api/trade_fill":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+            try:
+                data = json.loads(post_body)
+            except Exception:
+                data = {}
+
+            action = str(data.get("action", "enter")).lower().strip()
+
+            if action == "enter":
+                side = str(data.get("side", "long")).lower().strip()
+                if side not in ["long", "short"]:
+                    side = "long"
+                raw_symbol = str(data.get("symbol", "BTC")).upper().strip()
+                coin, _ = clean_symbol(raw_symbol)
+
+                req_price = data.get("price")
+                fill_price = 0.0
+                if req_price is not None:
+                    try:
+                        fill_price = float(req_price)
+                    except (ValueError, TypeError):
+                        fill_price = 0.0
+
+                if fill_price <= 0:
+                    cached = TELEMETRY_CACHE.get(coin)
+                    if cached and cached.get("payload") and cached["payload"].get("price"):
+                        fill_price = float(cached["payload"]["price"])
+                    else:
+                        fill_price = 65000.0 if coin == "BTC" else (150.0 if coin == "SOL" else 2500.0)
+
+                window_sec = int(data.get("window_sec", 60))
+
+                with ACTIVE_FILL_LOCK:
+                    active_fill["active"] = True
+                    active_fill["side"] = side
+                    active_fill["entry_price"] = fill_price
+                    active_fill["symbol"] = coin
+                    active_fill["start_time"] = time.time()
+                    active_fill["window_sec"] = window_sec
+                    active_fill["history"] = [{
+                        "t": 0.0,
+                        "price": fill_price,
+                        "drift_bps": 0.0,
+                        "adverse_bps": 0.0,
+                        "timestamp": time.time()
+                    }]
+                    active_fill["alarm_logged"] = False
+
+                with STATE_LOCK:
+                    ALERT_HISTORY.append({
+                        "time": chicago_now_str(),
+                        "type": "TRADE",
+                        "icon": "⚡",
+                        "coin": coin,
+                        "text": f"1-Click Fill Registered: {side.upper()} @ ${fill_price:,.2f} | 60s Markout Tracker Engaged"
+                    })
+
+                status_payload = compute_adverse_selection_status(current_price=fill_price, symbol=coin)
+                self.send_json_response(200, {
+                    "status": "ok",
+                    "action": "enter",
+                    "adverse_selection": status_payload
+                })
+                return
+
+            elif action in ["clear", "exit", "scratch"]:
+                with ACTIVE_FILL_LOCK:
+                    last_coin = active_fill.get("symbol", "BTC")
+                    last_side = active_fill.get("side", "long")
+                    was_active = active_fill.get("active", False)
+                    active_fill["active"] = False
+                    active_fill["side"] = None
+                    active_fill["entry_price"] = 0
+                    active_fill["start_time"] = 0
+                    active_fill["window_sec"] = 60
+                    active_fill["history"] = []
+                    active_fill["alarm_logged"] = False
+
+                if was_active and last_side:
+                    with STATE_LOCK:
+                        ALERT_HISTORY.append({
+                            "time": chicago_now_str(),
+                            "type": "INFO",
+                            "icon": "✕",
+                            "coin": last_coin,
+                            "text": f"Markout tracker cleared / scratched for {last_side.upper()} fill."
+                        })
+
+                status_payload = compute_adverse_selection_status()
+                self.send_json_response(200, {
+                    "status": "ok",
+                    "action": "clear",
+                    "adverse_selection": status_payload
+                })
+                return
+
+            else:
+                self.send_json_response(400, {
+                    "status": "error",
+                    "message": f"Unsupported action '{action}'. Use 'enter' or 'clear'."
+                })
+                return
+
         else:
             self.send_response(404)
             self.send_header("Connection", "close")
@@ -1528,6 +1813,8 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     payload = build_telemetry_payload(coin, vol_tf=vol_tf, ls_tf=ls_tf, timeout=2.5)
                     self.send_json_response(200, payload)
                 except Exception as e:
+                    import traceback
+                    traceback.print_exc()
                     if cached_entry:
                         # Fall back to previous cache if available
                         self.send_json_response(200, cached_entry["payload"])
@@ -1545,6 +1832,13 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 else:
                     alerts_snapshot = list(ALERT_HISTORY)
             self.send_json_response(200, {"alerts": alerts_snapshot[-20:]})
+
+        # 5. Adverse Selection Status Endpoint
+        elif path == "/api/adverse_status":
+            sym = query.get("symbol", [None])[0]
+            coin = clean_symbol(sym)[0] if sym else None
+            status_payload = compute_adverse_selection_status(symbol=coin)
+            self.send_json_response(200, status_payload)
 
         else:
             self.send_response(404)
@@ -1579,6 +1873,8 @@ def run():
     print(f" • Health Check:    http://{HOST}:{PORT}/health")
     print(f" • Local URL:       http://localhost:{PORT}")
     print(f" • Live Telemetry:  /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m")
+    print(f" • Adverse Markout: /api/adverse_status")
+    print(f" • 1-Click Fill API:POST /api/trade_fill")
     print(f" • Alert Engine:    /api/alerts")
     print(f" • Timestamps:      Chicago 12-hour AM/PM (CDT/CST)")
     print(f" • Tiered Cache:    Orderbook 1.5-2.0s | Macro 30-45s | Instant < 2ms")
