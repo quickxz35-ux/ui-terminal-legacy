@@ -13,6 +13,8 @@ checks = {
     'OI pct Change card': 'OI % Change' in html,
     'Instant pill switching': 'switchVolTf' in html and 'switchLsTf' in html and 'switchOiTf' in html,
     'MASTER SCALP GATEKEEPER': 'MASTER SCALP GATEKEEPER' in html,
+    'Market Mode HUD Card': 'MARKET MODE' in html and 'renderMarketModeHUD' in html and 'marketModeBadge' in html,
+    'Top VPIN Toxicity Meter': 'topVpinBadge' in html and 'VPIN' in html,
     'all 6 cards': all(x in html for x in ['Orderbook Pressure','Volume Pressure','Whales vs Retail','Global L/S Ratio','Basis Lead','OI % Change']),
     'poll loop': 'pollTelemetry' in html,
     'closing tags': html.strip().endswith('</html>'),

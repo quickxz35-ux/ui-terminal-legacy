@@ -78,11 +78,19 @@ def run_tests():
             assert k in dtg, f"Missing key '{k}' in dynamic_tactical_gameplan"
         print(f"Tactical Gameplan: Direction=[{dtg['direction']}] ({dtg['direction_badge']}) Playbook=[{dtg['playbook']}] Action='{dtg['action']}'")
 
-        # 5. Live Alert Stream
+        # 5. Market Mode Module (4 Plain-English Modes)
+        assert "market_mode" in data, "Missing 'market_mode'"
+        mm = data["market_mode"]
+        for k in ["mode", "label", "action", "color"]:
+            assert k in mm, f"Missing key '{k}' in market_mode"
+        assert mm["mode"] in ["ROCKET", "FALLING_KNIFE", "PING_PONG", "WHALE_SPONGE"], f"Invalid mode: {mm['mode']}"
+        print(f"Market Mode: [{mm['mode']}] Label='{mm['label']}' Action='{mm['action']}' Color={mm['color']}")
+
+        # 6. Live Alert Stream
         assert "recent_alerts" in data, "Missing 'recent_alerts'"
         assert isinstance(data["recent_alerts"], list), "recent_alerts must be a list"
         print(f"Recent Alerts count: {len(data['recent_alerts'])}")
-        print(">>> TEST 1 (Core Telemetry & Radar) PASSED! <<<")
+        print(">>> TEST 1 (Core Telemetry, Radar & Market Mode) PASSED! <<<")
 
         # Test 2: Multi-Timeframe Parameter Switching
         print("\n--- TEST 2: GET /api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m ---")

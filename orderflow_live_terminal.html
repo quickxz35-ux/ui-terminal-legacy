@@ -65,6 +65,35 @@
         <span class="text-gray-400">• Binance • Bybit • HL</span>
       </span>
     </div>
+
+    <!-- Tactical Header Right Side: VPIN Toxicity Meter & Dedicated MARKET MODE HUD Card -->
+    <div class="flex flex-wrap items-center gap-3">
+      <!-- VPIN Toxicity Meter in Top Tactical Header -->
+      <div id="topVpinCard" class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-1.5 flex items-center gap-2 font-mono shadow-md">
+        <span class="text-xs text-gray-400 font-bold uppercase flex items-center gap-1">⚡ VPIN:</span>
+        <span id="topVpinBadge" class="px-2 py-0.5 rounded text-xs font-black bg-emerald-950 text-emerald-400 border border-emerald-800">25.0% [BENIGN (SAFE)]</span>
+      </div>
+
+      <!-- Dedicated MARKET MODE HUD Card -->
+      <div id="marketModeCard" class="bg-[#000000] border border-emerald-500/70 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300">
+        <div class="flex flex-col">
+          <div class="text-[10px] font-bold tracking-widest uppercase text-gray-400 flex items-center gap-1.5">
+            <span>MARKET MODE</span>
+            <span id="marketModePulse" class="w-2 h-2 rounded-full bg-[#00e676] live-pulse"></span>
+          </div>
+          <div id="marketModeBadge" class="text-xs sm:text-sm font-black tracking-wide text-[#00e676] flex items-center gap-1.5 font-mono">
+            🧽 WHALE SPONGE (Absorption)
+          </div>
+        </div>
+        <div class="h-7 w-[1px] bg-[#27272a]"></div>
+        <div class="flex flex-col">
+          <div class="text-[9px] font-mono uppercase text-gray-400 font-bold">TRADER ACTION</div>
+          <div id="marketModeAction" class="text-xs font-mono font-black text-gray-100">
+            [🛡️ SAFE LONG ENTRY — Wall Defense]
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ===== 1-CLICK POST-FILL ADVERSE SELECTION TRACKER & COCKPIT CONTROL ===== -->
@@ -918,6 +947,64 @@ function renderVolCard(vp) {
     vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
     vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
   }
+  const topVpinBadge = document.getElementById('topVpinBadge');
+  if (topVpinBadge) {
+    topVpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
+    topVpinBadge.className = `px-2 py-0.5 rounded text-xs font-black border ${vpinBg}`;
+  }
+}
+
+// ============================================================
+// MARKET MODE HUD CARD RENDERER (Plain-English 4 Modes)
+// ============================================================
+function renderMarketModeHUD(mm) {
+  const card = document.getElementById('marketModeCard');
+  const badge = document.getElementById('marketModeBadge');
+  const action = document.getElementById('marketModeAction');
+  const pulse = document.getElementById('marketModePulse');
+  if (!card || !badge || !action) return;
+
+  if (!mm) {
+    badge.textContent = '🧽 WHALE SPONGE (Absorption)';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#00e676] flex items-center gap-1.5 font-mono';
+    action.textContent = '[🛡️ SAFE LONG ENTRY — Wall Defense]';
+    action.className = 'text-xs font-mono font-black text-gray-100';
+    card.className = 'bg-[#000000] border border-emerald-500/70 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#00e676] live-pulse';
+    return;
+  }
+
+  const mode = mm.mode || 'PING_PONG';
+  const label = mm.full_label || mm.label || '🏓 PING-PONG (Range Chop)';
+  const act = mm.trader_action || mm.action || '[🏓 FADE THE EDGES — Scalp Range Extremes]';
+
+  badge.textContent = label;
+  action.textContent = act;
+
+  if (mode === 'FALLING_KNIFE') {
+    // Pulse red alert and trigger audio warning siren
+    card.className = 'bg-rose-950/80 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
+    action.className = 'text-xs font-mono font-black text-rose-300';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
+    triggerToxicSirenThrottled();
+  } else if (mode === 'WHALE_SPONGE') {
+    card.className = 'bg-emerald-950/60 border border-emerald-500/80 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300 defended-glow';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#00e676] flex items-center gap-1.5 font-mono';
+    action.className = 'text-xs font-mono font-black text-emerald-200';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#00e676] live-pulse';
+  } else if (mode === 'ROCKET') {
+    card.className = 'bg-cyan-950/60 border border-cyan-500/80 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#00e5ff] flex items-center gap-1.5 font-mono';
+    action.className = 'text-xs font-mono font-black text-cyan-200';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#00e5ff] live-pulse';
+  } else {
+    // PING_PONG
+    card.className = 'bg-amber-950/40 border border-amber-500/70 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#f59e0b] flex items-center gap-1.5 font-mono';
+    action.className = 'text-xs font-mono font-black text-amber-200';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#f59e0b] live-pulse';
+  }
 }
 
 function renderLsCard(ls) {
@@ -1678,6 +1765,11 @@ async function pollTelemetry() {
       renderAdverseSelectionHUD(d.adverse_selection);
     }
 
+    // --- Dedicated Market Mode HUD Card ---
+    if (d.market_mode) {
+      renderMarketModeHUD(d.market_mode);
+    }
+
   } catch(e) {
     console.warn('Poll error:', e);
   }
@@ -1688,6 +1780,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderGameplan(null);
   renderRadar(null);
   renderAdverseSelectionHUD(null);
+  renderMarketModeHUD(null);
   pollTelemetry();
   setInterval(pollTelemetry, 1500);
 });

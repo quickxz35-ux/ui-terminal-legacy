@@ -584,6 +584,108 @@ def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_pr
         "is_toxic": is_toxic
     }
 
+def calculate_market_mode(
+    spread_bps: float,
+    skew: float,
+    taker_delta: float,
+    buy_pct: float,
+    absorption_index: float = 0.0,
+    vpin_status: str = "BENIGN_FLOW",
+    toxic_alarm: bool = False,
+    is_toxic: bool = False
+) -> dict:
+    """
+    Computes the 4 Plain-English Market Modes for real-time human decision support:
+    1. 🚀 ROCKET (Breakout / Momentum)
+    2. 🚨 FALLING KNIFE (Liquidation Cascade)
+    3. 🏓 PING-PONG (Range Chop)
+    4. 🧽 WHALE SPONGE (Absorption Accumulation)
+    """
+    sell_pct = max(0.0, 100.0 - float(buy_pct or 50.0))
+    skew = float(skew or 1.0)
+    taker_delta = float(taker_delta or 0.0)
+    spread_bps = float(spread_bps or 0.0)
+    absorption_index = float(absorption_index or 0.0)
+    vpin_status = str(vpin_status or "BENIGN_FLOW")
+
+    # 1. FALLING KNIFE: Severe liquidation cascade, aggressive downside dumping, bid evaporation
+    if (
+        toxic_alarm
+        or vpin_status == "TOXIC_SELL_CASCADE"
+        or (sell_pct >= 64.0 and skew < 0.85 and taker_delta < 0)
+        or (buy_pct < 38.0 and taker_delta < -50.0 and skew < 0.90)
+        or (skew < 0.65 and taker_delta < 0 and spread_bps > 1.8)
+    ):
+        return {
+            "mode": "FALLING_KNIFE",
+            "label": "🚨 FALLING KNIFE",
+            "full_label": "🚨 FALLING KNIFE (Liquidation Cascade)",
+            "action": "Stand Aside / Do Not Catch",
+            "trader_action": "[🚫 DO NOT CATCH — Await Absorption Wick]",
+            "color": "rose",
+            "bg_color": "bg-rose-950/80",
+            "border_color": "border-[#ff1744]",
+            "text_color": "text-[#ff1744]",
+            "pulse_class": "alarm-pulse siren-active",
+            "details": f"Liquidation cascade active. Sell flow {sell_pct:.0f}%, OFI skew {skew:.2f}x, spread {spread_bps:.1f} bps."
+        }
+
+    # 2. WHALE SPONGE: Heavy limit resting absorption, defending bid wall absorbing market sells
+    if (
+        (absorption_index >= 0.50 and skew >= 1.15)
+        or (skew >= 1.35 and buy_pct >= 45.0)
+        or (skew >= 1.25 and taker_delta <= 0 and absorption_index >= 0.35)
+        or (skew >= 1.50)
+    ):
+        return {
+            "mode": "WHALE_SPONGE",
+            "label": "🧽 WHALE SPONGE",
+            "full_label": "🧽 WHALE SPONGE (Absorption Accumulation)",
+            "action": "Safe to Buy Long",
+            "trader_action": "[🛡️ SAFE LONG ENTRY — Wall Defense]",
+            "color": "emerald",
+            "bg_color": "bg-emerald-950/80",
+            "border_color": "border-[#00e676]",
+            "text_color": "text-[#00e676]",
+            "pulse_class": "defended-glow",
+            "details": f"Resting bid absorption confirmed. OFI skew {skew:.2f}x, absorption index {absorption_index:.2f}."
+        }
+
+    # 3. ROCKET: Aggressive breakout momentum, buy-side runaway taker flow
+    if (
+        (buy_pct >= 62.0 and taker_delta > 0 and skew >= 1.10)
+        or vpin_status == "TOXIC_BUY_RUNAWAY"
+        or (buy_pct >= 68.0 and taker_delta > 0)
+    ):
+        return {
+            "mode": "ROCKET",
+            "label": "🚀 ROCKET",
+            "full_label": "🚀 ROCKET (Breakout / Momentum)",
+            "action": "Ride Momentum Long",
+            "trader_action": "[⚡ RIDE MOMENTUM — Trail Stop Close]",
+            "color": "cyan",
+            "bg_color": "bg-cyan-950/80",
+            "border_color": "border-[#00e5ff]",
+            "text_color": "text-[#00e5ff]",
+            "pulse_class": "live-pulse",
+            "details": f"Aggressive buyer breakout flow. Buy pressure {buy_pct:.0f}%, net delta +{taker_delta:.1f}."
+        }
+
+    # 4. PING-PONG: Range chop equilibrium, balanced depth and tape
+    return {
+        "mode": "PING_PONG",
+        "label": "🏓 PING-PONG",
+        "full_label": "🏓 PING-PONG (Range Chop)",
+        "action": "Fade Boundaries / Stand Aside",
+        "trader_action": "[🏓 FADE THE EDGES — Scalp Range Extremes]",
+        "color": "amber",
+        "bg_color": "bg-amber-950/80",
+        "border_color": "border-[#f59e0b]",
+        "text_color": "text-[#f59e0b]",
+        "pulse_class": "",
+        "details": f"Balanced rangebound auction. OFI skew {skew:.2f}x, buy share {buy_pct:.0f}%, spread {spread_bps:.1f} bps."
+    }
+
 def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float) -> tuple[dict, list]:
     """
     Computes detailed distance radar matrix for all 5 key structural zones:
@@ -1258,9 +1360,55 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         sm_mtf=sm_mtf
     )
 
+    # 1-Click Post-Fill Adverse Selection Status
+    adv_status = compute_adverse_selection_status(current_price=mid, symbol=coin_clean)
+
+    # Spread calculation (bps)
+    best_bid = float(bids[0][0]) if bids and len(bids) > 0 else (mid * 0.9999)
+    best_ask = float(asks[0][0]) if asks and len(asks) > 0 else (mid * 1.0001)
+    spread = max(0.0, round(best_ask - best_bid, 4))
+    spread_bps = round((spread / max(0.001, mid)) * 10000.0, 2)
+
+    # Plain-English 4 Market Modes Calculation
+    market_mode_data = calculate_market_mode(
+        spread_bps=spread_bps,
+        skew=skew,
+        taker_delta=vol_pressure.get("net_delta", 0.0),
+        buy_pct=vol_pressure.get("buy_pct", 50.0),
+        absorption_index=float(combined_metrics.get("absorption_index", 0.0)),
+        vpin_status=str(vol_pressure.get("vpin_status", "BENIGN_FLOW")),
+        toxic_alarm=bool(adv_status.get("toxic_alarm", False)),
+        is_toxic=bool(vol_pressure.get("is_toxic", False))
+    )
+
     # Live Alert Processing (Chicago 12-hour AM/PM format)
     now_str = chicago_now_str()
     with STATE_LOCK:
+        # Market Mode Shifts
+        prev_mode_key = f"mode_{coin_clean}"
+        prev_mode = PREVIOUS_STATE.get(prev_mode_key)
+        curr_mode = market_mode_data.get("mode")
+        if curr_mode != prev_mode and prev_mode is not None:
+            if curr_mode == "FALLING_KNIFE":
+                ALERT_HISTORY.append({
+                    "time": now_str, "type": "EMERGENCY", "icon": "🚨",
+                    "coin": coin_clean,
+                    "text": f"MARKET MODE: 🚨 FALLING KNIFE (Liquidation Cascade) active on {coin_clean}! Strict capital preservation — do not catch falling knives."
+                })
+            elif curr_mode == "WHALE_SPONGE":
+                ALERT_HISTORY.append({
+                    "time": now_str, "type": "ALERT", "icon": "🧽",
+                    "coin": coin_clean,
+                    "text": f"MARKET MODE: 🧽 WHALE SPONGE (Absorption Accumulation) detected on {coin_clean}. Defending wall absorption confirmed."
+                })
+            elif curr_mode == "ROCKET":
+                ALERT_HISTORY.append({
+                    "time": now_str, "type": "ALERT", "icon": "🚀",
+                    "coin": coin_clean,
+                    "text": f"MARKET MODE: 🚀 ROCKET (Breakout / Momentum) ignited on {coin_clean}. Aggressive buyer taker flow dominating."
+                })
+        PREVIOUS_STATE[prev_mode_key] = curr_mode
+
         # SFP Liquidity Sweeps
         sweep_state = bench.get("active_liquidity_sweep", "NONE")
         if sweep_state != "NONE" and sweep_state != PREVIOUS_STATE.get(f"sweep_{coin_clean}"):
@@ -1425,7 +1573,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "air_pockets": profile_analysis.get("air_pockets", []),
         "cvd_oscillator": cvd_osc,
         "klines": formatted_klines,
-        "adverse_selection": compute_adverse_selection_status(current_price=mid, symbol=coin_clean),
+        "adverse_selection": adv_status,
+        "market_mode": market_mode_data,
         "recent_alerts": []
     }
 
