@@ -52,6 +52,25 @@ python live_hud.py --symbol ETH --refresh 1.0
 • ⚠️ [STAND ASIDE / WAIT] ➔ High hazard: Wall under attack, microprice divergence trap, or chop zone.
 • 🚨 [EMERGENCY RED ALARM] ➔ Defending wall was pulled (>40% drop) or toxic sweep in progress. Bail immediately!
 
+[TOP TACTICAL HEADER: MARKET MODE HUD & VPIN TOXICITY METER] (NEW!)
+• 🎯 DEDICATED MARKET MODE HUD CARD:
+  - 🚀 ROCKET (Breakout / Momentum): Cyan badge (`#00e5ff`) ➔ "[⚡ RIDE MOMENTUM — Trail Stop Close]"
+  - 🚨 FALLING KNIFE (Liquidation Cascade): Red pulsing alarm card + acoustic siren ➔ "[🚫 DO NOT CATCH — Await Absorption Wick]"
+  - 🏓 PING-PONG (Range Chop): Amber badge (`#f59e0b`) ➔ "[🏓 FADE THE EDGES — Scalp Range Extremes]"
+  - 🧽 WHALE SPONGE (Absorption Accumulation): Green badge (`#00e676`) ➔ "[🛡️ SAFE LONG ENTRY — Wall Defense]"
+• ⚡ TOP VPIN TOXICITY METER: Real-time volume toxicity percentage (<40% Benign Safe, ≥70% Toxic Cascade/Runaway).
+
+[1-CLICK POST-FILL ADVERSE SELECTION TRACKER & COCKPIT CONTROLS] (NEW!)
+• Zero-Drawdown Doctrine: A valid scalp should defend your fill immediately within 3–10 seconds.
+• Controls:
+  - `[⚡ LONG FILL]` / `[⚡ SHORT FILL]`: 1-click execution logging at live price; starts 60s countdown timer.
+  - `[✕ SCRATCH / EXIT]`: Instantly clears fill and resets cockpit to Standby.
+  - `[🔊 AUDIO ON / MUTED]`: Toggles Web Audio API synthesizer chimes & emergency siren.
+• Real-Time Markout States:
+  - 🛡️ DEFENDED (Drift ≤ 1.0 bps): Glowing green badge, confirmation chime.
+  - ⚠️ NOISE BAND (1.0 - 6.0 bps): Amber warning badge, normal market jitter.
+  - 🚨 TOXIC ALARM (Drift > 6.0 bps): Red flashing alarm strobe + two-tone emergency siren. Immediate bailout mandate!
+
 [ROW 1: LIVE ALERTS & CURRENT TACTICAL GAMEPLAN]
 • Live Telemetry Alert Feed (Left):
   - Real-time stream of SFP liquidity sweeps, wall break hazards, proximity alerts, and emergency pulls.
