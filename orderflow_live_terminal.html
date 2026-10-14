@@ -957,11 +957,41 @@ function renderVolCard(vp) {
     vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
     vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
   }
+}
+
+// Dedicated Top Tactical Header VPIN (Always locked to 1m real-time execution danger)
+function renderTopVpinBadge(v1m) {
   const topVpinBadge = document.getElementById('topVpinBadge');
-  if (topVpinBadge) {
-    topVpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
-    topVpinBadge.className = `px-2 py-0.5 rounded text-xs font-black border ${vpinBg}`;
+  if (!topVpinBadge) return;
+  if (!v1m) {
+    topVpinBadge.textContent = '25.0% [CALM / NORMAL (Safe)]';
+    topVpinBadge.className = 'px-2 py-0.5 rounded text-xs font-black border bg-emerald-950 text-emerald-400 border-emerald-800';
+    return;
   }
+  const vpin = v1m.vpin || {};
+  const vpinPct = (v1m.vpin_pct !== undefined) ? v1m.vpin_pct : (vpin.vpin_pct !== undefined ? vpin.vpin_pct : 25.0);
+  const vpinStatus = v1m.vpin_status || vpin.toxicity_status || 'BENIGN_FLOW';
+  const isToxic = v1m.is_toxic !== undefined ? v1m.is_toxic : (vpin.is_toxic !== undefined ? vpin.is_toxic : (vpinPct >= 70.0));
+  let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+  let label = 'CALM / NORMAL (Safe)';
+  if (vpinStatus === 'TOXIC_BUY_RUNAWAY') {
+    label = 'BUY SURGE (Chase)';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'TOXIC_SELL_CASCADE') {
+    label = 'DUMP CASCADE (Danger)';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'HIGH_TOXICITY_CHURN' || isToxic) {
+    label = 'CHOPPY TRAPS';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'MODERATE_FLOW' || vpinPct >= 40.0) {
+    label = 'ACTIVE TRADING';
+    vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
+  } else {
+    label = 'CALM / NORMAL (Safe)';
+    vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+  }
+  topVpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
+  topVpinBadge.className = `px-2 py-0.5 rounded text-xs font-black border ${vpinBg}`;
 }
 
 // ============================================================
@@ -1849,8 +1879,11 @@ async function pollTelemetry() {
     if (d.vol_press_all && Object.keys(d.vol_press_all).length) {
       cachedVolAll = d.vol_press_all;
       renderVolCard(cachedVolAll[currentVolTf] || cachedVolAll['1m'] || {});
+      // Top Tactical VPIN is ALWAYS locked to 1m real-time execution danger
+      renderTopVpinBadge(cachedVolAll['1m'] || d.volume_pressure || {});
     } else if (d.volume_pressure) {
       renderVolCard(d.volume_pressure);
+      renderTopVpinBadge(d.volume_pressure);
     }
     if (d.ls_all && Object.keys(d.ls_all).length) {
       cachedLsAll = d.ls_all;
@@ -1914,6 +1947,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderAdverseSelectionHUD(null);
   renderMarketModeHUD(null);
   renderFootprintPocBadge(null);
+  renderTopVpinBadge(null);
   pollTelemetry();
   setInterval(pollTelemetry, 1500);
 });
