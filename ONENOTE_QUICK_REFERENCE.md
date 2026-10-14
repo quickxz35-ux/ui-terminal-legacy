@@ -17,7 +17,7 @@ GitHub Repo: https://github.com/quickxz35-ux/ui-terminal.git (main branch)
   - Plays audio tone beeps (Bullish tone, Bearish tone, Warning beep) for zero screen clutter (<20MB RAM)
 
 • LOCAL BROWSER TERMINAL: Double-click "START_BROWSER_TERMINAL.bat"
-  - Opens in Chrome/Edge at http://localhost:8080 (or port in config)
+  - Opens in Chrome/Edge at http://localhost:8765 (or port in config)
   - True OLED pitch black layout with live sub-second orderbook telemetry
   - Streams live updates every 1.5 seconds (<35MB RAM, ~0.2% CPU)
 
@@ -30,7 +30,7 @@ GitHub Repo: https://github.com/quickxz35-ux/ui-terminal.git (main branch)
 # Step 1: Open PowerShell and go to directory
 cd "C:\Users\gssjr\OneDrive\Desktop\AI AGENT SKILLS\(new crypto-skills-plugins)\ui-terminal"
 
-# Launch Browser Terminal Server (runs at http://localhost:8080)
+# Launch Browser Terminal Server (runs at http://localhost:8765)
 python web_server.py
 
 # Launch Desktop HUD for Bitcoin (Default)
