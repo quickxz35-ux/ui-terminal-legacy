@@ -965,8 +965,31 @@ function renderVolCard(vp) {
 }
 
 // ============================================================
-// MARKET MODE HUD CARD RENDERER (Plain-English 4 Modes)
+// MARKET MODE HUD CARD RENDERER (Asymmetric Leaky Integrator)
 // ============================================================
+let currentMarketModeState = null;
+let marketModeEnteredTimestamp = 0;
+
+function animateMarketModeTimer() {
+  if (!currentMarketModeState) {
+    requestAnimationFrame(animateMarketModeTimer);
+    return;
+  }
+  const badge = document.getElementById('marketModeBadge');
+  if (badge && marketModeEnteredTimestamp > 0) {
+    const elapsed = Math.max(0, (Date.now() - marketModeEnteredTimestamp) / 1000).toFixed(1);
+    const baseName = currentMarketModeState.baseName || 'PING-PONG';
+    const subName = currentMarketModeState.subName || 'Range Chop';
+    if (currentMarketModeState.brokenSponge) {
+      badge.textContent = `💥 BROKEN SPONGE (Wall Failed • ${elapsed}s)`;
+    } else {
+      badge.textContent = `${baseName} (${subName} • ${elapsed}s)`;
+    }
+  }
+  requestAnimationFrame(animateMarketModeTimer);
+}
+requestAnimationFrame(animateMarketModeTimer);
+
 function renderMarketModeHUD(mm) {
   const card = document.getElementById('marketModeCard');
   const badge = document.getElementById('marketModeBadge');
@@ -975,7 +998,7 @@ function renderMarketModeHUD(mm) {
   if (!card || !badge || !action) return;
 
   if (!mm) {
-    badge.textContent = '🧽 WHALE SPONGE (Absorption)';
+    badge.textContent = '🧽 WHALE SPONGE (Absorption • 0.0s)';
     badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#00e676] flex items-center gap-1.5 font-mono';
     action.textContent = '[🛡️ SAFE LONG ENTRY — Wall Defense]';
     action.className = 'text-xs font-mono font-black text-gray-100';
@@ -985,14 +1008,44 @@ function renderMarketModeHUD(mm) {
   }
 
   const mode = mm.mode || 'PING_PONG';
-  const label = mm.full_label || mm.label || '🏓 PING-PONG (Range Chop)';
+  const dwellSec = Number(mm.dwell_seconds || 0);
+  const brokenSponge = Boolean(mm.broken_sponge_alert);
   const act = mm.trader_action || mm.action || '[🏓 FADE THE EDGES — Scalp Range Extremes]';
 
-  badge.textContent = label;
-  action.textContent = act;
+  // Sync client-side 60fps timer
+  if (!currentMarketModeState || currentMarketModeState.mode !== mode || Math.abs((Date.now() - marketModeEnteredTimestamp) / 1000 - dwellSec) > 3.0) {
+    marketModeEnteredTimestamp = Date.now() - (dwellSec * 1000);
+  }
 
+  let baseName = '🏓 PING-PONG';
+  let subName = 'Range Chop';
   if (mode === 'FALLING_KNIFE') {
-    // Pulse red alert and trigger audio warning siren
+    baseName = '🚨 FALLING KNIFE';
+    subName = 'Liquidation Cascade';
+  } else if (mode === 'WHALE_SPONGE') {
+    baseName = '🧽 WHALE SPONGE';
+    subName = 'Absorption Accumulation';
+  } else if (mode === 'ROCKET') {
+    baseName = '🚀 ROCKET';
+    subName = 'Breakout / Momentum';
+  }
+
+  currentMarketModeState = {
+    mode: mode,
+    baseName: baseName,
+    subName: subName,
+    brokenSponge: brokenSponge
+  };
+
+  action.textContent = brokenSponge ? '[🚨 WALL EXHAUSTED — BAIL OUT NOW]' : act;
+
+  if (brokenSponge) {
+    card.className = 'bg-rose-950/90 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
+    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
+    action.className = 'text-xs font-mono font-black text-rose-300';
+    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
+    triggerToxicSirenThrottled();
+  } else if (mode === 'FALLING_KNIFE') {
     card.className = 'bg-rose-950/80 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
     badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
     action.className = 'text-xs font-mono font-black text-rose-300';

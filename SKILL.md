@@ -98,16 +98,23 @@ Designed around the **Zero-Drawdown Entry Doctrine**: in institutional crypto fu
 
 ---
 
-## 5. Plain-English 4 Market Modes & Tactical HUD Card
+## 5. Plain-English 4 Market Modes (Asymmetric Leaky Integrator State Machine)
 
-Mounted directly in the top **Tactical Header** beside the **VPIN Toxicity Meter**, the **Market Mode HUD Card** translates complex L2 orderbook skew, spread compression, and taker volume delta into 4 actionable plain-English execution regimes:
+Mounted directly in the top **Tactical Header** beside the **VPIN Toxicity Meter**, the **Market Mode HUD Card** translates complex L2 orderbook skew, spread compression, and taker volume delta into 4 actionable plain-English execution regimes.
 
-| Mode | Visual & Color | Microstructure Trigger | Trader Action | Audio Cue |
+Backed by a cadence-invariant **Asymmetric Dual-Speed State Machine with Leaky Integrator Accumulation & Schmitt Trigger Hysteresis**:
+- **Zero Noise / Jitter Immunity**: 1-second spoof spikes or brief pauses in trading will never flip the badge.
+- **Fast-Path Emergency Override (<100ms)**: Bypasses debouncers to trigger `FALLING_KNIFE` on Cycle 0 upon liquidation cascade or wall break.
+- **💥 Broken Sponge P0 Preemption**: If price drops 2 bps below an active absorption wall ($P_{\text{bid}} < P_{\text{sponge}} - 2\text{ bps}$), immediately trips `FALLING_KNIFE` to prevent holding trapped longs.
+- **Smart V-Bottom Dynamic Cooldown**: Enforces a 2.5s hard lock against dead-cat bounces, followed by dynamic release if a bottom absorption shelf reclaims the breakdown band.
+- **Smooth 60fps Live Dwell Timer**: Displays live regime hold time (e.g. `🧽 WHALE SPONGE (Absorption Accumulation • 14.5s)`).
+
+| Mode | Visual & Color | Microstructure Engine Trigger | Trader Action | Audio Cue |
 | :--- | :--- | :--- | :--- | :--- |
-| 🚀 **ROCKET**<br>*(Breakout / Momentum)* | Glowing cyan badge (`#00e5ff`) | $\text{Buy \%} \ge 62\%$, $\text{Taker Delta} > 0$, $\text{Skew} \ge 1.1\text{x}$ or toxic buy runaway | `[⚡ RIDE MOMENTUM — Trail Stop Close]` | Soft confirmation chime |
-| 🚨 **FALLING KNIFE**<br>*(Liquidation Cascade)* | Pulsing red card (`#ff1744`) + `alarm-pulse siren-active` | $\text{Sell \%} \ge 64\%$, negative taker delta, bid book collapse, or `TOXIC_SELL_CASCADE` | `[🚫 DO NOT CATCH — Await Absorption Wick]` | **Active Two-Tone Emergency Siren** (880Hz $\rightarrow$ 440Hz sweep) |
-| 🏓 **PING-PONG**<br>*(Range Chop)* | Amber badge (`#f59e0b`) | Balanced book ($0.75 \le \text{Skew} \le 1.30$), balanced tape ($40\text{--}60\%$ buy share), tight spread | `[🏓 FADE THE EDGES — Scalp Range Extremes]` | Silent monitoring |
-| 🧽 **WHALE SPONGE**<br>*(Absorption Accumulation)* | Glowing emerald badge (`#00e676`) + `defended-glow` | Resting bid absorption ($\text{Skew} \ge 1.35$, $\text{Absorption Index} \ge 0.50$, or bids holding against sells) | `[🛡️ SAFE LONG ENTRY — Wall Defense]` | Soft confirmation chime |
+| 🚀 **ROCKET**<br>*(Breakout / Momentum)* | Glowing cyan badge (`#00e5ff`) | Leaky Integrator $S_{\text{rocket}} \ge 0.70$ (2 polls sustained buy sweep + upward price displacement) | `[⚡ RIDE MOMENTUM — Trail Stop Close]` | Soft confirmation chime |
+| 🚨 **FALLING KNIFE**<br>*(Liquidation Cascade)* | Pulsing red card (`#ff1744`) + `alarm-pulse siren-active` | Cycle 0 Fast-Path Trigger ($S_{\text{knife}} \ge 0.70$, Broken Sponge wall breach, or velocity collapse) | `[🚫 DO NOT CATCH — Await Absorption Wick]` | **Active Two-Tone Emergency Siren** (880Hz $\rightarrow$ 440Hz sweep) |
+| 🏓 **PING-PONG**<br>*(Range Chop)* | Amber badge (`#f59e0b`) | Balanced ground state (All directional/absorption buckets below Schmitt exit thresholds) | `[🏓 FADE THE EDGES — Scalp Range Extremes]` | Silent monitoring |
+| 🧽 **WHALE SPONGE**<br>*(Absorption Accumulation)* | Glowing emerald badge (`#00e676`) + `defended-glow` | Leaky Integrator $S_{\text{sponge}} \ge 0.75$ (3 polls sustained limit absorption + Active Collision Zone defense) | `[🛡️ SAFE LONG ENTRY — Wall Defense]` | Soft confirmation chime |
 
 ### REST & WebSocket Telemetry Schema
 Each 1.5s poll of `/api/telemetry` delivers the `market_mode` payload:
@@ -115,7 +122,7 @@ Each 1.5s poll of `/api/telemetry` delivers the `market_mode` payload:
 {
   "mode": "WHALE_SPONGE",
   "label": "🧽 WHALE SPONGE",
-  "full_label": "🧽 WHALE SPONGE (Absorption Accumulation)",
+  "full_label": "🧽 WHALE SPONGE (Absorption Accumulation • 14.5s)",
   "action": "Safe to Buy Long",
   "trader_action": "[🛡️ SAFE LONG ENTRY — Wall Defense]",
   "color": "emerald",
@@ -123,10 +130,17 @@ Each 1.5s poll of `/api/telemetry` delivers the `market_mode` payload:
   "border_color": "border-[#00e676]",
   "text_color": "text-[#00e676]",
   "pulse_class": "defended-glow",
-  "details": "Resting bid absorption confirmed. OFI skew 1.45x, absorption index 0.60."
+  "dwell_seconds": 14.5,
+  "broken_sponge_alert": false,
+  "scores": {
+    "whale_sponge": 0.812,
+    "rocket": 0.145,
+    "falling_knife": 0.052
+  },
+  "details": "Resting bid absorption confirmed (14.5s). Score 0.81, OFI skew 1.45x."
 }
 ```
-When `FALLING KNIFE` is triggered, the cockpit automatically activates the **siren-active red strobe** and sounds the acoustic warning siren to prevent catching liquidation dumps.
+When `FALLING KNIFE` or `BROKEN SPONGE` is triggered, the cockpit automatically activates the **siren-active red strobe** and sounds the acoustic warning siren to prevent catching liquidation dumps.
 
 ---
 

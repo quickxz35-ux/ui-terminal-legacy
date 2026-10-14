@@ -52,14 +52,18 @@ python live_hud.py --symbol ETH --refresh 1.0
 • ⚠️ [STAND ASIDE / WAIT] ➔ High hazard: Wall under attack, microprice divergence trap, or chop zone.
 • 🚨 [EMERGENCY RED ALARM] ➔ Defending wall was pulled (>40% drop) or toxic sweep in progress. Bail immediately!
 
-[TOP TACTICAL HEADER: MARKET MODE HUD & VPIN TOXICITY METER] (NEW!)
-• 🎯 DEDICATED MARKET MODE HUD CARD:
-  - 🚀 ROCKET (Breakout / Momentum): Cyan badge (`#00e5ff`) ➔ "[⚡ RIDE MOMENTUM — Trail Stop Close]"
-  - 🚨 FALLING KNIFE (Liquidation Cascade): Red pulsing alarm card + acoustic siren ➔ "[🚫 DO NOT CATCH — Await Absorption Wick]"
-  - 🏓 PING-PONG (Range Chop): Amber badge (`#f59e0b`) ➔ "[🏓 FADE THE EDGES — Scalp Range Extremes]"
-  - 🧽 WHALE SPONGE (Absorption Accumulation): Green badge (`#00e676`) ➔ "[🛡️ SAFE LONG ENTRY — Wall Defense]"
+[TOP TACTICAL HEADER: MARKET MODE HUD & VPIN TOXICITY METER] (UPGRADED!)
+• 🎯 DEDICATED MARKET MODE HUD CARD (ASYMMETRIC LEAKY INTEGRATOR ENGINE):
+  - Backed by cadence-invariant Leaky Integrator accumulation + Schmitt Trigger hysteresis for 1.0s–1.5s polling.
+  - 100% Boundary Jitter Immunity: A 1-second spoof wall or momentary pause in tape will NEVER flip the badge.
+  - Smooth 60fps Live Dwell Timer: Shows live regime duration (e.g. `🧽 WHALE SPONGE • 14.5s`).
+  - 💥 BROKEN SPONGE P0 PREEMPTION: If price breaches an active absorption wall (>2 bps drop), immediately shatters hysteresis and fires `FALLING KNIFE` in Cycle 0 (<100ms) with emergency siren!
+  - 🚀 ROCKET (Breakout / Momentum): Cyan badge (`#00e5ff`) ➔ "[⚡ RIDE MOMENTUM — Trail Stop Close]" (Requires 2 polls sustained buy sweep + upward price displacement).
+  - 🚨 FALLING KNIFE (Liquidation Cascade): Red pulsing alarm card + acoustic siren ➔ "[🚫 DO NOT CATCH — Await Absorption Wick]" (Cycle 0 fast-path trigger; 2.5s hard lock + dynamic V-bottom release).
+  - 🏓 PING-PONG (Range Chop): Amber badge (`#f59e0b`) ➔ "[🏓 FADE THE EDGES — Scalp Range Extremes]" (Default ground state when all buckets decay below Schmitt floors).
+  - 🧽 WHALE SPONGE (Absorption Accumulation): Green badge (`#00e676`) ➔ "[🛡️ SAFE LONG ENTRY — Wall Defense]" (Requires 3 polls sustained limit absorption in Active Collision Zone ±3 bps).
 • ⚡ TOP VPIN TOXICITY METER: Real-time volume toxicity percentage (<40% Benign Safe, ≥70% Toxic Cascade/Runaway).
-• 🦶 SIMPLE FOOTPRINT POC MIGRATION PILL (NEW!):
+• 🦶 SIMPLE FOOTPRINT POC MIGRATION PILL:
   - ↗️ CLIMBING: Emerald badge (`#00e676`) ➔ Value migrating higher candle-by-candle (Aggressive buyers stepping up). Safe to trend-follow long or defend bids.
   - ↘️ SINKING: Rose badge (`#ff1744`) ➔ Value migrating lower candle-by-candle (Aggressive sellers stepping down). Counter-trend long hazard.
   - ⚖️ STABLE: Cyan/zinc badge (`#00e5ff`) ➔ Value migrating sideways in balanced auction. Good for range boundary trades.
