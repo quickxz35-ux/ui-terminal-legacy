@@ -59,6 +59,10 @@ python live_hud.py --symbol ETH --refresh 1.0
   - 🏓 PING-PONG (Range Chop): Amber badge (`#f59e0b`) ➔ "[🏓 FADE THE EDGES — Scalp Range Extremes]"
   - 🧽 WHALE SPONGE (Absorption Accumulation): Green badge (`#00e676`) ➔ "[🛡️ SAFE LONG ENTRY — Wall Defense]"
 • ⚡ TOP VPIN TOXICITY METER: Real-time volume toxicity percentage (<40% Benign Safe, ≥70% Toxic Cascade/Runaway).
+• 🦶 SIMPLE FOOTPRINT POC MIGRATION PILL (NEW!):
+  - ↗️ CLIMBING: Emerald badge (`#00e676`) ➔ Value migrating higher candle-by-candle (Aggressive buyers stepping up). Safe to trend-follow long or defend bids.
+  - ↘️ SINKING: Rose badge (`#ff1744`) ➔ Value migrating lower candle-by-candle (Aggressive sellers stepping down). Counter-trend long hazard.
+  - ⚖️ STABLE: Cyan/zinc badge (`#00e5ff`) ➔ Value migrating sideways in balanced auction. Good for range boundary trades.
 
 [1-CLICK POST-FILL ADVERSE SELECTION TRACKER & COCKPIT CONTROLS] (NEW!)
 • Zero-Drawdown Doctrine: A valid scalp should defend your fill immediately within 3–10 seconds.
