@@ -686,6 +686,13 @@ def calculate_market_mode(
         "details": f"Balanced rangebound auction. OFI skew {skew:.2f}x, buy share {buy_pct:.0f}%, spread {spread_bps:.1f} bps."
     }
 
+def round_px(val: float, mid_val: float) -> float:
+    if mid_val >= 1000.0: return round(val, 2)
+    if mid_val >= 1.0: return round(val, 4)
+    if mid_val >= 0.01: return round(val, 5)
+    if mid_val >= 0.0001: return round(val, 7)
+    return round(val, 8)
+
 def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float) -> tuple[dict, list]:
     """
     Computes detailed distance radar matrix for all 5 key structural zones:
@@ -702,23 +709,27 @@ def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m
     bench = smc.get("session_benchmarks", {})
     obs = smc.get("order_blocks", {})
 
-    asia_h = float(htf_levels.get("asia_high") or bench.get("asia_high") or round(mid * 1.008, 2))
-    asia_l = float(htf_levels.get("asia_low") or bench.get("asia_low") or round(mid * 0.992, 2))
-    pdh = float(htf_levels.get("pdh") or bench.get("pdh") or round(mid * 1.015, 2))
-    pdl = float(htf_levels.get("pdl") or bench.get("pdl") or round(mid * 0.985, 2))
-    h4_h = float(htf_levels.get("h4_high") or bench.get("h4_high") or max(pdh, round(mid * 1.012, 2)))
-    h4_l = float(htf_levels.get("h4_low") or bench.get("h4_low") or min(pdl, round(mid * 0.988, 2)))
+    asia_h = float(htf_levels.get("asia_high") or bench.get("asia_high") or round_px(mid * 1.008, mid))
+    asia_l = float(htf_levels.get("asia_low") or bench.get("asia_low") or round_px(mid * 0.992, mid))
+    pdh = float(htf_levels.get("pdh") or bench.get("pdh") or round_px(mid * 1.015, mid))
+    pdl = float(htf_levels.get("pdl") or bench.get("pdl") or round_px(mid * 0.985, mid))
+    h4_h = float(htf_levels.get("h4_high") or bench.get("h4_high") or max(pdh, round_px(mid * 1.012, mid)))
+    h4_l = float(htf_levels.get("h4_low") or bench.get("h4_low") or min(pdl, round_px(mid * 0.988, mid)))
 
     nearest_bull = obs.get("nearest_bullish_ob") or {}
-    bull_ob_top = float(nearest_bull.get("top") or round(mid * 0.991, 2))
-    bull_ob_bot = float(nearest_bull.get("bottom") or round(mid * 0.987, 2))
+    bull_ob_top = float(nearest_bull.get("top") or round_px(mid * 0.991, mid))
+    bull_ob_bot = float(nearest_bull.get("bottom") or round_px(mid * 0.987, mid))
 
     nearest_bear = obs.get("nearest_bearish_ob") or {}
-    bear_ob_top = float(nearest_bear.get("top") or round(mid * 1.014, 2))
-    bear_ob_bot = float(nearest_bear.get("bottom") or round(mid * 1.009, 2))
+    bear_ob_top = float(nearest_bear.get("top") or round_px(mid * 1.014, mid))
+    bear_ob_bot = float(nearest_bear.get("bottom") or round_px(mid * 1.009, mid))
 
-    long_liq = float(liq_m.get("long_liqs_50x") or round(mid * 0.982, 2))
-    short_liq = float(liq_m.get("short_liqs_50x") or round(mid * 1.018, 2))
+    long_liq = float(liq_m.get("long_liqs_50x") or 0.0)
+    short_liq = float(liq_m.get("short_liqs_50x") or 0.0)
+    if not (0 < long_liq < mid) or ((mid - long_liq) / mid > 0.30):
+        long_liq = round_px(mid * 0.982, mid)
+    if not (short_liq > mid > 0) or ((short_liq - mid) / mid > 0.30):
+        short_liq = round_px(mid * 1.018, mid)
 
     long_notional_str = f"${base_notional * 1.2:.1f}M"
     short_notional_str = f"${base_notional * 1.1:.1f}M"
@@ -1247,19 +1258,23 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     # HTF Levels & Distance Radar Matrix
     htf_smc = macro_bundle.get("htf_smc", {})
     bench = htf_smc.get("session_benchmarks", {})
-    pdh = float(htf_smc.get("pdh") or bench.get("pdh") or round(mid * 1.015, 2))
-    pdl = float(htf_smc.get("pdl") or bench.get("pdl") or round(mid * 0.985, 2))
-    asia_h = float(htf_smc.get("asia_high") or bench.get("asia_high") or round(mid * 1.008, 2))
-    asia_l = float(htf_smc.get("asia_low") or bench.get("asia_low") or round(mid * 0.992, 2))
-    h4_h = float(htf_smc.get("h4_high") or bench.get("h4_high") or max(pdh, round(mid * 1.012, 2)))
-    h4_l = float(htf_smc.get("h4_low") or bench.get("h4_low") or min(pdl, round(mid * 0.988, 2)))
+    pdh = float(htf_smc.get("pdh") or bench.get("pdh") or round_px(mid * 1.015, mid))
+    pdl = float(htf_smc.get("pdl") or bench.get("pdl") or round_px(mid * 0.985, mid))
+    asia_h = float(htf_smc.get("asia_high") or bench.get("asia_high") or round_px(mid * 1.008, mid))
+    asia_l = float(htf_smc.get("asia_low") or bench.get("asia_low") or round_px(mid * 0.992, mid))
+    h4_h = float(htf_smc.get("h4_high") or bench.get("h4_high") or max(pdh, round_px(mid * 1.012, mid)))
+    h4_l = float(htf_smc.get("h4_low") or bench.get("h4_low") or min(pdl, round_px(mid * 0.988, mid)))
     vwap_val = float(htf_smc.get("vwap") or htf_smc.get("anchored_vwap", {}).get("vwap", mid))
     htf_dict = {"pdh": pdh, "pdl": pdl, "asia_high": asia_h, "asia_low": asia_l, "h4_high": h4_h, "h4_low": h4_l, "vwap": vwap_val}
 
     # Liquidation Heatmap Calculation
     liq_m = macro_bundle.get("liquidation_heatmap", {})
-    long_liq = float(liq_m.get("long_liq_price") or liq_m.get("long_liqs_50x") or round(mid * 0.982, 2))
-    short_liq = float(liq_m.get("short_liq_price") or liq_m.get("short_liqs_50x") or round(mid * 1.018, 2))
+    long_liq = float(liq_m.get("long_liq_price") or liq_m.get("long_liqs_50x") or 0.0)
+    short_liq = float(liq_m.get("short_liq_price") or liq_m.get("short_liqs_50x") or 0.0)
+    if not (0 < long_liq < mid) or ((mid - long_liq) / mid > 0.30):
+        long_liq = round_px(mid * 0.982, mid)
+    if not (short_liq > mid > 0) or ((short_liq - mid) / mid > 0.30):
+        short_liq = round_px(mid * 1.018, mid)
     funding = float(macro_bundle.get("funding_data", {}).get("funding_rate", 0.0001))
 
     base_notional = 42.5 if "BTC" in coin_clean else (18.2 if "ETH" in coin_clean else 8.4)

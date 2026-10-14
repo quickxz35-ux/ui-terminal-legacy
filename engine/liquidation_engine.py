@@ -35,6 +35,29 @@ def clean_coin_symbol(symbol: str) -> str:
         return s[:-3]
     return s
 
+def get_price_decimals(px: float) -> int:
+    if px >= 1000.0: return 2
+    if px >= 1.0: return 4
+    if px >= 0.01: return 5
+    if px >= 0.0001: return 7
+    return 8
+
+def fetch_fast_ticker_price(coin: str, timeout: float = 1.2) -> float:
+    for url in [
+        f"https://fapi.binance.com/fapi/v1/ticker/price?symbol={coin}USDT",
+        f"https://api.binance.com/api/v3/ticker/price?symbol={coin}USDT"
+    ]:
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+                p = float(d.get("price", 0.0))
+                if p > 0:
+                    return p
+        except Exception:
+            pass
+    return 0.0
+
 def fetch_hyperliquid_clearinghouse_data(timeout: float = 2.5) -> Optional[Dict[str, Any]]:
     """
     Fetches raw metaAndAssetCtxs from Hyperliquid L1 public clearinghouse.
@@ -111,35 +134,45 @@ def compute_liquidation_cascade_levels(
             funding_rate = float(ctx.get("funding", 0.0001))
             max_leverage = float(meta.get("maxLeverage", 40.0))
 
-    # Fast fallback if mark_price is still 0
     if mark_px <= 0:
-        if coin == "BTC":
-            mark_px = 81000.0
-        elif coin == "ETH":
-            mark_px = 2600.0
-        elif coin == "SOL":
-            mark_px = 115.0
-        else:
-            mark_px = 100.0
+        mark_px = fetch_fast_ticker_price(coin)
+
+    if mark_px <= 0:
+        if coin == "BTC": mark_px = 81000.0
+        elif coin == "ETH": mark_px = 2600.0
+        elif coin == "SOL": mark_px = 115.0
+        else: mark_px = 0.0
+
+    decimals = get_price_decimals(mark_px) if mark_px > 0 else 4
+    if mark_px <= 0:
+        return {
+            "symbol": coin,
+            "mark_price": 0.0,
+            "long_liq_price": 0.0,
+            "short_liq_price": 0.0,
+            "long_notional_usd": 0.0,
+            "short_notional_usd": 0.0,
+            "avg_leverage": 20.0,
+            "closest_liq_pct": 0.0,
+            "cascade_risk_severity": "LOW",
+            "magnetic_bias": "BALANCED",
+            "funding_rate": funding_rate,
+            "total_oi_usd": 0.0,
+            "clusters_50x": {"long_50x": 0.0, "short_50x": 0.0},
+            "clusters_25x": {"long_25x": 0.0, "short_25x": 0.0}
+        }
 
     # Effective average leverage modeling (typically 15x-25x for majors, 10x-18x for alts)
     avg_leverage = round(min(25.0, max(10.0, max_leverage * 0.5)), 1)
-
-    # Total Open Interest Notional in USD
     total_oi_usd = open_interest * mark_px if open_interest > 0 else (mark_px * 2000.0)
-
-    # Long vs Short Notional Split based on Funding Rate skew
-    # Positive funding indicates longs dominate and pay shorts
     long_ratio = max(0.25, min(0.75, 0.50 + (funding_rate * 500.0)))
     long_notional_usd = round(total_oi_usd * long_ratio, 2)
     short_notional_usd = round(total_oi_usd * (1.0 - long_ratio), 2)
 
-    # Nearest dense liquidation magnets (modeled from high-leverage 25x-50x clusters)
     cluster_divisor = avg_leverage * 1.6
     long_cluster_dist = 1.0 / max(5.0, cluster_divisor)
     short_cluster_dist = 1.0 / max(5.0, cluster_divisor)
 
-    decimals = 2 if mark_px >= 10.0 else 4
     long_liq_price = round(mark_px * (1.0 - long_cluster_dist), decimals)
     short_liq_price = round(mark_px * (1.0 + short_cluster_dist), decimals)
 
