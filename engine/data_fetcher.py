@@ -964,23 +964,25 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
             pass
         return tf, None
 
+    def _classify_oi_status(pct: float, timeframe: str) -> str:
+        strong_th = 0.50 if timeframe in ["5m", "15m"] else 1.50
+        mod_th = 0.15 if timeframe in ["5m", "15m"] else 0.40
+        if pct >= strong_th:
+            return "⚡ STRONG INFLOW (+POSITIONS)"
+        elif pct >= mod_th:
+            return "📈 MODERATE INFLOW (+POSITIONS)"
+        elif pct <= -strong_th:
+            return "🚨 HEAVY FLUSH (-LIQUIDATIONS)"
+        elif pct <= -mod_th:
+            return "📉 LIQUIDATION CONTRACTION"
+        return "⚖️ STABLE"
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         futs = [ex.submit(_get_bybit_single, tf, btf) for tf, btf in bybit_map.items()]
         for f in concurrent.futures.as_completed(futs):
             tf, res = f.result()
             if res is not None:
-                pct = res["oi_delta_pct"]
-                if pct >= 3.0:
-                    st = "⚡ STRONG INFLOW (+POSITIONS)"
-                elif pct >= 0.8:
-                    st = "📈 MODERATE INFLOW (+POSITIONS)"
-                elif pct <= -3.0:
-                    st = "🚨 HEAVY FLUSH (-LIQUIDATIONS)"
-                elif pct <= -0.8:
-                    st = "📉 LIQUIDATION CONTRACTION"
-                else:
-                    st = "⚖️ STABLE"
-                res["status"] = st
+                res["status"] = _classify_oi_status(res["oi_delta_pct"], tf)
                 out[tf] = res
 
     # If any timeframe missing from Bybit, try Binance failover
@@ -1007,18 +1009,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
             for f in concurrent.futures.as_completed(futs):
                 tf, res = f.result()
                 if res is not None:
-                    pct = res["oi_delta_pct"]
-                    if pct >= 3.0:
-                        st = "⚡ STRONG INFLOW (+POSITIONS)"
-                    elif pct >= 0.8:
-                        st = "📈 MODERATE INFLOW (+POSITIONS)"
-                    elif pct <= -3.0:
-                        st = "🚨 HEAVY FLUSH (-LIQUIDATIONS)"
-                    elif pct <= -0.8:
-                        st = "📉 LIQUIDATION CONTRACTION"
-                    else:
-                        st = "⚖️ STABLE"
-                    res["status"] = st
+                    res["status"] = _classify_oi_status(res["oi_delta_pct"], tf)
                     out[tf] = res
                     out["venue"] = "Binance"
 

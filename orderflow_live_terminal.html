@@ -1029,30 +1029,36 @@ function renderLsCard(ls) {
 
 function renderOiCard(oi, tf) {
   if (!oi) return;
+  const currentTf = tf || currentOiTf || '5m';
   const delta = (oi.oi_delta_pct !== undefined ? oi.oi_delta_pct : (oi.oi_pct_delta_5m !== undefined ? oi.oi_pct_delta_5m : (oi.oi_pct_delta_15m !== undefined ? oi.oi_pct_delta_15m : (oi.oi_pct_delta_1h !== undefined ? oi.oi_pct_delta_1h : (oi.oi_pct_delta_4h !== undefined ? oi.oi_pct_delta_4h : 0)))));
   const absDelta = Math.abs(delta);
 
-  // Amount of Change: Scale 0% to 4%+ change maps to 6% - 100% bar fill
-  const fillPct = Math.min(100, Math.max(6, Math.round((absDelta / 4.0) * 100)));
+  // Timeframe-aware sensitivity thresholds
+  const isShortTf = (currentTf === '5m' || currentTf === '15m');
+  const strongTh = isShortTf ? 0.50 : 1.50;
+  const modTh = isShortTf ? 0.15 : 0.40;
+  const maxScale = isShortTf ? 1.0 : 3.0; // 1% move on 5m = 100% full bar
 
-  // Simplified terminology while strictly keeping key ("Stable", "Liquidation Contraction", etc.)
+  // Amount of Change: Scale based on active timeframe
+  const fillPct = Math.min(100, Math.max(6, Math.round((absDelta / maxScale) * 100)));
+
   let col = '#f59e0b';
   let simplifiedStatus = '⚖️ Stable';
   let intensityDesc = 'Stable';
 
-  if (delta >= 3.0) {
+  if (delta >= strongTh) {
     col = '#00e676';
     simplifiedStatus = '⚡ Strong Inflow (+Positions)';
     intensityDesc = 'High Inflow';
-  } else if (delta >= 0.8) {
+  } else if (delta >= modTh) {
     col = '#00e676';
     simplifiedStatus = '📈 Moderate Inflow (+Positions)';
     intensityDesc = 'Moderate Inflow';
-  } else if (delta <= -3.0) {
+  } else if (delta <= -strongTh) {
     col = '#ff1744';
     simplifiedStatus = '🚨 Heavy Flush (-Liquidations)';
     intensityDesc = 'Extreme Flush';
-  } else if (delta <= -0.8) {
+  } else if (delta <= -modTh) {
     col = '#ff1744';
     simplifiedStatus = '📉 Liquidation Contraction';
     intensityDesc = 'Contraction';
@@ -1067,7 +1073,7 @@ function renderOiCard(oi, tf) {
   if (rawStatus.includes('CONTRACTION') && !simplifiedStatus.includes('Contraction')) {
     simplifiedStatus = '📉 Liquidation Contraction';
     col = '#ff1744';
-  } else if (rawStatus.includes('STABLE') && absDelta < 0.8) {
+  } else if (rawStatus.includes('STABLE') && absDelta < modTh) {
     simplifiedStatus = '⚖️ Stable';
     col = '#f59e0b';
   }
