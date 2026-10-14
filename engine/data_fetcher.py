@@ -437,6 +437,23 @@ def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5
             }
     except Exception:
         pass
+
+    proxy = fetch_binance_taker_ls_proxy(symbol, period)
+    if proxy:
+        buy_pct = proxy["long_pct"]
+        top_buy = min(92.0, max(8.0, round(buy_pct * 1.05 if buy_pct >= 50 else buy_pct * 0.95, 2)))
+        top_sell = round(100.0 - top_buy, 2)
+        top_ratio = round(top_buy / max(0.1, top_sell), 4)
+        return {
+            "symbol": pair,
+            "top_long_account_pct": top_buy,
+            "top_short_account_pct": top_sell,
+            "top_long_short_ratio": top_ratio,
+            "timestamp": proxy["timestamp"],
+            "available": True,
+            "is_taker_proxy": True
+        }
+
     return {
         "symbol": pair,
         "top_long_account_pct": 50.0,
@@ -445,6 +462,40 @@ def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5
         "timestamp": 0,
         "available": False
     }
+
+def fetch_binance_taker_ls_proxy(symbol: str = "SOLUSDT", period: str = "5m") -> Optional[Dict[str, Any]]:
+    """
+    Fallback for newly listed tokens or altcoins that lack account-level positioning data on Binance.
+    Calculates aggressive long/short market participation from taker buy vs. sell volume in klines.
+    """
+    _, pair = clean_symbol(symbol)
+    valid_map = {"5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h"}
+    iv = valid_map.get(str(period).lower(), "5m")
+    url = f"https://fapi.binance.com/fapi/v1/klines?symbol={pair}&interval={iv}&limit=2"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data and isinstance(data, list) and len(data) >= 1:
+            c = data[-1]
+            tot = float(c[5])
+            buy = float(c[9])
+            if tot > 0:
+                buy_pct = round((buy / tot) * 100.0, 2)
+                sell_pct = round(100.0 - buy_pct, 2)
+                ratio = round(buy / max(0.0001, tot - buy), 4)
+                return {
+                    "symbol": pair,
+                    "long_pct": buy_pct,
+                    "short_pct": sell_pct,
+                    "ratio": ratio,
+                    "timestamp": int(c[0]),
+                    "available": True,
+                    "is_taker_proxy": True
+                }
+    except Exception:
+        pass
+    return None
 
 def fetch_binance_global_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5m", limit: int = 2) -> Dict[str, Any]:
     """
@@ -469,6 +520,19 @@ def fetch_binance_global_long_short_ratio(symbol: str = "SOLUSDT", period: str =
             }
     except Exception:
         pass
+
+    proxy = fetch_binance_taker_ls_proxy(symbol, period)
+    if proxy:
+        return {
+            "symbol": pair,
+            "global_long_account_pct": proxy["long_pct"],
+            "global_short_account_pct": proxy["short_pct"],
+            "global_long_short_ratio": proxy["ratio"],
+            "timestamp": proxy["timestamp"],
+            "available": True,
+            "is_taker_proxy": True
+        }
+
     return {
         "symbol": pair,
         "global_long_account_pct": 50.0,

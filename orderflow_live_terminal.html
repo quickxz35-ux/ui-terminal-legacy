@@ -1010,18 +1010,18 @@ function renderMarketModeHUD(mm) {
 
 function renderLsCard(ls) {
   if (!ls) return;
-  const lp = ls.global_long_account_pct || ls.long_pct || 50;
-  const sp = ls.global_short_account_pct || ls.short_pct || (100 - lp);
+  const lp = Number(ls.retail_long_pct !== undefined ? ls.retail_long_pct : (ls.global_long_account_pct !== undefined ? ls.global_long_account_pct : (ls.long_pct !== undefined ? ls.long_pct : 50)));
+  const sp = Number(ls.retail_short_pct !== undefined ? ls.retail_short_pct : (ls.global_short_account_pct !== undefined ? ls.global_short_account_pct : (ls.short_pct !== undefined ? ls.short_pct : (100 - lp))));
   const col = lp > 52 ? '#00e676' : lp < 48 ? '#ff1744' : '#00e5ff';
-  document.getElementById('lsLong').textContent = lp.toFixed(1) + '%';
-  document.getElementById('lsLong').style.color = '#00e676';
-  document.getElementById('lsShort').textContent = sp.toFixed(1) + '%';
-  document.getElementById('lsShort').style.color = '#ff1744';
-  document.getElementById('lsBar').style.width = lp + '%';
-  document.getElementById('lsBar').style.background = col;
+  const elLong = document.getElementById('lsLong');
+  const elShort = document.getElementById('lsShort');
+  const elBar = document.getElementById('lsBar');
+  const elBias = document.getElementById('lsBias');
+  if (elLong) { elLong.textContent = lp.toFixed(1) + '%'; elLong.style.color = '#00e676'; }
+  if (elShort) { elShort.textContent = sp.toFixed(1) + '%'; elShort.style.color = '#ff1744'; }
+  if (elBar) { elBar.style.width = Math.min(100, Math.max(5, lp)) + '%'; elBar.style.background = col; }
   const bias = lp > 52 ? 'BULLISH BIAS — Longs crowded' : lp < 48 ? 'BEARISH BIAS — Shorts crowded' : 'BALANCED POSITIONING';
-  document.getElementById('lsBias').textContent = bias;
-  document.getElementById('lsBias').style.color = col;
+  if (elBias) { elBias.textContent = bias; elBias.style.color = col; }
 }
 
 function renderOiCard(oi, tf) {

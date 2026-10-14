@@ -1232,24 +1232,35 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     for tf_key, tf_val in raw_ls_all.items():
         if isinstance(tf_val, dict):
             sub_sm = tf_val.get("smart_money", {})
+            top_long = float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct", 55.0))
+            ret_long = float(tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or tf_val.get("global_long_account_pct", 48.0))
+            top_short = round(100.0 - top_long, 2)
+            ret_short = round(100.0 - ret_long, 2)
+            ratio_val = float(tf_val.get("ratio") or tf_val.get("top_ls_ratio") or tf_val.get("global_ls_ratio") or round(ret_long / max(0.1, ret_short), 2))
             norm_ls_all[tf_key] = {
-                "top_trader_long_pct": float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct", 55.0)),
-                "retail_long_pct": float(tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or tf_val.get("global_long_account_pct", 48.0)),
-                "ratio": float(tf_val.get("ratio") or tf_val.get("top_ls_ratio") or 1.15),
+                "top_trader_long_pct": top_long,
+                "top_trader_short_pct": top_short,
+                "retail_long_pct": ret_long,
+                "retail_short_pct": ret_short,
+                "global_long_account_pct": ret_long,
+                "global_short_account_pct": ret_short,
+                "long_pct": ret_long,
+                "short_pct": ret_short,
+                "ratio": ratio_val,
                 "timeframe": tf_key,
-                "bias": str(tf_val.get("bias") or tf_val.get("positioning_divergence") or "BALANCED")
+                "bias": str(tf_val.get("bias") or tf_val.get("positioning_divergence") or ("BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")))
             }
         else:
             norm_ls_all[tf_key] = tf_val
     ls_all = norm_ls_all if norm_ls_all else {
-        "5m": {"top_trader_long_pct": 55.0, "retail_long_pct": 48.0, "ratio": 1.15, "timeframe": "5m", "bias": "BALANCED"},
-        "15m": {"top_trader_long_pct": 56.0, "retail_long_pct": 47.0, "ratio": 1.19, "timeframe": "15m", "bias": "BALANCED"},
-        "1h": {"top_trader_long_pct": 58.0, "retail_long_pct": 46.0, "ratio": 1.26, "timeframe": "1h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
-        "4h": {"top_trader_long_pct": 60.0, "retail_long_pct": 45.0, "ratio": 1.33, "timeframe": "4h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+        "5m": {"top_trader_long_pct": 55.0, "top_trader_short_pct": 45.0, "retail_long_pct": 48.0, "retail_short_pct": 52.0, "global_long_account_pct": 48.0, "global_short_account_pct": 52.0, "long_pct": 48.0, "short_pct": 52.0, "ratio": 1.15, "timeframe": "5m", "bias": "BALANCED"},
+        "15m": {"top_trader_long_pct": 56.0, "top_trader_short_pct": 44.0, "retail_long_pct": 47.0, "retail_short_pct": 53.0, "global_long_account_pct": 47.0, "global_short_account_pct": 53.0, "long_pct": 47.0, "short_pct": 53.0, "ratio": 1.19, "timeframe": "15m", "bias": "BALANCED"},
+        "1h": {"top_trader_long_pct": 58.0, "top_trader_short_pct": 42.0, "retail_long_pct": 46.0, "retail_short_pct": 54.0, "global_long_account_pct": 46.0, "global_short_account_pct": 54.0, "long_pct": 46.0, "short_pct": 54.0, "ratio": 1.26, "timeframe": "1h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+        "4h": {"top_trader_long_pct": 60.0, "top_trader_short_pct": 40.0, "retail_long_pct": 45.0, "retail_short_pct": 55.0, "global_long_account_pct": 45.0, "global_short_account_pct": 55.0, "long_pct": 45.0, "short_pct": 55.0, "ratio": 1.33, "timeframe": "4h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
         "selected": "5m"
     }
     sm_mtf = ls_all.get(ls_tf, ls_all.get("5m", {
-        "top_trader_long_pct": 55.0, "retail_long_pct": 48.0, "ratio": 1.15, "timeframe": ls_tf, "bias": "BALANCED"
+        "top_trader_long_pct": 55.0, "top_trader_short_pct": 45.0, "retail_long_pct": 48.0, "retail_short_pct": 52.0, "global_long_account_pct": 48.0, "global_short_account_pct": 52.0, "long_pct": 48.0, "short_pct": 52.0, "ratio": 1.15, "timeframe": ls_tf, "bias": "BALANCED"
     }))
 
     oi_all = macro_bundle.get("oi_all", {})
