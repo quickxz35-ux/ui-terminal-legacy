@@ -867,8 +867,8 @@ def compute_dynamic_tactical_gameplan(
 
     ask_p = float(ask_w.get("price") or (mid * 1.002))
     bid_p = float(bid_w.get("price") or (mid * 0.998))
-    ask_s = float(ask_w.get("size") or 0.0)
-    bid_s = float(bid_w.get("size") or 0.0)
+    ask_s = float(ask_w.get("qty") or ask_w.get("size") or 0.0)
+    bid_s = float(bid_w.get("qty") or bid_w.get("size") or 0.0)
 
     buy_pct = float(vol_press.get("buy_pct", 50.0))
     sell_pct = float(vol_press.get("sell_pct", 50.0))
@@ -1079,11 +1079,27 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
 
     # Sensible fallbacks if external exchange feeds time out or altcoin lacks data
     if not ls_all:
+        def _build_ls_fallback(tf, top_l, ret_l, top_r, glo_r, b):
+            top_s = round(100.0 - top_l, 2)
+            ret_s = round(100.0 - ret_l, 2)
+            return {
+                "top_trader_long_pct": top_l, "top_trader_short_pct": top_s,
+                "top_long_account_pct": top_l, "top_short_account_pct": top_s,
+                "top_whales_long_pct": top_l, "top_whales_short_pct": top_s,
+                "top_ls_ratio": top_r, "top_trader_ratio": top_r,
+                "retail_long_pct": ret_l, "retail_short_pct": ret_s,
+                "global_long_account_pct": ret_l, "global_short_account_pct": ret_s,
+                "long_pct": ret_l, "short_pct": ret_s,
+                "global_ls_ratio": glo_r, "retail_ratio": glo_r, "ratio": glo_r,
+                "timeframe": tf, "bias": b, "positioning_divergence": b,
+                "summary": "Whales Long vs Retail Short" if top_l > ret_l else "Aligned positioning",
+                "available": False
+            }
         ls_all = {
-            "5m": {"top_trader_long_pct": 55.0, "retail_long_pct": 48.0, "ratio": 1.15, "bias": "BALANCED"},
-            "15m": {"top_trader_long_pct": 56.0, "retail_long_pct": 47.0, "ratio": 1.19, "bias": "BALANCED"},
-            "1h": {"top_trader_long_pct": 58.0, "retail_long_pct": 46.0, "ratio": 1.26, "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
-            "4h": {"top_trader_long_pct": 60.0, "retail_long_pct": 45.0, "ratio": 1.33, "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+            "5m": _build_ls_fallback("5m", 55.0, 48.0, 1.22, 0.92, "BALANCED_POSITIONING"),
+            "15m": _build_ls_fallback("15m", 56.0, 47.0, 1.27, 0.89, "BALANCED_POSITIONING"),
+            "1h": _build_ls_fallback("1h", 58.0, 46.0, 1.38, 0.85, "BULLISH_SMART_MONEY_ACCUMULATION"),
+            "4h": _build_ls_fallback("4h", 60.0, 45.0, 1.50, 0.82, "BULLISH_SMART_MONEY_ACCUMULATION"),
             "selected": "5m"
         }
     if not oi_all:
@@ -1232,36 +1248,69 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     for tf_key, tf_val in raw_ls_all.items():
         if isinstance(tf_val, dict):
             sub_sm = tf_val.get("smart_money", {})
-            top_long = float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct", 55.0))
-            ret_long = float(tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or tf_val.get("global_long_account_pct", 48.0))
-            top_short = round(100.0 - top_long, 2)
-            ret_short = round(100.0 - ret_long, 2)
-            ratio_val = float(tf_val.get("ratio") or tf_val.get("top_ls_ratio") or tf_val.get("global_ls_ratio") or round(ret_long / max(0.1, ret_short), 2))
+            sub_glo = tf_val.get("global_long_short_mtf", {})
+            top_long = float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct") or 50.0)
+            top_short = float(tf_val.get("top_trader_short_pct") or sub_sm.get("top_trader_short_pct") or tf_val.get("top_short_account_pct") or round(100.0 - top_long, 2))
+            glo_long = float(tf_val.get("global_long_account_pct") or sub_glo.get("long_pct") or tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or 50.0)
+            glo_short = float(tf_val.get("global_short_account_pct") or sub_glo.get("short_pct") or tf_val.get("retail_short_pct") or sub_sm.get("retail_short_pct") or round(100.0 - glo_long, 2))
+            glo_ratio = float(tf_val.get("global_ls_ratio") or sub_glo.get("ratio") or sub_sm.get("retail_ratio") or round(glo_long / max(0.01, glo_short), 4))
+            top_ratio = float(tf_val.get("top_ls_ratio") or sub_sm.get("top_trader_ratio") or round(top_long / max(0.01, top_short), 4))
+            bias_val = str(tf_val.get("bias") or tf_val.get("positioning_divergence") or sub_sm.get("summary") or ("BULLISH_BIAS" if glo_long > 52 else ("BEARISH_BIAS" if glo_long < 48 else "BALANCED")))
+            avail = bool(tf_val.get("available", True))
+
             norm_ls_all[tf_key] = {
-                "top_trader_long_pct": top_long,
-                "top_trader_short_pct": top_short,
-                "retail_long_pct": ret_long,
-                "retail_short_pct": ret_short,
-                "global_long_account_pct": ret_long,
-                "global_short_account_pct": ret_short,
-                "long_pct": ret_long,
-                "short_pct": ret_short,
-                "ratio": ratio_val,
+                # Retail / Global Account keys (consumed by Card D & long_short_ratio)
+                "global_long_account_pct": round(glo_long, 2),
+                "global_short_account_pct": round(glo_short, 2),
+                "global_ls_ratio": round(glo_ratio, 4),
+                "long_pct": round(glo_long, 2),
+                "short_pct": round(glo_short, 2),
+                "retail_long_pct": round(glo_long, 2),
+                "retail_short_pct": round(glo_short, 2),
+                "retail_ratio": round(glo_ratio, 4),
+                
+                # Top Trader / Whale keys (consumed by Card C & smart_money)
+                "top_trader_long_pct": round(top_long, 2),
+                "top_trader_short_pct": round(top_short, 2),
+                "top_long_account_pct": round(top_long, 2),
+                "top_short_account_pct": round(top_short, 2),
+                "top_whales_long_pct": round(top_long, 2),
+                "top_whales_short_pct": round(top_short, 2),
+                "top_ls_ratio": round(top_ratio, 4),
+                "top_trader_ratio": round(top_ratio, 4),
+                
+                # Shared / Status
+                "ratio": round(glo_ratio, 4),
                 "timeframe": tf_key,
-                "bias": str(tf_val.get("bias") or tf_val.get("positioning_divergence") or ("BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")))
+                "bias": bias_val,
+                "positioning_divergence": bias_val,
+                "summary": "Whales Long vs Retail Short" if top_long > glo_long else "Aligned positioning",
+                "available": avail
             }
         else:
             norm_ls_all[tf_key] = tf_val
+
+    def _default_slice(tf, top_l=55.0, ret_l=48.0, top_r=1.22, glo_r=0.92, b="BALANCED"):
+        top_s = round(100.0 - top_l, 2)
+        ret_s = round(100.0 - ret_l, 2)
+        return {
+            "global_long_account_pct": ret_l, "global_short_account_pct": ret_s, "global_ls_ratio": glo_r,
+            "long_pct": ret_l, "short_pct": ret_s, "retail_long_pct": ret_l, "retail_short_pct": ret_s, "retail_ratio": glo_r,
+            "top_trader_long_pct": top_l, "top_trader_short_pct": top_s, "top_long_account_pct": top_l, "top_short_account_pct": top_s,
+            "top_whales_long_pct": top_l, "top_whales_short_pct": top_s, "top_ls_ratio": top_r, "top_trader_ratio": top_r,
+            "ratio": glo_r, "timeframe": tf, "bias": b, "positioning_divergence": b,
+            "summary": "Whales Long vs Retail Short" if top_l > ret_l else "Aligned positioning",
+            "available": False
+        }
+
     ls_all = norm_ls_all if norm_ls_all else {
-        "5m": {"top_trader_long_pct": 55.0, "top_trader_short_pct": 45.0, "retail_long_pct": 48.0, "retail_short_pct": 52.0, "global_long_account_pct": 48.0, "global_short_account_pct": 52.0, "long_pct": 48.0, "short_pct": 52.0, "ratio": 1.15, "timeframe": "5m", "bias": "BALANCED"},
-        "15m": {"top_trader_long_pct": 56.0, "top_trader_short_pct": 44.0, "retail_long_pct": 47.0, "retail_short_pct": 53.0, "global_long_account_pct": 47.0, "global_short_account_pct": 53.0, "long_pct": 47.0, "short_pct": 53.0, "ratio": 1.19, "timeframe": "15m", "bias": "BALANCED"},
-        "1h": {"top_trader_long_pct": 58.0, "top_trader_short_pct": 42.0, "retail_long_pct": 46.0, "retail_short_pct": 54.0, "global_long_account_pct": 46.0, "global_short_account_pct": 54.0, "long_pct": 46.0, "short_pct": 54.0, "ratio": 1.26, "timeframe": "1h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
-        "4h": {"top_trader_long_pct": 60.0, "top_trader_short_pct": 40.0, "retail_long_pct": 45.0, "retail_short_pct": 55.0, "global_long_account_pct": 45.0, "global_short_account_pct": 55.0, "long_pct": 45.0, "short_pct": 55.0, "ratio": 1.33, "timeframe": "4h", "bias": "BULLISH_SMART_MONEY_ACCUMULATION"},
+        "5m": _default_slice("5m", 55.0, 48.0, 1.22, 0.92, "BALANCED"),
+        "15m": _default_slice("15m", 56.0, 47.0, 1.27, 0.89, "BALANCED"),
+        "1h": _default_slice("1h", 58.0, 46.0, 1.38, 0.85, "BULLISH_SMART_MONEY_ACCUMULATION"),
+        "4h": _default_slice("4h", 60.0, 45.0, 1.50, 0.82, "BULLISH_SMART_MONEY_ACCUMULATION"),
         "selected": "5m"
     }
-    sm_mtf = ls_all.get(ls_tf, ls_all.get("5m", {
-        "top_trader_long_pct": 55.0, "top_trader_short_pct": 45.0, "retail_long_pct": 48.0, "retail_short_pct": 52.0, "global_long_account_pct": 48.0, "global_short_account_pct": 52.0, "long_pct": 48.0, "short_pct": 52.0, "ratio": 1.15, "timeframe": ls_tf, "bias": "BALANCED"
-    }))
+    sm_mtf = ls_all.get(ls_tf, ls_all.get("5m", _default_slice(ls_tf)))
 
     oi_all = macro_bundle.get("oi_all", {})
     oi_data = oi_all.get(ls_tf, oi_all.get("5m", {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0}))

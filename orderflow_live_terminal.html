@@ -455,7 +455,10 @@ function switchLsTf(tf) {
   document.querySelectorAll('[id^="ls-"]').forEach(b => b.classList.remove('pill-active'));
   const btn = document.getElementById('ls-' + tf);
   if (btn) btn.classList.add('pill-active');
-  if (cachedLsAll[tf]) renderLsCard(cachedLsAll[tf]);
+  if (cachedLsAll[tf]) {
+    renderLsCard(cachedLsAll[tf]);
+    if (typeof updateWhalesCard === 'function') updateWhalesCard(cachedLsAll[tf]);
+  }
 }
 
 function switchOiTf(tf) {
@@ -908,7 +911,7 @@ function renderAdverseSelectionHUD(adv) {
 // ============================================================
 function renderVolCard(vp) {
   if (!vp) return;
-  const bp = vp.buy_pct || vp.buy_volume_pct || 50;
+  const bp = (vp.buy_pct !== undefined) ? Number(vp.buy_pct) : ((vp.buy_volume_pct !== undefined) ? Number(vp.buy_volume_pct) : 50);
   const col = bp > 55 ? '#00e676' : bp < 45 ? '#ff1744' : '#00e5ff';
   document.getElementById('vpBuyPct').innerHTML = Math.round(bp) + '<span class="text-lg">%</span>';
   document.getElementById('vpBuyPct').style.color = col;
@@ -916,7 +919,7 @@ function renderVolCard(vp) {
   document.getElementById('vpLabel').style.color = col;
   document.getElementById('vpBar').style.width = bp + '%';
   document.getElementById('vpBar').style.background = col;
-  const sv = vp.sell_pct || vp.sell_volume_pct || (100 - bp);
+  const sv = (vp.sell_pct !== undefined) ? Number(vp.sell_pct) : ((vp.sell_volume_pct !== undefined) ? Number(vp.sell_volume_pct) : (100 - bp));
   document.getElementById('vpDetail').textContent = 'Buy vol: ' + Math.round(bp) + '% | Sell vol: ' + Math.round(sv) + '%';
 
   // VPIN Toxicity Meter
@@ -1096,7 +1099,7 @@ function renderOiCard(oi, tf) {
     intensityEl.style.color = col;
   }
 
-  const cur = oi.current_oi || oi.latest_oi || 0;
+  const cur = oi.current_oi || oi.latest_oi || (cachedOiAll && cachedOiAll.latest_oi) || 0;
   const notionalEl = document.getElementById('oiNotional');
   if (notionalEl) {
     notionalEl.textContent = 'Current OI: ' + (cur > 1e9 ? (cur/1e9).toFixed(2)+'B' : cur > 1e6 ? (cur/1e6).toFixed(1)+'M' : cur.toFixed(0)) + ' (' + tf + ' window)';
@@ -1632,11 +1635,20 @@ function updateOrderbookCard(ob) {
 // ============================================================
 function updateWhalesCard(wvr) {
   if (!wvr) return;
-  document.getElementById('whalesLong').textContent = (wvr.top_whales_long_pct||0).toFixed(1) + '%';
-  document.getElementById('whalesShort').textContent = 'Short: ' + (wvr.top_whales_short_pct||0).toFixed(1) + '%';
-  document.getElementById('retailLong').textContent = (wvr.retail_long_pct||0).toFixed(1) + '%';
-  document.getElementById('retailShort').textContent = 'Short: ' + (wvr.retail_short_pct||0).toFixed(1) + '%';
-  document.getElementById('whaleDivergence').textContent = wvr.summary || wvr.divergence || 'Monitoring divergence...';
+  const wl = Number(wvr.top_whales_long_pct !== undefined ? wvr.top_whales_long_pct : (wvr.top_trader_long_pct !== undefined ? wvr.top_trader_long_pct : 0));
+  const ws = Number(wvr.top_whales_short_pct !== undefined ? wvr.top_whales_short_pct : (wvr.top_trader_short_pct !== undefined ? wvr.top_trader_short_pct : (100 - wl)));
+  const rl = Number(wvr.retail_long_pct !== undefined ? wvr.retail_long_pct : (wvr.global_long_account_pct !== undefined ? wvr.global_long_account_pct : 0));
+  const rs = Number(wvr.retail_short_pct !== undefined ? wvr.retail_short_pct : (wvr.global_short_account_pct !== undefined ? wvr.global_short_account_pct : (100 - rl)));
+  const elWl = document.getElementById('whalesLong');
+  const elWs = document.getElementById('whalesShort');
+  const elRl = document.getElementById('retailLong');
+  const elRs = document.getElementById('retailShort');
+  const elDiv = document.getElementById('whaleDivergence');
+  if (elWl) elWl.textContent = wl.toFixed(1) + '%';
+  if (elWs) elWs.textContent = 'Short: ' + ws.toFixed(1) + '%';
+  if (elRl) elRl.textContent = rl.toFixed(1) + '%';
+  if (elRs) elRs.textContent = 'Short: ' + rs.toFixed(1) + '%';
+  if (elDiv) elDiv.textContent = wvr.summary || wvr.divergence || (wl > rl ? 'Whales Long vs Retail Short' : 'Aligned positioning');
 }
 
 // ============================================================
