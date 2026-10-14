@@ -924,26 +924,27 @@ function renderVolCard(vp) {
   const vpinPct = (vp.vpin_pct !== undefined) ? vp.vpin_pct : (vpin.vpin_pct !== undefined ? vpin.vpin_pct : 25.0);
   const vpinStatus = vp.vpin_status || vpin.toxicity_status || 'BENIGN_FLOW';
   const isToxic = vp.is_toxic !== undefined ? vp.is_toxic : (vpin.is_toxic !== undefined ? vpin.is_toxic : (vpinPct >= 70.0));
+  let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+  let label = 'BENIGN (SAFE)';
+  if (vpinStatus === 'TOXIC_BUY_RUNAWAY') {
+    label = 'TOXIC BUYS (RUNAWAY)';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'TOXIC_SELL_CASCADE') {
+    label = 'TOXIC SELLS (CASCADE)';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'HIGH_TOXICITY_CHURN' || isToxic) {
+    label = 'WHIPLASH CHURN';
+    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
+  } else if (vpinStatus === 'MODERATE_FLOW' || vpinPct >= 40.0) {
+    label = 'ACTIVE FLOW';
+    vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
+  } else {
+    label = 'BENIGN (SAFE)';
+    vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+  }
+
   const vpinBadge = document.getElementById('vpinBadge');
   if (vpinBadge) {
-    let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
-    let label = 'BENIGN (SAFE)';
-    if (vpinStatus === 'TOXIC_BUY_RUNAWAY') {
-      label = 'TOXIC BUYS (RUNAWAY)';
-      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-    } else if (vpinStatus === 'TOXIC_SELL_CASCADE') {
-      label = 'TOXIC SELLS (CASCADE)';
-      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-    } else if (vpinStatus === 'HIGH_TOXICITY_CHURN' || isToxic) {
-      label = 'WHIPLASH CHURN';
-      vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-    } else if (vpinStatus === 'MODERATE_FLOW' || vpinPct >= 40.0) {
-      label = 'ACTIVE FLOW';
-      vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
-    } else {
-      label = 'BENIGN (SAFE)';
-      vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
-    }
     vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
     vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
   }
@@ -1025,7 +1026,7 @@ function renderLsCard(ls) {
 
 function renderOiCard(oi, tf) {
   if (!oi) return;
-  const delta = oi.oi_delta_pct || oi.oi_pct_delta_5m || 0;
+  const delta = (oi.oi_delta_pct !== undefined ? oi.oi_delta_pct : (oi.oi_pct_delta_5m !== undefined ? oi.oi_pct_delta_5m : (oi.oi_pct_delta_15m !== undefined ? oi.oi_pct_delta_15m : (oi.oi_pct_delta_1h !== undefined ? oi.oi_pct_delta_1h : (oi.oi_pct_delta_4h !== undefined ? oi.oi_pct_delta_4h : 0)))));
   const absDelta = Math.abs(delta);
 
   // Amount of Change: Scale 0% to 4%+ change maps to 6% - 100% bar fill
@@ -1164,7 +1165,19 @@ function renderRadar(matrix) {
   if (!el) return;
 
   const coin = currentCoin || 'BTC';
-  const curPx = latestPrice || prevPrice || (coin === 'BTC' ? 84500 : (coin === 'ETH' ? 3150 : (coin === 'SOL' ? 175 : 100)));
+  if (!matrix && (!latestPrice || latestPrice <= 0)) {
+    el.innerHTML = `<div class="col-span-full py-8 text-center text-xs font-mono text-gray-500 animate-pulse flex items-center justify-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-cyan-500 animate-ping"></span>
+      Scanning structural zones & key levels for ${coin}...
+    </div>`;
+    return;
+  }
+
+  const curPx = latestPrice || prevPrice || (matrix && matrix.pdh && matrix.pdh.price > 0 ? matrix.pdh.price / 1.015 : 0);
+  if (!curPx || curPx <= 0) {
+    el.innerHTML = `<div class="col-span-full py-8 text-center text-xs font-mono text-gray-500 animate-pulse">Awaiting market data for ${coin}...</div>`;
+    return;
+  }
 
   // Target 8 key structural zones matching trader requirements:
   // 1. PDH, 2. PDL, 3. Asia High, 4. Asia Low, 5. Bull OB, 6. Bear OB, 7. Long Liq Pool, 8. Short Liq Pool
@@ -1272,7 +1285,18 @@ function renderGameplan(gp) {
   if (!el) return;
 
   const coin = currentCoin || 'BTC';
-  const px = latestPrice || prevPrice || (coin === 'BTC' ? 84500 : (coin === 'ETH' ? 3150 : (coin === 'SOL' ? 175 : 100)));
+  if (!gp && (!latestPrice || latestPrice <= 0)) {
+    el.innerHTML = `<div class="py-6 text-center text-xs font-mono text-gray-500 animate-pulse flex items-center justify-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+      Calculating institutional tactical gameplan for ${coin}...
+    </div>`;
+    return;
+  }
+  const px = latestPrice || prevPrice || (gp?.bid_floor_price ? gp.bid_floor_price / 0.998 : 0);
+  if (!px || px <= 0) {
+    el.innerHTML = `<div class="py-6 text-center text-xs font-mono text-gray-500 animate-pulse">Awaiting market data for ${coin}...</div>`;
+    return;
+  }
   
   // Extract or calculate defending bid wall & overhead ask wall
   let bidPx = gp?.bid_floor_price;
@@ -1737,37 +1761,37 @@ async function pollTelemetry() {
     }
 
     // --- Card A: Orderbook ---
-    updateOrderbookCard(d.orderbook_pressure);
+    try { updateOrderbookCard(d.orderbook_pressure); } catch(err) { console.warn('Card A error:', err); }
 
     // --- Card C: Whales vs Retail ---
-    updateWhalesCard(d.whales_vs_retail);
+    try { updateWhalesCard(d.whales_vs_retail); } catch(err) { console.warn('Card C error:', err); }
 
     // --- Card E: Basis Lead ---
-    updateBasisCard(d.lead_lag);
+    try { updateBasisCard(d.lead_lag); } catch(err) { console.warn('Card E error:', err); }
 
     // --- Gatekeeper ---
-    updateGatekeeper(d);
+    try { updateGatekeeper(d); } catch(err) { console.warn('Gatekeeper error:', err); }
 
     // --- Gameplan ---
-    renderGameplan(d.dynamic_tactical_gameplan);
+    try { renderGameplan(d.dynamic_tactical_gameplan); } catch(err) { console.warn('Gameplan error:', err); }
 
     // --- Proximity Health Bar Threat Meter ---
-    renderRadar(d.distance_radar_matrix);
+    try { renderRadar(d.distance_radar_matrix); } catch(err) { console.warn('Radar error:', err); }
 
     // --- Air Pocket Runway ---
-    updateAirPocketBanner(d.air_pockets, d.auction_profile, d.price);
+    try { updateAirPocketBanner(d.air_pockets, d.auction_profile, d.price); } catch(err) { console.warn('AirPocket error:', err); }
 
     // --- Alerts ---
-    renderAlerts(d.recent_alerts);
+    try { renderAlerts(d.recent_alerts); } catch(err) { console.warn('Alerts error:', err); }
 
     // --- Adverse Selection Markout HUD ---
     if (d.adverse_selection) {
-      renderAdverseSelectionHUD(d.adverse_selection);
+      try { renderAdverseSelectionHUD(d.adverse_selection); } catch(err) { console.warn('Adverse error:', err); }
     }
 
     // --- Dedicated Market Mode HUD Card ---
     if (d.market_mode) {
-      renderMarketModeHUD(d.market_mode);
+      try { renderMarketModeHUD(d.market_mode); } catch(err) { console.warn('MarketMode error:', err); }
     }
 
   } catch(e) {
