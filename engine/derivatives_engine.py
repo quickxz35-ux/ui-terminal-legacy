@@ -315,6 +315,18 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     p_min, p_max = min(prices), max(prices)
     span = max(0.001, p_max - p_min)
 
+    # Filter out micro-tick noise (if trade span < 0.04% of price, e.g. < $33 on BTC, it's just tight spread noise)
+    if span < p_min * 0.0004:
+        poc_price = round(sum(prices) / len(prices), 2)
+        return {
+            "profile_shape": "D_SHAPED",
+            "profile_bias": "VALUE_BALANCED",
+            "poc_price": poc_price,
+            "lower_volume_ratio": 0.33,
+            "upper_volume_ratio": 0.33,
+            "air_pockets": []
+        }
+
     # 10 price buckets
     num_bins = 10
     bin_size = span / num_bins
@@ -327,7 +339,7 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     tot_vol = sum(bin_volumes)
     if tot_vol <= 0:
-        return {"profile_shape": "D_SHAPED", "profile_bias": "BALANCED", "poc_price": (p_min + p_max) / 2.0}
+        return {"profile_shape": "D_SHAPED", "profile_bias": "BALANCED", "poc_price": (p_min + p_max) / 2.0, "air_pockets": []}
 
     # Volume percentages in lower 3 buckets vs upper 3 buckets
     lower_vol_pct = sum(bin_volumes[:3]) / tot_vol
@@ -337,10 +349,28 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     poc_price = round(p_min + (poc_idx + 0.5) * bin_size, 3)
 
     # Air pockets (bins with < 3% total volume)
+    # Cluster contiguous thin bins into clean price zones
     air_pockets = []
+    current_cluster = []
+
     for i, vol in enumerate(bin_volumes):
         if (vol / tot_vol) < 0.03:
-            air_pockets.append(round(p_min + (i + 0.5) * bin_size, 3))
+            b_low = p_min + i * bin_size
+            b_high = p_min + (i + 1) * bin_size
+            current_cluster.append((b_low, b_high))
+        else:
+            if current_cluster:
+                c_low = current_cluster[0][0]
+                c_high = current_cluster[-1][1]
+                mid_p = round((c_low + c_high) / 2.0, 2)
+                air_pockets.append(mid_p)
+                current_cluster = []
+
+    if current_cluster:
+        c_low = current_cluster[0][0]
+        c_high = current_cluster[-1][1]
+        mid_p = round((c_low + c_high) / 2.0, 2)
+        air_pockets.append(mid_p)
 
     if lower_vol_pct >= 0.45:
         shape = "B_SHAPED"

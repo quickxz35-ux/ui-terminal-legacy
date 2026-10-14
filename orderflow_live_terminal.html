@@ -1835,15 +1835,26 @@ function updateAirPocketBanner(airPockets, profile, price) {
 
   const curPx = price || latestPrice || 84000;
   if (Array.isArray(airPockets) && airPockets.length > 0) {
-    const formatted = airPockets.map(p => '$' + formatPrice(p)).join(', ');
+    const sorted = [...airPockets].sort((a, b) => a - b);
+    let zoneStr = '';
+    if (sorted.length === 1) {
+      zoneStr = '$' + formatPrice(sorted[0]);
+    } else {
+      const minP = sorted[0];
+      const maxP = sorted[sorted.length - 1];
+      zoneStr = `[$${formatPrice(minP)} – $${formatPrice(maxP)}]`;
+    }
+
     const shape = (profile && profile.profile_shape) ? profile.profile_shape.replace(/_/g, '-') : 'AUCTION';
-    textEl.textContent = `Air Pockets at ${formatted} (${shape} Profile — Thin Depth Squeeze Runway)`;
-    badgeEl.textContent = `ACTIVE VACUUM ZONE (${airPockets.length} NODES)`;
+    const isAbove = sorted[0] > curPx;
+    const dirTag = isAbove ? '🚀 UPSIDE SQUEEZE GAP' : '🚨 DOWNSIDE SLIPPAGE GAP';
+    textEl.innerHTML = `<span class="text-cyan-300 font-semibold">${dirTag}:</span> Thin Depth at <span class="text-white font-bold">${zoneStr}</span> <span class="text-gray-400">(${shape} Profile — Fast Slippage Hazard)</span>`;
+    badgeEl.textContent = `VACUUM: ${zoneStr}`;
     badgeEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800';
   } else {
-    const pMin = formatPrice(curPx * 0.994);
-    const pMax = formatPrice(curPx * 1.006);
-    textEl.textContent = `Balanced Depth Distribution ($${pMin} - $${pMax}) — No High-Slippage Vacuums Detected`;
+    const pMin = formatPrice(curPx * 0.998);
+    const pMax = formatPrice(curPx * 1.002);
+    textEl.innerHTML = `<span class="text-emerald-400 font-semibold">🛡️ DENSE ORDERBOOK:</span> Continuous Resting Depth ($${pMin} – $${pMax}) <span class="text-gray-400">— No High-Slippage Vacuums</span>`;
     badgeEl.textContent = 'AUCTION BALANCED';
     badgeEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a]';
   }
