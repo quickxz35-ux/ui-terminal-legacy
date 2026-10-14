@@ -177,7 +177,7 @@ active_fill = {
 ACTIVE_FILL = active_fill
 ACTIVE_FILL_LOCK = threading.Lock()
 
-def compute_adverse_selection_status(current_price: float = None, symbol: str = None) -> dict:
+def compute_adverse_selection_status(current_price: float = None, symbol: str = None, spread_bps: float = 0.0) -> dict:
     """
     Computes real-time adverse selection markout stats against the active fill.
     Tracks elapsed seconds, price drift (bps), max adverse excursion (MAE in bps),
@@ -202,6 +202,7 @@ def compute_adverse_selection_status(current_price: float = None, symbol: str = 
                 "toxic_alarm": False,
                 "status_badge": "STANDBY",
                 "status_text": "🛡️ STANDBY (No Active Fill)",
+                "drop_limit_bps": round(max(6.0, 1.5 * spread_bps), 1),
                 "history": []
             }
 
@@ -267,8 +268,10 @@ def compute_adverse_selection_status(current_price: float = None, symbol: str = 
         # Green: 🛡️ FILL DEFENDED (Zero adverse drift) (adverse_bps <= 1.0)
         # Yellow: ⚠️ MONITORING DRIFT (Within noise band) (1.0 < adverse_bps <= 6.0)
         # Red Flashing Alarm: 🚨 ADVERSE SELECTION — BAIL OUT (Toxic orderflow / knife detected) (adverse_bps > 6.0 or MAE > 8.0)
+        # Volatility-adaptive drop limit (accounts for normal bid/ask spread noise)
+        adverse_drop_limit = round(max(6.0, 1.5 * spread_bps), 1)
         is_expired = elapsed_sec >= window_sec
-        if adverse_bps > 6.0:
+        if adverse_bps > adverse_drop_limit:
             adverse_flag = True
             toxic_alarm = True
             status_badge = "TOXIC_ALARM"
@@ -321,6 +324,7 @@ def compute_adverse_selection_status(current_price: float = None, symbol: str = 
             "toxic_alarm": toxic_alarm,
             "status_badge": status_badge,
             "status_text": status_text,
+            "drop_limit_bps": adverse_drop_limit,
             "history": history[-30:]
         }
 
@@ -1129,20 +1133,21 @@ def compute_dynamic_tactical_gameplan(
 
     # Dynamic Playbook selection & Status Headline
     direction = "STAND_ASIDE"
-    if verdict in ["GO", "BULLISH_SETUP", "LONG_GO"]:
-        direction = "LONG"
-        playbook = "FRONT_RUN_DEFENDING_BID_WALL"
-        status_headline = f"[🟢 GO / LONG ENTRY] FRONT-RUNNING DEFENDING BID WALL AT ${bid_p:,.2f} — BUYER ABSORPTION CONFIRMED"
-        action = f"EXECUTE LIMIT LONG FRONT-RUNNING ${bid_p:,.2f} BID WALL"
-        summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${bid_p:,.2f} with hard stop behind it."
-        execution_mandate = f"Execute limit long front-running defending bid wall at ${bid_p:,.2f}. Hard invalidation stop sitting 1-2 ticks behind wall (${bid_p*0.998:,.2f}). Strict 45s scratch rule post-fill."
-    elif verdict in ["SHORT_GO", "BEARISH_SETUP"]:
+    is_short = verdict in ["SHORT_GO", "BEARISH_SETUP"] or (verdict == "GO" and any(k in scalp_decision.get("signal_tag", "") for k in ["BEARISH", "SHORT"]))
+    if is_short:
         direction = "SHORT"
         playbook = "FRONT_RUN_OVERHEAD_ASK_WALL"
         status_headline = f"[🔴 GO / SHORT ENTRY] FRONT-RUNNING OVERHEAD ASK WALL AT ${ask_p:,.2f} — SELLER PRESSURE CONFIRMED"
         action = f"EXECUTE LIMIT SHORT FRONT-RUNNING ${ask_p:,.2f} ASK WALL"
         summary = f"Council execution passport cleared for SHORT. Sellers defending overhead resistance (${ask_p:,.2f}) with aggressive tape distribution ({sell_pct:.0f}% sell flow). Limit short sits ahead of wall with stop above."
-        execution_mandate = f"Execute limit short front-running overhead ask wall at ${ask_p:,.2f}. Hard invalidation stop sitting 1-2 ticks behind wall (${ask_p*1.002:,.2f}). Strict 45s scratch rule post-fill."
+        execution_mandate = f"Execute limit short front-running overhead ask wall at ${ask_p:,.2f}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
+    elif verdict in ["GO", "BULLISH_SETUP", "LONG_GO"]:
+        direction = "LONG"
+        playbook = "FRONT_RUN_DEFENDING_BID_WALL"
+        status_headline = f"[🟢 GO / LONG ENTRY] FRONT-RUNNING DEFENDING BID WALL AT ${bid_p:,.2f} — BUYER ABSORPTION CONFIRMED"
+        action = f"EXECUTE LIMIT LONG FRONT-RUNNING ${bid_p:,.2f} BID WALL"
+        summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${bid_p:,.2f} with hard stop behind it."
+        execution_mandate = f"Execute limit long front-running defending bid wall at ${bid_p:,.2f}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
     elif near_liq:
         direction = "STAND_ASIDE"
         playbook = "LIQUIDATION_CASCADE_DEFENSE"
@@ -1196,12 +1201,14 @@ def compute_dynamic_tactical_gameplan(
 
     invalidation = f"Mandatory 45s scratch rule: Exit immediately if defending bid wall pulls >40% volume or if {vol_tf} volume delta flips negative."
 
-    # Execution Triggers
-    tick_sz = 0.1 if mid > 5000 else (0.01 if mid > 50 else 0.001)
-    entry_long = round(bid_p + tick_sz * 2, 2) if bid_p > 0 else round(mid * 0.998, 2)
-    hard_stop = round(bid_p - tick_sz * 2, 2) if bid_p > 0 else round(mid * 0.995, 2)
-    entry_short = round(ask_p - tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.002, 2)
-    short_stop = round(ask_p + tick_sz * 2, 2) if ask_p > 0 else round(mid * 1.005, 2)
+    # Execution Triggers: Volatility-anchored stops clearing normal orderbook queue noise
+    tick_sz = 0.5 if mid > 10000 else (0.01 if mid > 50 else 0.001)
+    stop_dist = max(mid * 0.0008, tick_sz * 5)
+    front_run_dist = max(mid * 0.0002, tick_sz * 2)
+    entry_long = round_px(bid_p + front_run_dist, mid) if bid_p > 0 else round_px(mid * 0.998, mid)
+    hard_stop = round_px(bid_p - stop_dist, mid) if bid_p > 0 else round_px(mid * 0.995, mid)
+    entry_short = round_px(ask_p - front_run_dist, mid) if ask_p > 0 else round_px(mid * 1.002, mid)
+    short_stop = round_px(ask_p + stop_dist, mid) if ask_p > 0 else round_px(mid * 1.005, mid)
 
     if direction == "LONG":
         active_entry = entry_long
@@ -1639,12 +1646,13 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         mid=mid, htf_levels=htf_dict, smc=htf_smc, liq_m={"long_liqs_50x": long_liq, "short_liqs_50x": short_liq}, base_notional=base_notional
     )
 
-    # Lead-Lag Basis Matrix
+    # Lead-Lag Basis Matrix (Partitioned by symbol to prevent coin-switch shocks)
     if compute_exchange_lead_lag_matrix:
         lead_lag = compute_exchange_lead_lag_matrix(
             mid_binance=multibook.get("binance_mid", mid),
             mid_bybit=multibook.get("bybit_mid", mid),
-            mid_hyperliquid=multibook.get("hyperliquid_mid", mid)
+            mid_hyperliquid=multibook.get("hyperliquid_mid", mid),
+            symbol=coin_clean
         )
     else:
         lead_lag = {
@@ -1663,7 +1671,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     if compute_delta_oi_matrix:
         derivatives_matrix = compute_delta_oi_matrix(
             net_delta=combined_metrics.get("net_delta", 0.0),
-            oi_pct_delta_5m=oi_data.get("oi_pct_delta_5m", 0.0),
+            oi_pct_delta_5m=oi_data.get("oi_delta_pct", oi_data.get("oi_pct_delta_5m", 0.0)),
             oi_pct_delta_1m=oi_data.get("oi_pct_delta_1m", 0.0)
         )
     else:
@@ -1716,14 +1724,14 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         sm_mtf=sm_mtf
     )
 
-    # 1-Click Post-Fill Adverse Selection Status
-    adv_status = compute_adverse_selection_status(current_price=mid, symbol=coin_clean)
-
     # Spread calculation (bps)
     best_bid = float(bids[0][0]) if bids and len(bids) > 0 else (mid * 0.9999)
     best_ask = float(asks[0][0]) if asks and len(asks) > 0 else (mid * 1.0001)
     spread = max(0.0, round(best_ask - best_bid, 4))
     spread_bps = round((spread / max(0.001, mid)) * 10000.0, 2)
+
+    # 1-Click Post-Fill Adverse Selection Status (with adaptive volatility threshold)
+    adv_status = compute_adverse_selection_status(current_price=mid, symbol=coin_clean, spread_bps=spread_bps)
 
     # Plain-English 4 Market Modes Calculation (Asymmetric Dual-Speed Engine)
     market_mode_data = calculate_market_mode(
@@ -1844,8 +1852,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "decision": scalp_decision.get("verdict", "STAND_BY"),
         "rationale": scalp_decision.get("rationale", []),
         "orderbook_pressure": {
-            "buy_pct": 85 if skew > 1.5 else (25 if skew < 0.6 else 50),
-            "skew_ratio": skew,
+            "buy_pct": round((skew / (skew + 1.0)) * 100.0, 1) if (skew + 1.0) > 0 else 50.0,
+            "skew_ratio": round(skew, 2),
             "summary": "Buyers aggressively absorbing" if skew > 1.2 else ("Sellers dominating" if skew < 0.8 else "Balanced orderbook depth"),
             "bid_wall_price": bid_w.get("price", 0.0),
             "bid_wall_size": bid_w.get("qty") or bid_w.get("size", 0.0),
@@ -2177,7 +2185,14 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                     if cached and cached.get("payload") and cached["payload"].get("price"):
                         fill_price = float(cached["payload"]["price"])
                     else:
-                        fill_price = 65000.0 if coin == "BTC" else (150.0 if coin == "SOL" else 2500.0)
+                        try:
+                            bids_t, asks_t, _ = fetch_binance_depth(f"{coin}USDT", limit=5)
+                            if bids_t and asks_t:
+                                fill_price = float((bids_t[0][0] + asks_t[0][0]) / 2.0)
+                        except Exception:
+                            pass
+                    if fill_price <= 0:
+                        fill_price = 83000.0 if coin == "BTC" else (150.0 if coin == "SOL" else (2500.0 if coin == "ETH" else 1.0))
 
                 window_sec = int(data.get("window_sec", 60))
 

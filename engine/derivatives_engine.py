@@ -15,16 +15,17 @@ Synthesizes:
 """
 
 import time
-from collections import deque
+from collections import defaultdict, deque
 from typing import Dict, List, Tuple, Any, Optional
 
-_ROLLING_BASIS_DEQUE = deque(maxlen=30)
-_LAST_PRICES = {"binance": 0.0, "hyperliquid": 0.0, "time": 0.0}
+_ROLLING_BASIS_DEQUES: Dict[str, deque] = defaultdict(lambda: deque(maxlen=30))
+_LAST_PRICES: Dict[str, Dict[str, float]] = defaultdict(lambda: {"binance": 0.0, "hyperliquid": 0.0, "time": 0.0})
 
 def compute_exchange_lead_lag_matrix(
     mid_binance: float,
     mid_bybit: float,
-    mid_hyperliquid: float
+    mid_hyperliquid: float,
+    symbol: str = "BTC"
 ) -> Dict[str, Any]:
     """
     Compares mid-prices across Binance, Bybit, and Hyperliquid.
@@ -37,6 +38,10 @@ def compute_exchange_lead_lag_matrix(
     - ⚡ CATCH-UP IMMINENT (LAG DETECTED)
     - ✅ NORMAL FLOW (IN SYNC)
     """
+    sym = symbol.upper()
+    rolling_deq = _ROLLING_BASIS_DEQUES[sym]
+    last_prices = _LAST_PRICES[sym]
+
     if mid_binance > 0 and mid_hyperliquid > 0:
         basis_hl_binance = ((mid_hyperliquid - mid_binance) / mid_binance) * 10000.0
     else:
@@ -47,23 +52,23 @@ def compute_exchange_lead_lag_matrix(
     else:
         basis_bybit_binance = 0.0
 
-    # Rolling Z-score calculation
-    _ROLLING_BASIS_DEQUE.append(basis_hl_binance)
-    n = len(_ROLLING_BASIS_DEQUE)
-    b_mean = sum(_ROLLING_BASIS_DEQUE) / n
-    variance = sum((x - b_mean) ** 2 for x in _ROLLING_BASIS_DEQUE) / n if n > 1 else 0.0
+    # Rolling Z-score calculation partitioned by symbol
+    rolling_deq.append(basis_hl_binance)
+    n = len(rolling_deq)
+    b_mean = sum(rolling_deq) / n
+    variance = sum((x - b_mean) ** 2 for x in rolling_deq) / n if n > 1 else 0.0
     b_std = variance ** 0.5
     z_score = round((basis_hl_binance - b_mean) / b_std, 2) if b_std > 0.05 and n >= 5 else 0.0
 
     # Velocity / Drift Stall check
     now = time.time()
-    dt = now - _LAST_PRICES["time"]
+    dt = now - last_prices["time"]
     drift_stall = False
     drift_direction = "NONE"
 
-    if _LAST_PRICES["binance"] > 0 and _LAST_PRICES["hyperliquid"] > 0 and 0.2 <= dt <= 20.0:
-        binance_move_bps = ((mid_binance - _LAST_PRICES["binance"]) / _LAST_PRICES["binance"]) * 10000.0
-        hl_move_bps = ((mid_hyperliquid - _LAST_PRICES["hyperliquid"]) / _LAST_PRICES["hyperliquid"]) * 10000.0
+    if last_prices["binance"] > 0 and last_prices["hyperliquid"] > 0 and 0.2 <= dt <= 20.0:
+        binance_move_bps = ((mid_binance - last_prices["binance"]) / last_prices["binance"]) * 10000.0
+        hl_move_bps = ((mid_hyperliquid - last_prices["hyperliquid"]) / last_prices["hyperliquid"]) * 10000.0
         
         # Leader velocity disconnect: Binance moves >= 5 bps while Hyperliquid lags with >= 4 bps spread
         if abs(binance_move_bps) >= 5.0 and abs(basis_hl_binance) >= 4.0:
@@ -73,9 +78,9 @@ def compute_exchange_lead_lag_matrix(
             elif binance_move_bps < 0 and mid_hyperliquid > mid_binance:
                 drift_direction = "BEARISH_CATCHUP"
 
-    _LAST_PRICES["binance"] = mid_binance
-    _LAST_PRICES["hyperliquid"] = mid_hyperliquid
-    _LAST_PRICES["time"] = now
+    last_prices["binance"] = mid_binance
+    last_prices["hyperliquid"] = mid_hyperliquid
+    last_prices["time"] = now
 
     # Determine lead venue
     if basis_hl_binance >= 1.5:

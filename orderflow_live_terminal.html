@@ -141,7 +141,7 @@
       <div class="col-span-6 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between">
         <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
           <span>ENTRY &amp; LIVE PRICE</span>
-          <span id="markoutSideBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400">FLAT</span>
+          <span id="markoutSideBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400">FLAT</span>
         </div>
         <div class="flex items-baseline gap-2 mt-1">
           <span id="markoutEntryPx" class="text-lg sm:text-xl font-black font-mono text-white">$—</span>
@@ -154,7 +154,7 @@
       <div class="col-span-6 sm:col-span-3 bg-[#000000] border border-[#27272a] rounded-lg p-2.5 flex flex-col justify-between">
         <div class="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
           <span>LIVE MOVE (PNL)</span>
-          <span id="markoutPnlBpsBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400">0.0 bps</span>
+          <span id="markoutPnlBpsBadge" class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400">0.0 bps</span>
         </div>
         <div class="flex items-baseline gap-2 mt-1">
           <span id="markoutPnlBps" class="text-lg sm:text-xl font-black font-mono text-gray-300">0.0 <span class="text-xs font-normal">bps</span></span>
@@ -246,7 +246,7 @@
         <div class="bg-[#000000] border border-[#00e676]/30 rounded-lg p-2">
           <div class="flex items-center justify-between mb-0.5">
             <span class="text-xs text-gray-400 uppercase font-bold">BID WALL</span>
-            <span id="bidWallAge" class="text-[9px] font-bold px-1 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">--s REAL</span>
+            <span id="bidWallAge" class="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">--s REAL</span>
           </div>
           <div id="bidWallPx" class="text-[#00e676] font-black text-sm font-mono">$—</div>
           <div id="bidWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
@@ -254,7 +254,7 @@
         <div class="bg-[#000000] border border-[#ff1744]/30 rounded-lg p-2">
           <div class="flex items-center justify-between mb-0.5">
             <span class="text-xs text-gray-400 uppercase font-bold">ASK WALL</span>
-            <span id="askWallAge" class="text-[9px] font-bold px-1 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800">--s REAL</span>
+            <span id="askWallAge" class="text-[9px] font-bold px-1 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800">--s REAL</span>
           </div>
           <div id="askWallPx" class="text-[#ff1744] font-black text-sm font-mono">$—</div>
           <div id="askWallSz" class="text-gray-300 text-xs font-mono">— BTC</div>
@@ -741,7 +741,7 @@ function renderAdverseSelectionHUD(adv) {
     }
     if (sideBadge) {
       sideBadge.textContent = 'FLAT';
-      sideBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400';
+      sideBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400';
     }
     if (entryPx) {
       entryPx.textContent = '$—';
@@ -753,7 +753,7 @@ function renderAdverseSelectionHUD(adv) {
     }
     if (pnlBpsBadge) {
       pnlBpsBadge.textContent = '0.0 bps';
-      pnlBpsBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#18181b] text-gray-400';
+      pnlBpsBadge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400';
     }
     if (pnlUsd) {
       pnlUsd.textContent = '$0.00';
@@ -799,8 +799,8 @@ function renderAdverseSelectionHUD(adv) {
   if (sideBadge) {
     sideBadge.textContent = isLong ? '⚡ LONG FILL' : '⚡ SHORT FILL';
     sideBadge.className = isLong 
-      ? 'text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
-      : 'text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800';
+      ? 'text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
+      : 'text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800';
   }
 
   // Entry Price
@@ -837,10 +837,10 @@ function renderAdverseSelectionHUD(adv) {
     const sign = pnlVal > 0 ? '+' : '';
     pnlBpsBadge.textContent = `${sign}${pnlVal.toFixed(1)} bps`;
     pnlBpsBadge.className = isPnlPositive 
-      ? 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
+      ? 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800'
       : (pnlVal < -6.0 
-         ? 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800 alarm-pulse'
-         : 'text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-950 text-amber-400 border border-amber-800');
+         ? 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800 alarm-pulse'
+         : 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800');
   }
   if (pnlUsd) {
     const sign = adv.pnl_usd >= 0 ? '+' : '-';
@@ -1020,6 +1020,9 @@ function animateMarketModeTimer() {
 }
 requestAnimationFrame(animateMarketModeTimer);
 
+let previousMarketMode = '';
+let previousBrokenSponge = false;
+
 function renderMarketModeHUD(mm) {
   const card = document.getElementById('marketModeCard');
   const badge = document.getElementById('marketModeBadge');
@@ -1069,18 +1072,26 @@ function renderMarketModeHUD(mm) {
 
   action.textContent = brokenSponge ? '[🚨 WALL EXHAUSTED — BAIL OUT NOW]' : act;
 
+  const stateChanged = (previousMarketMode !== mode) || (previousBrokenSponge !== brokenSponge);
+  previousMarketMode = mode;
+  previousBrokenSponge = brokenSponge;
+
   if (brokenSponge) {
     card.className = 'bg-rose-950/90 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
     badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
     action.className = 'text-xs font-mono font-black text-rose-300';
     if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
-    triggerToxicSirenThrottled();
+    if (stateChanged || (Date.now() - lastSirenTime > 30000)) {
+      triggerToxicSirenThrottled();
+    }
   } else if (mode === 'FALLING_KNIFE') {
     card.className = 'bg-rose-950/80 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
     badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
     action.className = 'text-xs font-mono font-black text-rose-300';
     if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
-    triggerToxicSirenThrottled();
+    if (stateChanged || (Date.now() - lastSirenTime > 30000)) {
+      triggerToxicSirenThrottled();
+    }
   } else if (mode === 'WHALE_SPONGE') {
     card.className = 'bg-emerald-950/60 border border-emerald-500/80 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300 defended-glow';
     badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#00e676] flex items-center gap-1.5 font-mono';
@@ -1253,6 +1264,8 @@ function renderAlerts(alerts) {
     return;
   }
 
+  const wasScrolled = feed.scrollTop > 15;
+  const prevScroll = feed.scrollTop;
   feed.innerHTML = '';
   const reversed = [...filtered].reverse();
   reversed.forEach(a => {
@@ -1261,6 +1274,8 @@ function renderAlerts(alerts) {
     const typeColMap = { 
       HAZARD: '#ff1744', 
       ALARM: '#ff1744', 
+      EMERGENCY: '#ff1744',
+      TRADE: '#00e676',
       ALERT: '#f59e0b', 
       PROXIMITY: '#00e5ff', 
       INFO: '#a1a1aa', 
@@ -1270,12 +1285,16 @@ function renderAlerts(alerts) {
     row.innerHTML = '<span style="color:' + col + ';min-width:16px;font-size:14px" class="shrink-0 leading-none mt-0.5">' + (a.icon || '•') + '</span>'
       + '<span class="text-xs font-mono text-gray-400 shrink-0 min-w-[72px]">' + (a.time || '') + '</span>'
       + '<span class="flex-1 text-xs sm:text-[13px] leading-snug font-medium" style="color:' + col + '">' + a.text + '</span>';
-    if (a.type === 'HAZARD' || a.type === 'ALARM') row.classList.add('alarm-pulse');
+    if (a.type === 'HAZARD' || a.type === 'ALARM' || a.type === 'EMERGENCY') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
   const countEl = document.getElementById('alertCount');
   if (countEl) countEl.textContent = filtered.length + ' events';
-  feed.scrollTop = 0;
+  if (wasScrolled) {
+    feed.scrollTop = prevScroll;
+  } else {
+    feed.scrollTop = 0;
+  }
 }
 
 // ============================================================
@@ -1313,11 +1332,9 @@ function renderRadar(matrix) {
     { key: 'short_liq', label: 'Short Squeeze Pool', defaultOffset: 0.020, icon: '🧲' }
   ];
 
-  el.innerHTML = '';
-
-  targetLevels.forEach(def => {
+  // Map and sort levels by proximity threat ascending (closest structural level first)
+  const computedLevels = targetLevels.map(def => {
     const lvl = (matrix && typeof matrix === 'object') ? matrix[def.key] : null;
-
     let lvlPrice = (lvl && typeof lvl.price === 'number' && lvl.price > 0) 
       ? lvl.price 
       : (curPx * (1 + def.defaultOffset));
@@ -1331,9 +1348,24 @@ function renderRadar(matrix) {
       ? lvl.dist_pct 
       : (((lvlPrice - curPx) / curPx) * 100);
 
-    let dollarDelta = lvlPrice - curPx;
+    return {
+      ...def,
+      lvlPrice,
+      distPct,
+      absDist: Math.abs(distPct),
+      dollarDelta: lvlPrice - curPx
+    };
+  });
 
-    const absDist = Math.abs(distPct);
+  computedLevels.sort((a, b) => a.absDist - b.absDist);
+
+  el.innerHTML = '';
+
+  computedLevels.forEach(def => {
+    const lvlPrice = def.lvlPrice;
+    const distPct = def.distPct;
+    const dollarDelta = def.dollarDelta;
+    const absDist = def.absDist;
 
     let fillPct, barColor, threatLabel, isAlarm = false, statusBadgeClass = '';
 
@@ -1527,7 +1559,7 @@ function renderGameplan(gp) {
   let invalidationRule = gp?.invalidation_rule || `Invalidate if bid wall pulls >40%`;
 
   // Build Click-to-Trade Exact Execution Strip based on Direction
-  const tickOffset = (px > 5000 ? 0.2 : 0.02);
+  const tickOffset = px > 5000 ? Math.max(0.5, px * 0.0001) : (px > 500 ? 0.05 : (px > 50 ? 0.01 : (px > 1 ? 0.001 : px * 0.0005)));
   let execStripHtml = '';
 
   if (direction === 'LONG') {
@@ -1666,14 +1698,20 @@ function renderGameplan(gp) {
 function updateGatekeeper(data) {
   const badge = document.getElementById('gatekeeperBadge');
   const dec = data.decision || 'STAND_BY';
+  const statusTag = data.status_tag || '';
   const rationale = data.rationale || [];
   const hasHazard = rationale.some(r => r.includes('WALL BREAK HAZARD') || r.includes('EMERGENCY RED ALARM'));
+  const isShortGo = dec === 'SHORT_GO' || dec === 'BEARISH_SETUP' || (dec === 'GO' && (statusTag.includes('BEARISH') || statusTag.includes('SHORT')));
+  const isLongGo = (dec === 'GO' || dec === 'BULLISH_SETUP' || dec === 'LONG_GO') && !isShortGo;
+
   let cls = 'status-caution', icon = '🛡️', label = 'WALL INTEGRITY CONFIRMED', sub = 'Monitoring resting book structure';
-  if (dec === 'GO' || dec === 'BULLISH_SETUP' || dec === 'LONG_GO') {
-    cls = 'status-go'; icon = '🟢'; label = 'GO — WALL DEFENDING'; sub = 'Entry passport valid. Strict 45s scratch rule.';
-  } else if (hasHazard || dec === 'EMERGENCY_EXIT' || dec === 'NO_GO') {
-    cls = 'status-alarm alarm-pulse'; icon = '🚨'; label = 'STAND ASIDE — WALL BREAK HAZARD'; sub = 'Institutional absorption failing. No entry.';
-  } else if (dec === 'CAUTION' || dec === 'STAND_BY') {
+  if (isLongGo) {
+    cls = 'status-go'; icon = '🟢'; label = 'GO — BID WALL DEFENDING'; sub = 'Long passport valid. Strict 45s scratch rule.';
+  } else if (isShortGo) {
+    cls = 'status-alarm'; icon = '🔴'; label = 'GO — ASK WALL DEFENDING'; sub = 'Short passport valid. Overhead resistance capping.';
+  } else if (hasHazard || dec === 'EMERGENCY_EXIT' || dec === 'NO_GO' || dec === 'NO-GO') {
+    cls = 'status-alarm alarm-pulse'; icon = '🚨'; label = 'STAND ASIDE — HAZARD DETECTED'; sub = 'Institutional absorption failing. No entry.';
+  } else if (dec === 'CAUTION' || dec === 'STAND_BY' || dec === 'STAND_ASIDE') {
     cls = 'status-caution'; icon = '⚠️'; label = 'STAND ASIDE — EVALUATING'; sub = 'Wall integrity & cascade risk monitoring';
   }
   badge.className = cls + ' px-3.5 py-1.5 rounded-lg flex items-center gap-2.5 shadow-md';
@@ -1713,14 +1751,14 @@ function updateOrderbookCard(ob) {
     const age = ob.bid_wall_age || 0;
     const isReal = age >= 45 || ob.bid_wall_status === 'REAL_SHELF';
     bidAgeEl.textContent = `${age}s ${isReal ? 'REAL' : 'SPOOF?'}`;
-    bidAgeEl.className = `text-[9px] font-bold px-1 py-0.2 rounded ${isReal ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
+    bidAgeEl.className = `text-[9px] font-bold px-1 py-0.5 rounded ${isReal ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
   }
   const askAgeEl = document.getElementById('askWallAge');
   if (askAgeEl) {
     const age = ob.ask_wall_age || 0;
     const isReal = age >= 45 || ob.ask_wall_status === 'REAL_SHELF';
     askAgeEl.textContent = `${age}s ${isReal ? 'REAL' : 'SPOOF?'}`;
-    askAgeEl.className = `text-[9px] font-bold px-1 py-0.2 rounded ${isReal ? 'bg-rose-950 text-rose-400 border border-rose-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
+    askAgeEl.className = `text-[9px] font-bold px-1 py-0.5 rounded ${isReal ? 'bg-rose-950 text-rose-400 border border-rose-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
   }
 
   // Iceberg Tag

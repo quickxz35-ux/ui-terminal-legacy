@@ -443,13 +443,18 @@ def evaluate_scalp_setup(
     elif is_retail_trap:
         verdict = "STAND_BY"
         signal_tag = "[⚠️ CAUTION / WARNING]"
-        plain_status = "CROWDED RETAIL TRAP"
-        setup = "CROWDED_RETAIL_LONG_TRAP"
+        sent_status = trader_sentiment.get("sentiment_status", "")
+        if "SHORT" in sent_status:
+            plain_status = "CROWDED RETAIL SHORT TRAP"
+            setup = "CROWDED_RETAIL_SHORT_TRAP"
+        else:
+            plain_status = "CROWDED RETAIL LONG TRAP"
+            setup = "CROWDED_RETAIL_LONG_TRAP"
         entry_price = 0.0
         hard_stop = 0.0
         take_profit = 0.0
         reasons = [
-            f"Crowded Retail Trap detected: {trader_sentiment.get('interpretation', 'Retail long crowd vulnerable.')}",
+            f"Crowded Retail Trap detected: {trader_sentiment.get('interpretation', 'Retail crowd vulnerable.')}",
             "Standing down to avoid front-running retail liquidation hunt."
         ]
 

@@ -286,10 +286,21 @@ def calculate_microprice(bids: List[List[float]], asks: List[List[float]]) -> Di
         micro = mid
 
     dev_bps = ((micro - mid) / mid) * 10000 if mid > 0 else 0.0
+
+    def _round_dyn(p: float) -> float:
+        if p >= 100:
+            return round(p, 2)
+        elif p >= 1:
+            return round(p, 4)
+        elif p >= 0.001:
+            return round(p, 6)
+        else:
+            return round(p, 8)
+
     return {
-        "microprice": round(micro, 4),
-        "mid_price": round(mid, 4),
-        "spread": round(spread, 4),
+        "microprice": _round_dyn(micro),
+        "mid_price": _round_dyn(mid),
+        "spread": _round_dyn(spread),
         "spread_deviation_bps": round(dev_bps, 2)
     }
 
@@ -395,8 +406,8 @@ def detect_microprice_divergence_trap(
     ask_wall_break_hazard = False
     reasons = []
 
-    # Check Bid Wall Break Hazard (Veto Long)
-    if bid_wall and bid_wall.get("multiple_of_avg", 0) >= 1.5 and abs(bid_wall.get("distance_pct", 99)) <= 1.5:
+    # Check Bid Wall Break Hazard (Veto Long) - only when price is actively testing the wall (<= 0.20% / ~20 bps)
+    if bid_wall and bid_wall.get("multiple_of_avg", 0) >= 1.5 and abs(bid_wall.get("distance_pct", 99)) <= 0.20:
         # Microprice leaning lower into the resting bid wall
         if microprice < mid_price - 1e-4:
             wall_break_hazard = True
@@ -405,8 +416,8 @@ def detect_microprice_divergence_trap(
                 f"${bid_wall.get('price')} ({bid_wall.get('qty')} sz). Orderbook leaning down, high probability of wall collapse."
             )
 
-    # Check Ask Wall Break Hazard (Veto Short)
-    if ask_wall and ask_wall.get("multiple_of_avg", 0) >= 1.5 and abs(ask_wall.get("distance_pct", 99)) <= 1.5:
+    # Check Ask Wall Break Hazard (Veto Short) - only when price is actively testing the wall (<= 0.20% / ~20 bps)
+    if ask_wall and ask_wall.get("multiple_of_avg", 0) >= 1.5 and abs(ask_wall.get("distance_pct", 99)) <= 0.20:
         # Microprice leaning higher into the resting ask wall
         if microprice > mid_price + 1e-4:
             ask_wall_break_hazard = True
@@ -605,14 +616,14 @@ def calculate_1m_microstructure_matrix(
     stoch_k = stoch_k_values[0] if stoch_k_values else 50.0
     stoch_d = sum(stoch_k_values) / len(stoch_k_values) if stoch_k_values else stoch_k
 
-    if stoch_k <= 20.0:
+    if stoch_k > stoch_d and stoch_k < 40.0:
+        stoch_state = "BULLISH_REVERSAL_CROSS"
+    elif stoch_k < stoch_d and stoch_k > 60.0:
+        stoch_state = "BEARISH_REVERSAL_CROSS"
+    elif stoch_k <= 20.0:
         stoch_state = "OVERSOLD"
     elif stoch_k >= 80.0:
         stoch_state = "OVERBOUGHT"
-    elif stoch_k > stoch_d and stoch_k < 35.0:
-        stoch_state = "BULLISH_REVERSAL_CROSS"
-    elif stoch_k < stoch_d and stoch_k > 65.0:
-        stoch_state = "BEARISH_REVERSAL_CROSS"
     else:
         stoch_state = "NEUTRAL"
 
@@ -672,24 +683,28 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
             "recent_trades_count": 0
         }
 
+    # Ensure chronological order (oldest to newest) for robust delta acceleration & flip detection
+    trades_sorted = sorted(trades, key=lambda x: x.get("time", 0))
+
     # Total volume & delta
-    buy_vol = sum(t["size"] for t in trades if t["side"] == "Buy")
-    sell_vol = sum(t["size"] for t in trades if t["side"] == "Sell")
+    buy_vol = sum(t["size"] for t in trades_sorted if t["side"] == "Buy")
+    sell_vol = sum(t["size"] for t in trades_sorted if t["side"] == "Sell")
     tot_vol = buy_vol + sell_vol
     net_delta = buy_vol - sell_vol
 
     # Price displacement across the trade window
-    prices = [t["price"] for t in trades]
+    prices = [t["price"] for t in trades_sorted]
     p_high, p_low = max(prices), min(prices)
-    disp = abs(trades[0]["price"] - trades[-1]["price"])
+    disp = abs(trades_sorted[-1]["price"] - trades_sorted[0]["price"]) if trades_sorted else 0.0
+    mid_px = (trades_sorted[-1]["price"] + trades_sorted[0]["price"]) / 2.0 if trades_sorted else 1.0
 
     # Effort vs Result: High volume with zero displacement = 100% absorption
     absorption_idx = round(tot_vol / max(0.01, disp * 100), 1)
 
     # Split trades into two chronological halves to measure Delta Acceleration (d²Δ/dt²)
-    half = len(trades) // 2
-    recent_half = trades[:half]
-    older_half = trades[half:]
+    half = len(trades_sorted) // 2
+    older_half = trades_sorted[:half]
+    recent_half = trades_sorted[half:]
 
     delta_recent = sum(t["size"] for t in recent_half if t["side"] == "Buy") - sum(t["size"] for t in recent_half if t["side"] == "Sell")
     delta_older = sum(t["size"] for t in older_half if t["side"] == "Buy") - sum(t["size"] for t in older_half if t["side"] == "Sell")
@@ -707,16 +722,18 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         delta_state = "SELLER_DOMINANT"
 
     # Relative Bubble clustering (detecting trade frequency velocity)
-    time_span_ms = max(1, abs(trades[0]["time"] - trades[-1]["time"]))
-    trades_per_sec = len(trades) / (time_span_ms / 1000.0)
+    time_span_ms = max(1, abs(trades_sorted[-1]["time"] - trades_sorted[0]["time"])) if len(trades_sorted) > 1 else 1
+    trades_per_sec = len(trades_sorted) / (time_span_ms / 1000.0)
     clustering = "HIGH_BURST" if trades_per_sec > 15 else ("MODERATE" if trades_per_sec > 5 else "LOW_DRIFT")
 
-    # Displacement Efficiency (Bookmap quantitative index: |disp| / tot_vol)
-    disp_efficiency = round(disp / max(0.01, tot_vol), 4) if tot_vol > 0 else 0.5
-    if disp_efficiency < 0.2:
+    # Displacement Efficiency normalized by USD notional volume (Bookmap quantitative index: bps / $50k volume)
+    disp_bps = (disp / mid_px) * 10000.0 if mid_px > 0 else 0.0
+    tot_usd_vol = tot_vol * mid_px
+    disp_efficiency = round(disp_bps / max(0.1, tot_usd_vol / 50000.0), 3) if tot_usd_vol > 0 else 0.5
+    if disp_efficiency < 0.35:
         disp_regime = "WALL_HOLDING"
         disp_label = "🛡️ WALL HOLDING (SOAKING SELLS)"
-    elif disp_efficiency > 1.0:
+    elif disp_efficiency > 2.5:
         disp_regime = "AIR_POCKET"
         disp_label = "🕳️ THIN BOOK (AIR POCKET)"
     else:
@@ -735,7 +752,7 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         "delta_acceleration": delta_accel,
         "trades_per_second": round(trades_per_sec, 1),
         "bubble_clustering": clustering,
-        "recent_trades_count": len(trades)
+        "recent_trades_count": len(trades_sorted)
     }
 
 def detect_iceberg_and_spoofing(
@@ -759,17 +776,21 @@ def detect_iceberg_and_spoofing(
 
     max_px, max_vol = max(vol_by_price.items(), key=lambda x: x[1])
 
+    # Dynamic tick tolerance matching: adapt to coin price and tick scale (BTC/ETH vs Altcoins)
+    tick_sz = 0.5 if max_px > 10000 else (0.01 if max_px > 100 else (0.001 if max_px > 1 else max_px * 0.0002))
+    tick_tol = max(0.01, tick_sz * 1.5, max_px * 0.00015)
+
     # Compare with visible depth at that price level
     visible_qty = 1.0
     side = "NONE"
     for p, q in bids[:15]:
-        if abs(p - max_px) <= 0.01:
+        if abs(p - max_px) <= tick_tol:
             visible_qty = max(1.0, q)
             side = "BID_ICEBERG"
             break
     if side == "NONE":
         for p, q in asks[:15]:
-            if abs(p - max_px) <= 0.01:
+            if abs(p - max_px) <= tick_tol:
                 visible_qty = max(1.0, q)
                 side = "ASK_ICEBERG"
                 break

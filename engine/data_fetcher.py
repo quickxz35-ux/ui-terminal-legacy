@@ -87,9 +87,23 @@ def fetch_multibook_depth(symbol: str = "SOLUSDT") -> Dict[str, Any]:
     Aggregates multi-venue depth into a consolidated orderbook to eliminate single-venue spoofing.
     Prioritizes Binance and multi-venue consolidation.
     """
-    b_bids, b_asks, b_lat = fetch_bybit_depth(symbol, limit=50)
-    h_bids, h_asks, h_lat = fetch_hyperliquid_depth(symbol)
-    bin_bids, bin_asks, bin_lat = fetch_binance_depth(symbol, limit=50)
+    # Parallelize fetch across Bybit, Hyperliquid, and Binance to cut latency to sub-300ms
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        f_bybit = ex.submit(fetch_bybit_depth, symbol, 50)
+        f_hl = ex.submit(fetch_hyperliquid_depth, symbol)
+        f_bin = ex.submit(fetch_binance_depth, symbol, 50)
+        try:
+            b_bids, b_asks, b_lat = f_bybit.result(timeout=1.8)
+        except Exception:
+            b_bids, b_asks, b_lat = [], [], 999.0
+        try:
+            h_bids, h_asks, h_lat = f_hl.result(timeout=1.8)
+        except Exception:
+            h_bids, h_asks, h_lat = [], [], 999.0
+        try:
+            bin_bids, bin_asks, bin_lat = f_bin.result(timeout=1.8)
+        except Exception:
+            bin_bids, bin_asks, bin_lat = [], [], 999.0
 
     p_bybit = round((b_bids[0][0] + b_asks[0][0]) / 2.0, 4) if (b_bids and b_asks) else 0.0
     p_hl = round((h_bids[0][0] + h_asks[0][0]) / 2.0, 4) if (h_bids and h_asks) else 0.0
@@ -956,10 +970,10 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 cur = float(items[0]["openInterest"])
                 prev = float(items[1]["openInterest"])
                 delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
-                return tf, {"oi_delta_pct": delta, "current_oi": cur, "prior_oi": prev}
+                return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev}
             elif len(items) == 1:
                 cur = float(items[0]["openInterest"])
-                return tf, {"oi_delta_pct": 0.0, "current_oi": cur, "prior_oi": cur}
+                return tf, {"oi_delta_pct": 0.0, "oi_pct_delta_5m": 0.0, "current_oi": cur, "prior_oi": cur}
         except Exception:
             pass
         return tf, None
@@ -983,6 +997,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
             tf, res = f.result()
             if res is not None:
                 res["status"] = _classify_oi_status(res["oi_delta_pct"], tf)
+                res["oi_pct_delta_5m"] = res["oi_delta_pct"]
                 out[tf] = res
 
     # If any timeframe missing from Bybit, try Binance failover
@@ -999,7 +1014,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                     prev = float(d[-2]["sumOpenInterest"])
                     val = float(d[-1].get("sumOpenInterestValue", 0.0))
                     delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
-                    return tf, {"oi_delta_pct": delta, "current_oi": cur, "prior_oi": prev, "usd": val}
+                    return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "usd": val}
             except Exception:
                 pass
             return tf, None
@@ -1010,6 +1025,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 tf, res = f.result()
                 if res is not None:
                     res["status"] = _classify_oi_status(res["oi_delta_pct"], tf)
+                    res["oi_pct_delta_5m"] = res["oi_delta_pct"]
                     out[tf] = res
                     out["venue"] = "Binance"
 
@@ -1018,6 +1034,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
         if t not in out:
             out[t] = {
                 "oi_delta_pct": 0.0,
+                "oi_pct_delta_5m": 0.0,
                 "current_oi": 0.0,
                 "prior_oi": 0.0,
                 "status": "⚖️ STABLE"
