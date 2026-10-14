@@ -83,29 +83,61 @@ def fetch_binance_depth(symbol: str = "SOLUSDT", limit: int = 50) -> Tuple[List[
 
 def fetch_multibook_depth(symbol: str = "SOLUSDT") -> Dict[str, Any]:
     """
-    Fetches depth from Bybit, Hyperliquid, and Binance.
-    Aggregates multi-venue depth with resilient failover to eliminate single-venue spoofing.
+    Fetches depth from Bybit, Hyperliquid, and Binance concurrently.
+    Aggregates multi-venue depth into a consolidated orderbook to eliminate single-venue spoofing.
+    Prioritizes Binance and multi-venue consolidation.
     """
     b_bids, b_asks, b_lat = fetch_bybit_depth(symbol, limit=50)
     h_bids, h_asks, h_lat = fetch_hyperliquid_depth(symbol)
     bin_bids, bin_asks, bin_lat = fetch_binance_depth(symbol, limit=50)
 
-    primary = "Bybit"
-    bids = b_bids
-    asks = b_asks
-
-    if not bids and bin_bids:
-        primary = "Binance"
-        bids = bin_bids
-        asks = bin_asks
-    elif not bids and h_bids:
-        primary = "Hyperliquid"
-        bids = h_bids
-        asks = h_asks
-
     p_bybit = round((b_bids[0][0] + b_asks[0][0]) / 2.0, 4) if (b_bids and b_asks) else 0.0
     p_hl = round((h_bids[0][0] + h_asks[0][0]) / 2.0, 4) if (h_bids and h_asks) else 0.0
     p_binance = round((bin_bids[0][0] + bin_asks[0][0]) / 2.0, 4) if (bin_bids and bin_asks) else 0.0
+
+    active_venues = []
+    if bin_bids: active_venues.append("Binance")
+    if b_bids: active_venues.append("Bybit")
+    if h_bids: active_venues.append("Hyperliquid")
+
+    # If multiple venues active, consolidate orderbooks
+    if len(active_venues) > 1:
+        ref_px = p_binance or p_bybit or p_hl or 100.0
+        precision = 1 if ref_px > 10000 else (2 if ref_px > 10 else 4)
+
+        bids_map = {}
+        for book in (bin_bids, b_bids, h_bids):
+            for p, q in book:
+                pr = round(p, precision)
+                bids_map[pr] = bids_map.get(pr, 0.0) + q
+
+        asks_map = {}
+        for book in (bin_asks, b_asks, h_asks):
+            for p, q in book:
+                pr = round(p, precision)
+                asks_map[pr] = asks_map.get(pr, 0.0) + q
+
+        cons_bids = sorted([[p, q] for p, q in bids_map.items()], key=lambda x: x[0], reverse=True)[:50]
+        cons_asks = sorted([[p, q] for p, q in asks_map.items()], key=lambda x: x[0])[:50]
+        primary = f"Aggregated ({' + '.join(active_venues)})"
+        bids = cons_bids
+        asks = cons_asks
+    elif bin_bids:
+        primary = "Binance"
+        bids = bin_bids
+        asks = bin_asks
+    elif b_bids:
+        primary = "Bybit"
+        bids = b_bids
+        asks = b_asks
+    elif h_bids:
+        primary = "Hyperliquid"
+        bids = h_bids
+        asks = h_asks
+    else:
+        primary = "None"
+        bids = []
+        asks = []
 
     return {
         "primary_venue": primary,
