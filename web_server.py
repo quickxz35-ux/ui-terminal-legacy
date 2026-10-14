@@ -1222,6 +1222,40 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     # CVD Oscillator
     cvd_osc = compute_cvd_oscillator(klines, current_mid=mid, skew_ratio=skew)
 
+    # Footprint POC Migration across 1m klines
+    poc_series = []
+    for k in (klines[-6:] if klines else []):
+        h = float(k.get("high", 0.0))
+        l = float(k.get("low", 0.0))
+        v = float(k.get("volume", 0.0))
+        tb = float(k.get("taker_buy_volume", 0.0))
+        ratio = (tb / v) if v > 0 else 0.5
+        poc = l + (h - l) * ratio
+        if poc > 0:
+            poc_series.append(round(poc, 4 if poc < 10 else 2))
+
+    poc_status = "STABLE"
+    poc_badge = "⚖️ STABLE"
+    poc_color = "cyan"
+    if len(poc_series) >= 3:
+        if poc_series[-1] > poc_series[-2] >= poc_series[-3]:
+            poc_status = "CLIMBING"
+            poc_badge = "↗️ CLIMBING"
+            poc_color = "emerald"
+        elif poc_series[-1] < poc_series[-2] <= poc_series[-3]:
+            poc_status = "SINKING"
+            poc_badge = "↘️ SINKING"
+            poc_color = "rose"
+
+    footprint_poc_data = {
+        "status": poc_status,
+        "badge": poc_badge,
+        "color": poc_color,
+        "latest_poc": poc_series[-1] if poc_series else mid,
+        "previous_poc": poc_series[-2] if len(poc_series) >= 2 else (poc_series[-1] if poc_series else mid),
+        "series": poc_series
+    }
+
     # Volume Pressure
     vol_1m = compute_streaming_volume_pressure(symbol=coin_clean, timeframe="1m", mid_price=mid, skew=skew, klines=klines, trades=trades)
     if combined_metrics.get("vpin_pct") is not None and combined_metrics.get("vpin_pct") != 25.0:
@@ -1650,6 +1684,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "klines": formatted_klines,
         "adverse_selection": adv_status,
         "market_mode": market_mode_data,
+        "footprint_poc": footprint_poc_data,
         "recent_alerts": []
     }
 

@@ -74,6 +74,12 @@
         <span id="topVpinBadge" class="px-2 py-0.5 rounded text-xs font-black bg-emerald-950 text-emerald-400 border border-emerald-800">25.0% [BENIGN (SAFE)]</span>
       </div>
 
+      <!-- Simple Footprint POC Migration Pill -->
+      <div id="topPocCard" class="bg-[#000000] border border-[#27272a] rounded-lg px-3 py-1.5 flex items-center gap-2 font-mono shadow-md" title="Footprint Point of Control Migration across recent 1m candles">
+        <span class="text-xs text-gray-400 font-bold uppercase flex items-center gap-1">🦶 POC:</span>
+        <span id="topPocBadge" class="px-2 py-0.5 rounded text-xs font-black bg-emerald-950 text-emerald-400 border border-emerald-800">↗️ CLIMBING</span>
+      </div>
+
       <!-- Dedicated MARKET MODE HUD Card -->
       <div id="marketModeCard" class="bg-[#000000] border border-emerald-500/70 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300">
         <div class="flex flex-col">
@@ -1011,6 +1017,29 @@ function renderMarketModeHUD(mm) {
   }
 }
 
+// ============================================================
+// FOOTPRINT POC MIGRATION PILL RENDERER
+// ============================================================
+function renderFootprintPocBadge(fp) {
+  const badge = document.getElementById('topPocBadge');
+  if (!badge || !fp) return;
+
+  const status = fp.status || 'STABLE';
+  const badgeText = fp.badge || (status === 'CLIMBING' ? '↗️ CLIMBING' : (status === 'SINKING' ? '↘️ SINKING' : '⚖️ STABLE'));
+  badge.textContent = badgeText;
+
+  if (status === 'CLIMBING') {
+    badge.className = 'px-2 py-0.5 rounded text-xs font-black bg-emerald-950 text-emerald-400 border border-emerald-800';
+    badge.title = `Value migrating higher candle-by-candle (Bullish Aggression) • POC: $${formatPrice(fp.latest_poc)}`;
+  } else if (status === 'SINKING') {
+    badge.className = 'px-2 py-0.5 rounded text-xs font-black bg-rose-950 text-rose-400 border border-rose-800';
+    badge.title = `Value migrating lower candle-by-candle (Bearish Aggression) • POC: $${formatPrice(fp.latest_poc)}`;
+  } else {
+    badge.className = 'px-2 py-0.5 rounded text-xs font-black bg-[#18181b] text-cyan-400 border border-cyan-800';
+    badge.title = `Value migrating sideways / balanced auction • POC: $${formatPrice(fp.latest_poc)}`;
+  }
+}
+
 function renderLsCard(ls) {
   if (!ls) return;
   const lp = Number(ls.retail_long_pct !== undefined ? ls.retail_long_pct : (ls.global_long_account_pct !== undefined ? ls.global_long_account_pct : (ls.long_pct !== undefined ? ls.long_pct : 50)));
@@ -1815,6 +1844,11 @@ async function pollTelemetry() {
       try { renderMarketModeHUD(d.market_mode); } catch(err) { console.warn('MarketMode error:', err); }
     }
 
+    // --- Simple Footprint POC Migration Pill ---
+    if (d.footprint_poc) {
+      try { renderFootprintPocBadge(d.footprint_poc); } catch(err) { console.warn('Footprint POC error:', err); }
+    }
+
   } catch(e) {
     console.warn('Poll error:', e);
   }
@@ -1826,6 +1860,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderRadar(null);
   renderAdverseSelectionHUD(null);
   renderMarketModeHUD(null);
+  renderFootprintPocBadge(null);
   pollTelemetry();
   setInterval(pollTelemetry, 1500);
 });

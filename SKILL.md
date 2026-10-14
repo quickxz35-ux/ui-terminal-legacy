@@ -127,3 +127,17 @@ Each 1.5s poll of `/api/telemetry` delivers the `market_mode` payload:
 }
 ```
 When `FALLING KNIFE` is triggered, the cockpit automatically activates the **siren-active red strobe** and sounds the acoustic warning siren to prevent catching liquidation dumps.
+
+---
+
+## 6. Simple Footprint POC Migration Pill
+
+Mounted directly in the top **Tactical Header** between the **VPIN Toxicity Meter** and the **Market Mode HUD Card**, the **Footprint POC Pill** gives active scalpers a single, ultra-clean visual badge of candle-by-candle value migration:
+
+| State | Badge Display | Meaning & Scalper Rule |
+| :--- | :--- | :--- |
+| **↗️ CLIMBING** | Emerald badge (`#00e676`) | Value migrating higher candle-by-candle. Aggressive buyers stepping up. Safe to trend-follow long or defend bids. |
+| **↘️ SINKING** | Rose badge (`#ff1744`) | Value migrating lower candle-by-candle. Aggressive sellers stepping down. Counter-trend long hazard. |
+| **⚖️ STABLE** | Cyan / zinc badge (`#00e5ff`) | Value migrating sideways in balanced auction. Good for mean-reversion range boundaries. |
+
+Hovering or inspecting the pill displays the exact candle centroid POC series (e.g., `83448.83 -> 83515.09`) calculated from taker quote volume.
