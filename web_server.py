@@ -1881,56 +1881,93 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         if p_1h > 0:
             pct_1h = round(((curr_p - p_1h) / p_1h) * 100.0, 2)
 
-    # Move Quality Engine: Wyckoff Effort-vs-Result + ΔP × ΔOI Derivatives Matrix
-    oi_delta_active = float(oi_data.get("oi_pct_delta_15m") or oi_data.get("oi_pct_delta_5m") or 0.0)
+    # Move Quality Engine: Multi-Timeframe Wyckoff Effort-vs-Result + ΔP × ΔOI Derivatives Matrix
+    # Fused with Market Mode Orderbook State Machine to eliminate conflicting signals
+    oi_15m = float(oi_all.get("15m", {}).get("oi_delta_pct") or oi_data.get("oi_pct_delta_15m") or oi_data.get("oi_pct_delta_5m") or 0.0)
+    oi_1h = float(oi_all.get("1h", {}).get("oi_delta_pct") or oi_15m)
+    oi_24h = float(oi_all.get("4h", {}).get("oi_delta_pct") or oi_1h)
     net_vol_delta = float(vol_pressure.get("net_delta", 0.0))
-    dp_anchor = pct_15m if abs(pct_15m) >= 0.05 else (pct_1h * 0.5)
 
-    if dp_anchor > 0.08 and oi_delta_active > 0.02:
-        mq_tag = "REAL_BUYERS"
-        mq_badge = "🔥 REAL BUYERS"
-        mq_label = "[🔥 REAL BUYERS]"
-        mq_color = "#00e676"
-        mq_desc = "Organic institutional accumulation committing fresh margin"
-        mq_score = min(99, int(75 + min(15, dp_anchor * 10) + (10 if net_vol_delta > 0 else 0)))
-    elif dp_anchor > 0.08 and oi_delta_active <= 0.02:
-        mq_tag = "SHORT_SQUEEZE"
-        mq_badge = "⚠️ FAKE RALLY (SQUEEZE)"
-        mq_label = "[⚠️ FAKE RALLY (SQUEEZE)]"
-        mq_color = "#ff9100"
-        mq_desc = "Shorts covering into vacuum; fragile rally without margin expansion"
-        mq_score = max(25, int(45 - abs(oi_delta_active) * 10))
-    elif dp_anchor < -0.08 and oi_delta_active > 0.02:
-        mq_tag = "REAL_DUMP"
-        mq_badge = "🚨 REAL DUMP"
-        mq_label = "[🚨 REAL DUMP]"
-        mq_color = "#ff1744"
-        mq_desc = "Aggressive smart money building heavy short inventory"
-        mq_score = min(99, int(75 + min(15, abs(dp_anchor) * 10) + (10 if net_vol_delta < 0 else 0)))
-    elif dp_anchor < -0.08 and oi_delta_active <= 0.02:
-        mq_tag = "LONG_FLUSH"
-        mq_badge = "💧 LONG FLUSH"
-        mq_label = "[💧 LONG FLUSH]"
-        mq_color = "#29b6f6"
-        mq_desc = "Overleveraged longs liquidating into resting bids; potential reversal zone"
-        mq_score = max(30, int(50 - abs(dp_anchor) * 5))
-    else:
-        mq_tag = "BALANCED_CHOP"
-        mq_badge = "⚖️ BALANCED CHOP"
-        mq_label = "[⚖️ BALANCED CHOP]"
-        mq_color = "#a0aec0"
-        mq_desc = "Two-sided auction consolidation within fair value range"
-        mq_score = 50
+    mm_mode = market_mode_data.get("mode", "PING_PONG")
+    mm_dwell = market_mode_data.get("dwell_seconds", 0.0)
+    mm_broken = market_mode_data.get("broken_sponge_alert", False)
+
+    def _eval_tf_move_quality(tf_str: str, dp: float, oi_del: float, th_p: float, th_oi: float) -> dict:
+        if dp < -th_p:
+            if mm_mode == "WHALE_SPONGE" and not mm_broken:
+                if oi_del > th_oi:
+                    tag, badge, color = "ABSORPTION_ZONE", "🧽 ABSORPTION ZONE", "#00e676"
+                    desc = f"{tf_str}: Dump absorbed by whale limit bids ({mm_dwell}s defense); safe long entry"
+                    score = min(98, int(82 + (5 if net_vol_delta > 0 else 0)))
+                else:
+                    tag, badge, color = "FLUSH_INTO_SPONGE", "💧 FLUSH INTO SPONGE", "#00e5ff"
+                    desc = f"{tf_str}: Long flush arrested by whale bid absorption ({mm_dwell}s); reversal setup"
+                    score = min(95, int(80 + (5 if net_vol_delta > 0 else 0)))
+            elif mm_mode == "FALLING_KNIFE" or mm_broken:
+                tag, badge, color = "REAL_DUMP", "🚨 CASCADE DUMP", "#ff1744"
+                desc = f"{tf_str}: Liquidation cascade sweeping thin bids; stand aside"
+                score = min(99, int(75 + min(15, abs(dp) * 8) + (10 if net_vol_delta < 0 else 0)))
+            else:
+                if oi_del > th_oi:
+                    tag, badge, color = "REAL_DUMP", "🚨 REAL DUMP", "#ff1744"
+                    desc = f"{tf_str}: Aggressive smart money building heavy short inventory"
+                    score = min(99, int(75 + min(15, abs(dp) * 8) + (10 if net_vol_delta < 0 else 0)))
+                else:
+                    tag, badge, color = "LONG_FLUSH", "💧 LONG FLUSH", "#29b6f6"
+                    desc = f"{tf_str}: Overleveraged longs liquidating into bids; potential reversal"
+                    score = max(30, int(50 - abs(dp) * 4))
+        elif dp > th_p:
+            if mm_mode == "WHALE_SPONGE":
+                tag, badge, color = "PUSH_INTO_WALL", "🛡️ PUSH INTO WALL", "#ff9100"
+                desc = f"{tf_str}: Rally colliding with heavy resting ask wall; upside friction high"
+                score = 45
+            elif oi_del > th_oi:
+                tag, badge, color = "REAL_BUYERS", "🔥 REAL BUYERS", "#00e676"
+                desc = f"{tf_str}: Organic institutional accumulation committing fresh margin"
+                score = min(99, int(75 + min(15, dp * 8) + (10 if net_vol_delta > 0 else 0)))
+            else:
+                tag, badge, color = "SHORT_SQUEEZE", "⚠️ FAKE RALLY (SQUEEZE)", "#ff9100"
+                desc = f"{tf_str}: Shorts covering into vacuum; fragile rally without margin expansion"
+                score = max(25, int(45 - abs(oi_del) * 8))
+        else:
+            if mm_mode == "WHALE_SPONGE":
+                tag, badge, color = "BASE_ABSORPTION", "🧽 BASE ABSORPTION", "#00e676"
+                desc = f"{tf_str}: Institutional accumulation building base at resting bid wall ({mm_dwell}s)"
+                score = 78
+            else:
+                tag, badge, color = "BALANCED_CHOP", "⚖️ BALANCED CHOP", "#a0aec0"
+                desc = f"{tf_str}: Two-sided auction consolidation within fair value range"
+                score = 50
+
+        return {
+            "timeframe": tf_str,
+            "score": score,
+            "tag": tag,
+            "badge": badge,
+            "label": f"[{badge}]",
+            "color": color,
+            "description": desc,
+            "dp_pct": round(dp, 2),
+            "oi_delta_pct": round(oi_del, 2)
+        }
+
+    mq_15m = _eval_tf_move_quality("15m", pct_15m, oi_15m, th_p=0.15, th_oi=0.05)
+    mq_1h = _eval_tf_move_quality("1h", pct_1h, oi_1h, th_p=0.35, th_oi=0.15)
+    mq_24h = _eval_tf_move_quality("24h", pct_24h, oi_24h, th_p=1.25, th_oi=0.30)
 
     move_quality_data = {
-        "score": mq_score,
-        "tag": mq_tag,
-        "badge": mq_badge,
-        "label": mq_label,
-        "color": mq_color,
-        "description": mq_desc,
-        "dp_pct": dp_anchor,
-        "oi_delta_pct": oi_delta_active,
+        "15m": mq_15m,
+        "1h": mq_1h,
+        "24h": mq_24h,
+        "selected": "24h",
+        "score": mq_24h["score"],
+        "tag": mq_24h["tag"],
+        "badge": mq_24h["badge"],
+        "label": mq_24h["label"],
+        "color": mq_24h["color"],
+        "description": mq_24h["description"],
+        "dp_pct": mq_24h["dp_pct"],
+        "oi_delta_pct": mq_24h["oi_delta_pct"],
         "timeframe_changes": {
             "15m": pct_15m,
             "1h": pct_1h,

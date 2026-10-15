@@ -1980,6 +1980,25 @@ function updateBasisCard(ll) {
 let currentPriceTf = '24h';
 let cachedMoveQuality = null;
 
+function renderMoveQualityBadge(mqSlice) {
+  const mqBadge = document.getElementById('moveQualityBadge');
+  if (!mqBadge || !mqSlice) return;
+  mqBadge.textContent = mqSlice.badge || '[⚖️ BALANCED CHOP]';
+  mqBadge.title = `${mqSlice.description || ''} (Score: ${mqSlice.score || 50}/100)`;
+  const tag = mqSlice.tag || 'BALANCED_CHOP';
+  if (tag === 'REAL_BUYERS' || tag === 'ABSORPTION_ZONE' || tag === 'BASE_ABSORPTION') {
+    mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500 text-emerald-300 font-black font-mono tracking-tight shadow-md defended-glow';
+  } else if (tag === 'FLUSH_INTO_SPONGE' || tag === 'LONG_FLUSH') {
+    mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-500 text-cyan-300 font-black font-mono tracking-tight shadow-md';
+  } else if (tag === 'SHORT_SQUEEZE' || tag === 'PUSH_INTO_WALL') {
+    mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-amber-950/80 border border-amber-500 text-amber-300 font-black font-mono tracking-tight shadow-md';
+  } else if (tag === 'REAL_DUMP' || tag === 'CASCADE_DUMP') {
+    mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-rose-950/80 border border-rose-600 text-rose-300 font-black font-mono tracking-tight shadow-md alarm-pulse';
+  } else {
+    mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-[#18181b] border border-[#27272a] text-gray-300 font-black font-mono tracking-tight';
+  }
+}
+
 function switchPriceTf(tf) {
   currentPriceTf = tf;
   ['15m', '1h', '24h'].forEach(t => {
@@ -1993,8 +2012,12 @@ function switchPriceTf(tf) {
     }
   });
 
-  if (cachedMoveQuality && cachedMoveQuality.timeframe_changes) {
-    renderPriceDelta(cachedMoveQuality.timeframe_changes[tf]);
+  if (cachedMoveQuality) {
+    if (cachedMoveQuality.timeframe_changes) {
+      renderPriceDelta(cachedMoveQuality.timeframe_changes[tf]);
+    }
+    const activeSlice = cachedMoveQuality[tf] || cachedMoveQuality;
+    renderMoveQualityBadge(activeSlice);
   }
 }
 
@@ -2025,23 +2048,8 @@ function updatePrice(price, mq) {
     const activeChange = tfChanges[currentPriceTf] !== undefined ? tfChanges[currentPriceTf] : (tfChanges['24h'] || 0.0);
     renderPriceDelta(activeChange);
 
-    const mqBadge = document.getElementById('moveQualityBadge');
-    if (mqBadge) {
-      mqBadge.textContent = mq.badge || '[⚖️ BALANCED CHOP]';
-      mqBadge.title = `${mq.description || ''} (Score: ${mq.score || 50}/100)`;
-      const tag = mq.tag || 'BALANCED_CHOP';
-      if (tag === 'REAL_BUYERS') {
-        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600 text-emerald-300 font-black font-mono tracking-tight shadow-md';
-      } else if (tag === 'SHORT_SQUEEZE') {
-        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-amber-950/80 border border-amber-600 text-amber-300 font-black font-mono tracking-tight shadow-md';
-      } else if (tag === 'REAL_DUMP') {
-        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-rose-950/80 border border-rose-600 text-rose-300 font-black font-mono tracking-tight shadow-md';
-      } else if (tag === 'LONG_FLUSH') {
-        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-600 text-cyan-300 font-black font-mono tracking-tight shadow-md';
-      } else {
-        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-[#18181b] border border-[#27272a] text-gray-300 font-black font-mono tracking-tight';
-      }
-    }
+    const activeSlice = mq[currentPriceTf] || mq;
+    renderMoveQualityBadge(activeSlice);
   } else if (prevPrice > 0) {
     const fallbackPct = ((delta / prevPrice) * 100);
     renderPriceDelta(fallbackPct);

@@ -52,6 +52,20 @@ python live_hud.py --symbol ETH --refresh 1.0
 • ⚠️ [STAND ASIDE / WAIT] ➔ High hazard: Wall under attack, microprice divergence trap, or chop zone.
 • 🚨 [EMERGENCY RED ALARM] ➔ Defending wall was pulled (>40% drop) or toxic sweep in progress. Bail immediately!
 
+[TOP PRICE HEADER: MULTI-TIMEFRAME MOVE QUALITY & ORDERBOOK FUSION] (NEW!)
+• ⏱️ MULTI-TIMEFRAME SWITCHER PILL: `[15m | 1h | 24h]`
+  - Clicking `15m`, `1h`, or `24h` immediately updates BOTH the price change percentage AND the Move Quality badge.
+  - 15m evaluates short-term scalp impulse against 15m open interest.
+  - 1h evaluates hourly directional trend against 1h open interest.
+  - 24h evaluates macro session displacement against 4h/24h cumulative open interest.
+• 🏷️ WHAT THE MOVE QUALITY BADGE MEANS (WYCKOFF EFFORT-VS-RESULT + DERIVATIVES MATRIX):
+  - 🔥 `[🔥 REAL BUYERS]` (Emerald `#00e676`): Price UP + Open Interest UP. Organic institutional accumulation committing fresh margin.
+  - ⚠️ `[⚠️ FAKE RALLY (SQUEEZE)]` (Amber `#ff9100`): Price UP + Open Interest DOWN. Shorts forced to cover into an air pocket; fragile rally that exhausts once covering ends.
+  - 🚨 `[🚨 REAL DUMP / CASCADE]` (Rose `#ff1744`): Price DOWN + Open Interest UP or uncontained `FALLING KNIFE`. Aggressive short sellers pressing down; stand aside / do not catch.
+  - 🧽 `[🧽 ABSORPTION ZONE]` (Emerald `#00e676`): Price DOWN on candle, BUT orderbook is in active `WHALE SPONGE` defense! Massive institutional limit bids soaking the sell tape; prime asymmetric long entry with stop 1 tick behind the wall.
+  - 💧 `[💧 FLUSH INTO SPONGE]` (Cyan `#00e5ff`): Long stop flush arrested by resting whale wall; high-probability reversal bounce setup.
+  - ⚖️ `[⚖️ BALANCED CHOP]` (Zinc `#a0aec0`): Price drift is within normal noise bands; two-sided auction consolidation within fair value range.
+
 [TOP TACTICAL HEADER: MARKET MODE HUD & VPIN TOXICITY METER] (UPGRADED!)
 • 🎯 DEDICATED MARKET MODE HUD CARD (ASYMMETRIC LEAKY INTEGRATOR ENGINE):
   - Backed by cadence-invariant Leaky Integrator accumulation + Schmitt Trigger hysteresis for 1.0s–1.5s polling.
