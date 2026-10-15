@@ -53,10 +53,19 @@
           <option value="CUSTOM" class="bg-[#0a0a0c] text-[#00e5ff]">+ Other...</option>
         </select>
       </div>
-      <!-- Live Price -->
-      <div class="flex items-center gap-2.5 font-mono">
+      <!-- Live Price & Smarter Move Quality Badge -->
+      <div class="flex items-center gap-2 font-mono flex-wrap">
         <span id="topPrice" class="text-2xl font-black text-[#00e676]">$--,---.--</span>
-        <span id="priceDeltaBadge" class="text-xs px-2 py-0.5 rounded bg-[#000000] border border-[#27272a] text-gray-400 font-bold font-mono">Live</span>
+        <!-- Timeframe Switcher Pill [15m | 1h | 24h] -->
+        <div class="inline-flex rounded-md border border-[#27272a] bg-[#09090b] p-0.5 text-[11px] font-bold">
+          <button id="priceTf_15m" onclick="switchPriceTf('15m')" class="px-1.5 py-0.5 rounded transition text-gray-400 hover:text-white">15m</button>
+          <button id="priceTf_1h" onclick="switchPriceTf('1h')" class="px-1.5 py-0.5 rounded transition text-gray-400 hover:text-white">1h</button>
+          <button id="priceTf_24h" onclick="switchPriceTf('24h')" class="px-1.5 py-0.5 rounded transition text-white bg-[#27272a]">24h</button>
+        </div>
+        <!-- Price Change % Badge -->
+        <span id="priceDeltaBadge" class="text-xs px-2 py-0.5 rounded bg-[#000000] border border-[#27272a] text-emerald-400 font-bold font-mono">+0.00%</span>
+        <!-- Move Quality Tag Badge -->
+        <span id="moveQualityBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-800 text-emerald-400 font-black font-mono tracking-tight" title="Real-time auction move quality: Volume Effort vs Price Result & OI confirmation">[🔥 REAL BUYERS]</span>
       </div>
       <!-- Heartbeat -->
       <span class="text-xs px-3 py-1 rounded bg-[#000000] border border-[#27272a] text-gray-400 flex items-center gap-2">
@@ -287,26 +296,78 @@
       </div>
     </div>
 
-    <!-- CARD C: Whales vs Retail -->
-    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-4 flex flex-col justify-between">
+    <!-- CARD C: Whales vs Retail (Smart Money Conviction) -->
+    <div class="col-span-4 bg-[#0a0a0c] border border-[#27272a] rounded-xl p-3.5 flex flex-col justify-between">
       <div>
-        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2 flex items-center gap-2">
-          🐳 <span>Whales vs Retail</span>
+        <!-- Card Header with Feed Source -->
+        <div class="text-xs font-black tracking-wider uppercase text-gray-400 mb-2.5 flex items-center justify-between">
+          <span class="flex items-center gap-1.5 text-gray-200">🐳 <span>WHALES VS RETAIL</span></span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-[#18181b] border border-[#27272a] text-[#00e5ff] font-mono font-bold tracking-tight">📡 FEED: BINANCE FUTURES</span>
         </div>
-        <div class="grid grid-cols-2 gap-2 mb-2">
-          <div class="bg-[#000000] border border-[#a855f7]/30 rounded-lg p-2.5">
-            <div class="text-xs text-gray-400 font-bold uppercase mb-1">Top Whales Long</div>
-            <div id="whalesLong" class="text-2xl font-black text-[#c084fc]">--%</div>
-            <div id="whalesShort" class="text-xs font-mono text-gray-400">Short: --%</div>
+
+        <!-- 2-Column Comparison Grid -->
+        <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+          <!-- Left Column: Top Whales (Smart Money) -->
+          <div class="bg-[#000000] border border-purple-500/40 rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+            <div>
+              <div class="text-[11px] text-purple-400 font-black uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                <span>🟣 TOP WHALES</span>
+              </div>
+              <div class="space-y-1 text-xs font-mono">
+                <div class="flex items-center justify-between text-gray-300">
+                  <span class="text-gray-400">Accounts:</span>
+                  <span id="whalesAccountLong" class="font-bold text-purple-300">--% Long</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-gray-400">Position Size:</span>
+                  <span id="whalesPositionLong" class="font-black text-purple-200 bg-purple-950/60 px-1.5 py-0.5 rounded border border-purple-800/80">--% Long 💰</span>
+                </div>
+                <div class="flex items-center justify-between text-gray-300 pt-0.5">
+                  <span class="text-gray-400">1h Shift:</span>
+                  <span id="whales1hShift" class="font-bold text-gray-200">--%</span>
+                </div>
+              </div>
+            </div>
+            <!-- Flow Badge -->
+            <div class="mt-2 pt-1 border-t border-purple-900/40">
+              <span id="whalesFlowBadge" class="text-[10px] font-black px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800 block text-center truncate">[🧽 PASSIVE ABSORPTION]</span>
+            </div>
           </div>
-          <div class="bg-[#000000] border border-[#f59e0b]/30 rounded-lg p-2.5">
-            <div class="text-xs text-gray-400 font-bold uppercase mb-1">Retail Long</div>
-            <div id="retailLong" class="text-2xl font-black text-[#f59e0b]">--%</div>
-            <div id="retailShort" class="text-xs font-mono text-gray-400">Short: --%</div>
+
+          <!-- Right Column: Retail Herd -->
+          <div class="bg-[#000000] border border-amber-500/40 rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+            <div>
+              <div class="text-[11px] text-amber-400 font-black uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                <span>🟠 RETAIL HERD</span>
+              </div>
+              <div class="space-y-1 text-xs font-mono">
+                <div class="flex items-center justify-between text-gray-300">
+                  <span class="text-gray-400">Accounts:</span>
+                  <span id="retailAccountLong" class="font-bold text-amber-300">--% Long</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-gray-400">Short Side:</span>
+                  <span id="retailShortSide" class="font-black text-rose-300 bg-rose-950/60 px-1.5 py-0.5 rounded border border-rose-800/80">--% Short</span>
+                </div>
+                <div class="flex items-center justify-between text-gray-300 pt-0.5">
+                  <span class="text-gray-400">Crowd:</span>
+                  <span id="retailCrowdSummary" class="font-bold text-gray-300">HERD</span>
+                </div>
+              </div>
+            </div>
+            <!-- Retail Trap Status Badge -->
+            <div class="mt-2 pt-1 border-t border-amber-900/40">
+              <span id="retailTrapBadge" class="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-300 border border-rose-800 block text-center truncate">🔥 TRAPPED SHORT</span>
+            </div>
           </div>
         </div>
       </div>
-      <div id="whaleDivergence" class="text-xs font-bold text-[#d8b4fe] mt-1">Smart money divergence monitoring.</div>
+
+      <!-- Plain English Bottom Line Callout Box -->
+      <div id="whaleBottomLineBox" class="bg-[#050507] border border-[#27272a] rounded-lg p-2 text-xs font-mono">
+        <div class="text-[10px] font-black tracking-wider uppercase text-[#00e5ff] mb-0.5">🎯 BOTTOM LINE FOR YOU:</div>
+        <div id="whaleBottomLineText" class="text-gray-200 font-medium leading-relaxed">STRONG LONG BIAS • Whales holding margin while retail is short.</div>
+      </div>
     </div>
   </div>
 
@@ -1787,24 +1848,94 @@ function updateOrderbookCard(ob) {
 }
 
 // ============================================================
-// WHALES VS RETAIL CARD C
+// WHALES VS RETAIL CARD C (SMART MONEY CONVICTION)
 // ============================================================
 function updateWhalesCard(wvr) {
   if (!wvr) return;
-  const wl = Number(wvr.top_whales_long_pct !== undefined ? wvr.top_whales_long_pct : (wvr.top_trader_long_pct !== undefined ? wvr.top_trader_long_pct : 0));
-  const ws = Number(wvr.top_whales_short_pct !== undefined ? wvr.top_whales_short_pct : (wvr.top_trader_short_pct !== undefined ? wvr.top_trader_short_pct : (100 - wl)));
-  const rl = Number(wvr.retail_long_pct !== undefined ? wvr.retail_long_pct : (wvr.global_long_account_pct !== undefined ? wvr.global_long_account_pct : 0));
-  const rs = Number(wvr.retail_short_pct !== undefined ? wvr.retail_short_pct : (wvr.global_short_account_pct !== undefined ? wvr.global_short_account_pct : (100 - rl)));
+
+  // 1. Top Whales (Smart Money)
+  const topAcc = Number(wvr.top_whales_account_pct !== undefined ? wvr.top_whales_account_pct : (wvr.top_whales_long_pct !== undefined ? wvr.top_whales_long_pct : 55.0));
+  const topPos = Number(wvr.top_whales_position_pct !== undefined ? wvr.top_whales_position_pct : topAcc);
+  const shift1h = Number(wvr.one_hour_shift_pct !== undefined ? wvr.one_hour_shift_pct : 0.0);
+  const flowBadge = wvr.flow_badge || (shift1h >= 1.0 ? '[🧽 PASSIVE ABSORPTION]' : (shift1h <= -1.0 ? '[🛡️ PASSIVE DISTRIBUTION]' : '[⚖️ ROUTINE FLOW]'));
+
+  const elWhalesAcc = document.getElementById('whalesAccountLong');
+  const elWhalesPos = document.getElementById('whalesPositionLong');
+  const elWhalesShift = document.getElementById('whales1hShift');
+  const elWhalesFlow = document.getElementById('whalesFlowBadge');
+
+  if (elWhalesAcc) elWhalesAcc.textContent = topAcc.toFixed(1) + '% Long';
+  if (elWhalesPos) {
+    elWhalesPos.textContent = topPos.toFixed(1) + '% Long 💰';
+    if (topPos >= 65.0) {
+      elWhalesPos.className = 'font-black text-purple-200 bg-purple-900/80 px-1.5 py-0.5 rounded border border-purple-500 shadow-sm';
+    } else if (topPos <= 35.0) {
+      elWhalesPos.className = 'font-black text-rose-300 bg-rose-950/70 px-1.5 py-0.5 rounded border border-rose-800';
+    } else {
+      elWhalesPos.className = 'font-black text-purple-300 bg-purple-950/60 px-1.5 py-0.5 rounded border border-purple-800/80';
+    }
+  }
+  if (elWhalesShift) {
+    const shiftSign = shift1h >= 0 ? '↗️ +' : '↘️ ';
+    elWhalesShift.textContent = `${shiftSign}${shift1h.toFixed(1)}%`;
+    elWhalesShift.style.color = shift1h >= 1.0 ? '#00e676' : (shift1h <= -1.0 ? '#ff1744' : '#d1d5db');
+  }
+  if (elWhalesFlow) {
+    elWhalesFlow.textContent = flowBadge;
+    if (flowBadge.includes('AGGRESSIVE BUY')) {
+      elWhalesFlow.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600 block text-center truncate shadow-sm';
+    } else if (flowBadge.includes('PASSIVE ABSORPTION')) {
+      elWhalesFlow.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-600 block text-center truncate shadow-sm';
+    } else if (flowBadge.includes('AGGRESSIVE DUMP')) {
+      elWhalesFlow.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-600 block text-center truncate shadow-sm';
+    } else if (flowBadge.includes('PASSIVE DISTRIBUTION')) {
+      elWhalesFlow.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-600 block text-center truncate shadow-sm';
+    } else {
+      elWhalesFlow.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a] block text-center truncate';
+    }
+  }
+
+  // 2. Retail Herd
+  const retAcc = Number(wvr.retail_account_pct !== undefined ? wvr.retail_account_pct : (wvr.retail_long_pct !== undefined ? wvr.retail_long_pct : 48.0));
+  const retShort = Number(wvr.retail_short_pct !== undefined ? wvr.retail_short_pct : (100.0 - retAcc));
+  const crowdTrap = wvr.crowd_trap || (retShort >= 58.0 ? '🔥 TRAPPED SHORT' : (retAcc >= 58.0 ? '⚠️ TRAPPED LONG' : '⚖️ BALANCED HERD'));
+
+  const elRetailAcc = document.getElementById('retailAccountLong');
+  const elRetailShort = document.getElementById('retailShortSide');
+  const elRetailCrowd = document.getElementById('retailCrowdSummary');
+  const elRetailTrap = document.getElementById('retailTrapBadge');
+
+  if (elRetailAcc) elRetailAcc.textContent = retAcc.toFixed(1) + '% Long';
+  if (elRetailShort) elRetailShort.textContent = retShort.toFixed(1) + '% Short';
+  if (elRetailCrowd) {
+    elRetailCrowd.textContent = retShort >= 55.0 ? 'BEARISH HERD' : (retAcc >= 55.0 ? 'BULLISH HERD' : 'BALANCED');
+  }
+  if (elRetailTrap) {
+    elRetailTrap.textContent = crowdTrap;
+    if (crowdTrap.includes('TRAPPED SHORT')) {
+      elRetailTrap.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-600 block text-center truncate shadow-sm';
+    } else if (crowdTrap.includes('TRAPPED LONG')) {
+      elRetailTrap.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-600 block text-center truncate shadow-sm';
+    } else {
+      elRetailTrap.className = 'text-[10px] font-black px-1.5 py-0.5 rounded bg-[#18181b] text-gray-400 border border-[#27272a] block text-center truncate';
+    }
+  }
+
+  // 3. Plain English Bottom Line
+  const elBottomLine = document.getElementById('whaleBottomLineText');
+  if (elBottomLine) {
+    elBottomLine.textContent = wvr.bottom_line || wvr.summary || 'BALANCED CONVICTION • Whale and retail positions evenly matched across books.';
+  }
+
+  // Backwards compatibility elements
   const elWl = document.getElementById('whalesLong');
   const elWs = document.getElementById('whalesShort');
   const elRl = document.getElementById('retailLong');
   const elRs = document.getElementById('retailShort');
-  const elDiv = document.getElementById('whaleDivergence');
-  if (elWl) elWl.textContent = wl.toFixed(1) + '%';
-  if (elWs) elWs.textContent = 'Short: ' + ws.toFixed(1) + '%';
-  if (elRl) elRl.textContent = rl.toFixed(1) + '%';
-  if (elRs) elRs.textContent = 'Short: ' + rs.toFixed(1) + '%';
-  if (elDiv) elDiv.textContent = wvr.summary || wvr.divergence || (wl > rl ? 'Whales Long vs Retail Short' : 'Aligned positioning');
+  if (elWl) elWl.textContent = topAcc.toFixed(1) + '%';
+  if (elWs) elWs.textContent = 'Short: ' + (100 - topAcc).toFixed(1) + '%';
+  if (elRl) elRl.textContent = retAcc.toFixed(1) + '%';
+  if (elRs) elRs.textContent = 'Short: ' + retShort.toFixed(1) + '%';
 }
 
 // ============================================================
@@ -1844,24 +1975,76 @@ function updateBasisCard(ll) {
 }
 
 // ============================================================
-// PRICE TICKER UPDATER
+// PRICE TICKER & MOVE QUALITY ENGINE
 // ============================================================
-function updatePrice(price) {
-  const el = document.getElementById('topPrice');
+let currentPriceTf = '24h';
+let cachedMoveQuality = null;
+
+function switchPriceTf(tf) {
+  currentPriceTf = tf;
+  ['15m', '1h', '24h'].forEach(t => {
+    const btn = document.getElementById(`priceTf_${t}`);
+    if (btn) {
+      if (t === tf) {
+        btn.className = 'px-1.5 py-0.5 rounded transition text-white bg-[#27272a] shadow-sm';
+      } else {
+        btn.className = 'px-1.5 py-0.5 rounded transition text-gray-400 hover:text-white';
+      }
+    }
+  });
+
+  if (cachedMoveQuality && cachedMoveQuality.timeframe_changes) {
+    renderPriceDelta(cachedMoveQuality.timeframe_changes[tf]);
+  }
+}
+
+function renderPriceDelta(pct) {
   const badge = document.getElementById('priceDeltaBadge');
+  if (!badge) return;
+  const num = Number(pct || 0);
+  const sign = num >= 0 ? '+' : '';
+  badge.textContent = `${sign}${num.toFixed(2)}%`;
+  badge.style.color = num >= 0 ? '#00e676' : '#ff1744';
+}
+
+function updatePrice(price, mq) {
+  const el = document.getElementById('topPrice');
   if (!price) return;
   latestPrice = price;
   const delta = price - prevPrice;
   const col = delta > 0 ? '#00e676' : delta < 0 ? '#ff1744' : '#00e676';
-  el.textContent = '$' + formatPrice(price);
-  el.style.color = col;
-  if (prevPrice > 0) {
-    const pct = ((delta / prevPrice) * 100).toFixed(3);
-    badge.textContent = (delta >= 0 ? '+' : '') + pct + '%';
-    badge.style.color = col;
-  } else {
-    badge.textContent = 'Live';
-    badge.style.color = '#00e676';
+  if (el) {
+    el.textContent = '$' + formatPrice(price);
+    el.style.color = col;
+  }
+
+  // Update Move Quality & Price Delta
+  if (mq) {
+    cachedMoveQuality = mq;
+    const tfChanges = mq.timeframe_changes || {};
+    const activeChange = tfChanges[currentPriceTf] !== undefined ? tfChanges[currentPriceTf] : (tfChanges['24h'] || 0.0);
+    renderPriceDelta(activeChange);
+
+    const mqBadge = document.getElementById('moveQualityBadge');
+    if (mqBadge) {
+      mqBadge.textContent = mq.badge || '[⚖️ BALANCED CHOP]';
+      mqBadge.title = `${mq.description || ''} (Score: ${mq.score || 50}/100)`;
+      const tag = mq.tag || 'BALANCED_CHOP';
+      if (tag === 'REAL_BUYERS') {
+        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600 text-emerald-300 font-black font-mono tracking-tight shadow-md';
+      } else if (tag === 'SHORT_SQUEEZE') {
+        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-amber-950/80 border border-amber-600 text-amber-300 font-black font-mono tracking-tight shadow-md';
+      } else if (tag === 'REAL_DUMP') {
+        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-rose-950/80 border border-rose-600 text-rose-300 font-black font-mono tracking-tight shadow-md';
+      } else if (tag === 'LONG_FLUSH') {
+        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-600 text-cyan-300 font-black font-mono tracking-tight shadow-md';
+      } else {
+        mqBadge.className = 'text-xs px-2 py-0.5 rounded bg-[#18181b] border border-[#27272a] text-gray-300 font-black font-mono tracking-tight';
+      }
+    }
+  } else if (prevPrice > 0) {
+    const fallbackPct = ((delta / prevPrice) * 100);
+    renderPriceDelta(fallbackPct);
   }
   prevPrice = price;
 }
@@ -1921,8 +2104,8 @@ async function pollTelemetry() {
       };
     }
 
-    // --- Price ---
-    updatePrice(d.price || 0);
+    // --- Price & Move Quality ---
+    updatePrice(d.price || 0, d.move_quality);
 
     // --- Cache MTF bundles for instant switching ---
     if (d.vol_press_all && Object.keys(d.vol_press_all).length) {

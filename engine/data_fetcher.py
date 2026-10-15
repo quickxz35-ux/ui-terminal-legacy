@@ -428,29 +428,70 @@ def fetch_1m_klines(symbol: str = "SOLUSDT", limit: int = 30) -> Tuple[List[Dict
 # Binance Long / Short Sentiment Ratios
 # -------------------------------------------------------------------------
 
-def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5m", limit: int = 2) -> Dict[str, Any]:
+def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5m", limit: int = 13) -> Dict[str, Any]:
     """
-    Fetches top trader long/short position ratio from Binance Futures API:
-    https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=SOLUSDT&period=5m&limit=2
+    Fetches top trader long/short position ratio (volume-weighted size) AND account headcount ratio
+    from Binance Futures API, including 1-hour positioning shift (Delta SM).
     """
     _, pair = clean_symbol(symbol)
-    url = f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={pair}&period={period}&limit={limit}"
+    pos_data = None
+    acc_data = None
+
+    # 1. Fetch Position Ratio (Volume-Weighted Margin Size) with limit=13 for 1h shift
+    url_pos = f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={pair}&period={period}&limit={limit}"
     try:
-        req = urllib.request.Request(url, headers=HEADERS)
+        req = urllib.request.Request(url_pos, headers=HEADERS)
         with urllib.request.urlopen(req, timeout=4) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        if data and isinstance(data, list):
-            latest = data[-1]
-            return {
-                "symbol": pair,
-                "top_long_account_pct": round(float(latest.get("longAccount", 0.5)) * 100.0, 2),
-                "top_short_account_pct": round(float(latest.get("shortAccount", 0.5)) * 100.0, 2),
-                "top_long_short_ratio": round(float(latest.get("longShortRatio", 1.0)), 4),
-                "timestamp": int(latest.get("timestamp", 0)),
-                "available": True
-            }
+            pos_data = json.loads(resp.read().decode("utf-8"))
     except Exception:
         pass
+
+    # 2. Fetch Account Ratio (Headcount of top 20% wallets)
+    url_acc = f"https://fapi.binance.com/futures/data/topLongShortAccountRatio?symbol={pair}&period={period}&limit=2"
+    try:
+        req = urllib.request.Request(url_acc, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            acc_data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        pass
+
+    if pos_data and isinstance(pos_data, list):
+        latest_pos = pos_data[-1]
+        pos_long = round(float(latest_pos.get("longAccount", 0.5)) * 100.0, 2)
+        pos_short = round(float(latest_pos.get("shortAccount", 0.5)) * 100.0, 2)
+        pos_ratio = round(float(latest_pos.get("longShortRatio", 1.0)), 4)
+
+        # 1-Hour Shift (Delta SM): compare current vs 1 hour ago (12-13 periods back on 5m)
+        one_hour_shift = 0.0
+        if len(pos_data) >= 12:
+            old_pos = float(pos_data[0].get("longAccount", 0.5)) * 100.0
+            one_hour_shift = round(pos_long - old_pos, 2)
+        elif len(pos_data) >= 2:
+            old_pos = float(pos_data[0].get("longAccount", 0.5)) * 100.0
+            one_hour_shift = round(pos_long - old_pos, 2)
+
+        # Account headcount
+        acc_long = pos_long
+        acc_short = pos_short
+        acc_ratio = pos_ratio
+        if acc_data and isinstance(acc_data, list):
+            latest_acc = acc_data[-1]
+            acc_long = round(float(latest_acc.get("longAccount", 0.5)) * 100.0, 2)
+            acc_short = round(float(latest_acc.get("shortAccount", 0.5)) * 100.0, 2)
+            acc_ratio = round(float(latest_acc.get("longShortRatio", 1.0)), 4)
+
+        return {
+            "symbol": pair,
+            "top_long_position_pct": pos_long,
+            "top_short_position_pct": pos_short,
+            "top_position_ratio": pos_ratio,
+            "top_long_account_pct": acc_long,
+            "top_short_account_pct": acc_short,
+            "top_long_short_ratio": acc_ratio,
+            "one_hour_shift_pct": one_hour_shift,
+            "timestamp": int(latest_pos.get("timestamp", 0)),
+            "available": True
+        }
 
     proxy = fetch_binance_taker_ls_proxy(symbol, period)
     if proxy:
@@ -460,9 +501,13 @@ def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5
         top_ratio = round(top_buy / max(0.1, top_sell), 4)
         return {
             "symbol": pair,
+            "top_long_position_pct": top_buy,
+            "top_short_position_pct": top_sell,
+            "top_position_ratio": top_ratio,
             "top_long_account_pct": top_buy,
             "top_short_account_pct": top_sell,
             "top_long_short_ratio": top_ratio,
+            "one_hour_shift_pct": 0.0,
             "timestamp": proxy["timestamp"],
             "available": True,
             "is_taker_proxy": True
@@ -470,10 +515,47 @@ def fetch_binance_top_long_short_ratio(symbol: str = "SOLUSDT", period: str = "5
 
     return {
         "symbol": pair,
+        "top_long_position_pct": 50.0,
+        "top_short_position_pct": 50.0,
+        "top_position_ratio": 1.0,
         "top_long_account_pct": 50.0,
         "top_short_account_pct": 50.0,
         "top_long_short_ratio": 1.0,
+        "one_hour_shift_pct": 0.0,
         "timestamp": 0,
+        "available": False
+    }
+
+def fetch_binance_24h_ticker(symbol: str = "SOLUSDT") -> Dict[str, Any]:
+    """
+    Fetches 24-hour rolling ticker from Binance Futures API:
+    https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=SOLUSDT
+    """
+    _, pair = clean_symbol(symbol)
+    url = f"https://fapi.binance.com/fapi/v1/ticker/24hr?symbol={pair}"
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data and isinstance(data, dict):
+            return {
+                "symbol": pair,
+                "price_change_24h_pct": round(float(data.get("priceChangePercent", 0.0)), 2),
+                "last_price": float(data.get("lastPrice", 0.0)),
+                "high_24h": float(data.get("highPrice", 0.0)),
+                "low_24h": float(data.get("lowPrice", 0.0)),
+                "volume_24h": float(data.get("volume", 0.0)),
+                "available": True
+            }
+    except Exception:
+        pass
+    return {
+        "symbol": pair,
+        "price_change_24h_pct": 0.0,
+        "last_price": 0.0,
+        "high_24h": 0.0,
+        "low_24h": 0.0,
+        "volume_24h": 0.0,
         "available": False
     }
 
@@ -569,18 +651,21 @@ def fetch_long_short_ratios_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
     }
     period = valid_periods.get(str(timeframe).lower(), "5m")
 
-    # Primary fetch with requested period
-    top = fetch_binance_top_long_short_ratio(symbol, period=period, limit=2)
+    # Primary fetch with requested period (limit=13 to calculate 1h shift on 5m)
+    top = fetch_binance_top_long_short_ratio(symbol, period=period, limit=13)
     glo = fetch_binance_global_long_short_ratio(symbol, period=period, limit=2)
 
     # Resilient fallback to 5m if requested period returned unavailable and was not 5m
     if not top.get("available", False) and period != "5m":
-        top = fetch_binance_top_long_short_ratio(symbol, period="5m", limit=2)
+        top = fetch_binance_top_long_short_ratio(symbol, period="5m", limit=13)
     if not glo.get("available", False) and period != "5m":
         glo = fetch_binance_global_long_short_ratio(symbol, period="5m", limit=2)
 
     top_ratio = top.get("top_long_short_ratio", 1.0)
     glo_ratio = glo.get("global_long_short_ratio", 1.0)
+    top_pos_l = top.get("top_long_position_pct", top.get("top_long_account_pct", 50.0))
+    top_pos_s = top.get("top_short_position_pct", top.get("top_short_account_pct", 50.0))
+    one_hour_shift = top.get("one_hour_shift_pct", 0.0)
 
     # Detect institutional vs retail positioning divergence
     if top_ratio > 1.3 and glo_ratio < 0.9:
@@ -604,13 +689,18 @@ def fetch_long_short_ratios_by_timeframe(symbol: str = "SOLUSDT", timeframe: str
         "global_ls_ratio": glo_ratio,
         "top_long_account_pct": top.get("top_long_account_pct", 50.0),
         "top_short_account_pct": top.get("top_short_account_pct", 50.0),
+        "top_long_position_pct": top_pos_l,
+        "top_short_position_pct": top_pos_s,
+        "one_hour_shift_pct": one_hour_shift,
         "global_long_account_pct": glo.get("global_long_account_pct", 50.0),
         "global_short_account_pct": glo.get("global_short_account_pct", 50.0),
         "positioning_divergence": divergence,
         "available": top.get("available", False) or glo.get("available", False),
         "smart_money": {
             "top_trader_long_pct": top.get("top_long_account_pct", 50.0),
+            "top_trader_position_pct": top_pos_l,
             "retail_long_pct": glo.get("global_long_account_pct", 50.0),
+            "one_hour_shift_pct": one_hour_shift,
             "summary": divergence,
             "divergence": divergence,
             "top_trader_ratio": top_ratio,

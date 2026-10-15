@@ -69,7 +69,8 @@ try:
         fetch_all_long_short_ratios,
         fetch_multi_timeframe_open_interest,
         fetch_all_volume_pressures,
-        fetch_funding_rate
+        fetch_funding_rate,
+        fetch_binance_24h_ticker
     )
 except ImportError:
     engine_clean_symbol = None
@@ -81,6 +82,7 @@ except ImportError:
     fetch_multi_timeframe_open_interest = None
     fetch_all_volume_pressures = None
     fetch_funding_rate = None
+    fetch_binance_24h_ticker = None
 
 try:
     from engine.metrics_engine import calculate_complete_microstructure_metrics
@@ -1303,14 +1305,16 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
     liq_data = {}
     funding_data = {}
     vol_macro = {}
+    ticker_24h = {}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as executor:
         f_ls = executor.submit(fetch_all_long_short_ratios, pair) if fetch_all_long_short_ratios else None
         f_oi = executor.submit(fetch_multi_timeframe_open_interest, pair) if fetch_multi_timeframe_open_interest else None
         f_smc = executor.submit(analyze_htf_smart_money_structure, pair) if analyze_htf_smart_money_structure else None
         f_liq = executor.submit(compute_liquidation_cascade_levels, coin) if compute_liquidation_cascade_levels else None
         f_fund = executor.submit(fetch_funding_rate, pair) if fetch_funding_rate else None
         f_vol = executor.submit(fetch_all_volume_pressures, pair) if fetch_all_volume_pressures else None
+        f_tick = executor.submit(fetch_binance_24h_ticker, pair) if fetch_binance_24h_ticker else None
 
         if f_ls:
             try: ls_all = f_ls.result(timeout=timeout) or {}
@@ -1330,16 +1334,23 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
         if f_vol:
             try: vol_macro = f_vol.result(timeout=timeout) or {}
             except Exception: vol_macro = {}
+        if f_tick:
+            try: ticker_24h = f_tick.result(timeout=timeout) or {}
+            except Exception: ticker_24h = {}
 
     # Sensible fallbacks if external exchange feeds time out or altcoin lacks data
     if not ls_all:
-        def _build_ls_fallback(tf, top_l, ret_l, top_r, glo_r, b):
+        def _build_ls_fallback(tf, top_l, ret_l, top_r, glo_r, b, top_pos_l=None, shift_1h=0.0):
             top_s = round(100.0 - top_l, 2)
             ret_s = round(100.0 - ret_l, 2)
+            pos_l = top_pos_l if top_pos_l is not None else top_l
+            pos_s = round(100.0 - pos_l, 2)
             return {
                 "top_trader_long_pct": top_l, "top_trader_short_pct": top_s,
                 "top_long_account_pct": top_l, "top_short_account_pct": top_s,
+                "top_long_position_pct": pos_l, "top_short_position_pct": pos_s,
                 "top_whales_long_pct": top_l, "top_whales_short_pct": top_s,
+                "one_hour_shift_pct": shift_1h,
                 "top_ls_ratio": top_r, "top_trader_ratio": top_r,
                 "retail_long_pct": ret_l, "retail_short_pct": ret_s,
                 "global_long_account_pct": ret_l, "global_short_account_pct": ret_s,
@@ -1350,10 +1361,10 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
                 "available": False
             }
         ls_all = {
-            "5m": _build_ls_fallback("5m", 55.0, 48.0, 1.22, 0.92, "BALANCED_POSITIONING"),
-            "15m": _build_ls_fallback("15m", 56.0, 47.0, 1.27, 0.89, "BALANCED_POSITIONING"),
-            "1h": _build_ls_fallback("1h", 58.0, 46.0, 1.38, 0.85, "BULLISH_SMART_MONEY_ACCUMULATION"),
-            "4h": _build_ls_fallback("4h", 60.0, 45.0, 1.50, 0.82, "BULLISH_SMART_MONEY_ACCUMULATION"),
+            "5m": _build_ls_fallback("5m", 55.0, 48.0, 1.22, 0.92, "BALANCED_POSITIONING", top_pos_l=58.5, shift_1h=1.2),
+            "15m": _build_ls_fallback("15m", 56.0, 47.0, 1.27, 0.89, "BALANCED_POSITIONING", top_pos_l=60.0, shift_1h=1.8),
+            "1h": _build_ls_fallback("1h", 58.0, 46.0, 1.38, 0.85, "BULLISH_SMART_MONEY_ACCUMULATION", top_pos_l=64.0, shift_1h=2.5),
+            "4h": _build_ls_fallback("4h", 60.0, 45.0, 1.50, 0.82, "BULLISH_SMART_MONEY_ACCUMULATION", top_pos_l=68.0, shift_1h=3.2),
             "selected": "5m"
         }
     if not oi_all:
@@ -1384,7 +1395,8 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
         "htf_smc": htf_smc,
         "liquidation_heatmap": liq_data,
         "funding_data": funding_data,
-        "vol_press_macro": vol_macro
+        "vol_press_macro": vol_macro,
+        "ticker_24h": ticker_24h
     }
     with MACRO_LOCK:
         MACRO_CACHE[coin] = bundle
@@ -1539,6 +1551,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             sub_glo = tf_val.get("global_long_short_mtf", {})
             top_long = float(tf_val.get("top_trader_long_pct") or sub_sm.get("top_trader_long_pct") or tf_val.get("top_long_account_pct") or 50.0)
             top_short = float(tf_val.get("top_trader_short_pct") or sub_sm.get("top_trader_short_pct") or tf_val.get("top_short_account_pct") or round(100.0 - top_long, 2))
+            top_pos_l = float(tf_val.get("top_long_position_pct") or sub_sm.get("top_trader_position_pct") or top_long)
+            top_pos_s = float(tf_val.get("top_short_position_pct") or round(100.0 - top_pos_l, 2))
+            shift_1h = float(tf_val.get("one_hour_shift_pct") or sub_sm.get("one_hour_shift_pct") or 0.0)
             glo_long = float(tf_val.get("global_long_account_pct") or sub_glo.get("long_pct") or tf_val.get("retail_long_pct") or sub_sm.get("retail_long_pct") or 50.0)
             glo_short = float(tf_val.get("global_short_account_pct") or sub_glo.get("short_pct") or tf_val.get("retail_short_pct") or sub_sm.get("retail_short_pct") or round(100.0 - glo_long, 2))
             glo_ratio = float(tf_val.get("global_ls_ratio") or sub_glo.get("ratio") or sub_sm.get("retail_ratio") or round(glo_long / max(0.01, glo_short), 4))
@@ -1562,8 +1577,13 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
                 "top_trader_short_pct": round(top_short, 2),
                 "top_long_account_pct": round(top_long, 2),
                 "top_short_account_pct": round(top_short, 2),
+                "top_long_position_pct": round(top_pos_l, 2),
+                "top_short_position_pct": round(top_pos_s, 2),
                 "top_whales_long_pct": round(top_long, 2),
                 "top_whales_short_pct": round(top_short, 2),
+                "top_whales_position_pct": round(top_pos_l, 2),
+                "top_whales_position_short_pct": round(top_pos_s, 2),
+                "one_hour_shift_pct": round(shift_1h, 2),
                 "top_ls_ratio": round(top_ratio, 4),
                 "top_trader_ratio": round(top_ratio, 4),
                 
@@ -1578,14 +1598,20 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         else:
             norm_ls_all[tf_key] = tf_val
 
-    def _default_slice(tf, top_l=55.0, ret_l=48.0, top_r=1.22, glo_r=0.92, b="BALANCED"):
+    def _default_slice(tf, top_l=55.0, ret_l=48.0, top_r=1.22, glo_r=0.92, b="BALANCED", top_pos_l=58.5, shift_1h=1.2):
         top_s = round(100.0 - top_l, 2)
         ret_s = round(100.0 - ret_l, 2)
+        pos_l = top_pos_l if top_pos_l is not None else top_l
+        pos_s = round(100.0 - pos_l, 2)
         return {
             "global_long_account_pct": ret_l, "global_short_account_pct": ret_s, "global_ls_ratio": glo_r,
             "long_pct": ret_l, "short_pct": ret_s, "retail_long_pct": ret_l, "retail_short_pct": ret_s, "retail_ratio": glo_r,
             "top_trader_long_pct": top_l, "top_trader_short_pct": top_s, "top_long_account_pct": top_l, "top_short_account_pct": top_s,
-            "top_whales_long_pct": top_l, "top_whales_short_pct": top_s, "top_ls_ratio": top_r, "top_trader_ratio": top_r,
+            "top_long_position_pct": pos_l, "top_short_position_pct": pos_s,
+            "top_whales_long_pct": top_l, "top_whales_short_pct": top_s,
+            "top_whales_position_pct": pos_l, "top_whales_position_short_pct": pos_s,
+            "one_hour_shift_pct": shift_1h,
+            "top_ls_ratio": top_r, "top_trader_ratio": top_r,
             "ratio": glo_r, "timeframe": tf, "bias": b, "positioning_divergence": b,
             "summary": "Whales Long vs Retail Short" if top_l > ret_l else "Aligned positioning",
             "available": False
@@ -1840,6 +1866,140 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             "volume": k.get("volume", 0.0)
         })
 
+    # Multi-Timeframe Price Changes & Move Quality Intelligence Engine
+    ticker_24h = macro_bundle.get("ticker_24h", {})
+    pct_24h = float(ticker_24h.get("price_change_24h_pct", 0.0))
+    pct_15m = 0.0
+    pct_1h = 0.0
+    if klines and len(klines) >= 2:
+        curr_p = mid if mid > 0 else float(klines[-1].get("close", 0.0))
+        idx_15m = max(0, len(klines) - 16)
+        p_15m = float(klines[idx_15m].get("close", curr_p))
+        if p_15m > 0:
+            pct_15m = round(((curr_p - p_15m) / p_15m) * 100.0, 2)
+        p_1h = float(klines[0].get("close", curr_p))
+        if p_1h > 0:
+            pct_1h = round(((curr_p - p_1h) / p_1h) * 100.0, 2)
+
+    # Move Quality Engine: Wyckoff Effort-vs-Result + ΔP × ΔOI Derivatives Matrix
+    oi_delta_active = float(oi_data.get("oi_pct_delta_15m") or oi_data.get("oi_pct_delta_5m") or 0.0)
+    net_vol_delta = float(vol_pressure.get("net_delta", 0.0))
+    dp_anchor = pct_15m if abs(pct_15m) >= 0.05 else (pct_1h * 0.5)
+
+    if dp_anchor > 0.08 and oi_delta_active > 0.02:
+        mq_tag = "REAL_BUYERS"
+        mq_badge = "🔥 REAL BUYERS"
+        mq_label = "[🔥 REAL BUYERS]"
+        mq_color = "#00e676"
+        mq_desc = "Organic institutional accumulation committing fresh margin"
+        mq_score = min(99, int(75 + min(15, dp_anchor * 10) + (10 if net_vol_delta > 0 else 0)))
+    elif dp_anchor > 0.08 and oi_delta_active <= 0.02:
+        mq_tag = "SHORT_SQUEEZE"
+        mq_badge = "⚠️ FAKE RALLY (SQUEEZE)"
+        mq_label = "[⚠️ FAKE RALLY (SQUEEZE)]"
+        mq_color = "#ff9100"
+        mq_desc = "Shorts covering into vacuum; fragile rally without margin expansion"
+        mq_score = max(25, int(45 - abs(oi_delta_active) * 10))
+    elif dp_anchor < -0.08 and oi_delta_active > 0.02:
+        mq_tag = "REAL_DUMP"
+        mq_badge = "🚨 REAL DUMP"
+        mq_label = "[🚨 REAL DUMP]"
+        mq_color = "#ff1744"
+        mq_desc = "Aggressive smart money building heavy short inventory"
+        mq_score = min(99, int(75 + min(15, abs(dp_anchor) * 10) + (10 if net_vol_delta < 0 else 0)))
+    elif dp_anchor < -0.08 and oi_delta_active <= 0.02:
+        mq_tag = "LONG_FLUSH"
+        mq_badge = "💧 LONG FLUSH"
+        mq_label = "[💧 LONG FLUSH]"
+        mq_color = "#29b6f6"
+        mq_desc = "Overleveraged longs liquidating into resting bids; potential reversal zone"
+        mq_score = max(30, int(50 - abs(dp_anchor) * 5))
+    else:
+        mq_tag = "BALANCED_CHOP"
+        mq_badge = "⚖️ BALANCED CHOP"
+        mq_label = "[⚖️ BALANCED CHOP]"
+        mq_color = "#a0aec0"
+        mq_desc = "Two-sided auction consolidation within fair value range"
+        mq_score = 50
+
+    move_quality_data = {
+        "score": mq_score,
+        "tag": mq_tag,
+        "badge": mq_badge,
+        "label": mq_label,
+        "color": mq_color,
+        "description": mq_desc,
+        "dp_pct": dp_anchor,
+        "oi_delta_pct": oi_delta_active,
+        "timeframe_changes": {
+            "15m": pct_15m,
+            "1h": pct_1h,
+            "24h": pct_24h,
+            "selected": "24h"
+        }
+    }
+
+    # Upgraded Whales vs Retail Card C payload
+    top_acc_l = float(sm_mtf.get("top_trader_long_pct", 55.0))
+    top_acc_s = float(sm_mtf.get("top_trader_short_pct", round(100.0 - top_acc_l, 1)))
+    top_pos_l = float(sm_mtf.get("top_long_position_pct", sm_mtf.get("top_whales_position_pct", top_acc_l)))
+    top_pos_s = float(sm_mtf.get("top_short_position_pct", sm_mtf.get("top_whales_position_short_pct", round(100.0 - top_pos_l, 1))))
+    shift_1h = float(sm_mtf.get("one_hour_shift_pct", 0.0))
+    ret_acc_l = float(sm_mtf.get("retail_long_pct", 48.0))
+    ret_acc_s = float(sm_mtf.get("retail_short_pct", round(100.0 - ret_acc_l, 1)))
+
+    net_delta_sign = 1 if vol_pressure.get("net_delta", 0.0) >= 0 else -1
+    if shift_1h >= 1.0:
+        flow_badge = "[🔥 AGGRESSIVE BUY]" if net_delta_sign > 0 else "[🧽 PASSIVE ABSORPTION]"
+        flow_desc = "Aggressive market sweeping" if net_delta_sign > 0 else "Whale Sponge limit bid accumulation"
+    elif shift_1h <= -1.0:
+        flow_badge = "[🚨 AGGRESSIVE DUMP]" if net_delta_sign < 0 else "[🛡️ PASSIVE DISTRIBUTION]"
+        flow_desc = "Aggressive market selling" if net_delta_sign < 0 else "Iceberg distribution into retail bids"
+    else:
+        flow_badge = "[⚖️ ROUTINE FLOW]"
+        flow_desc = "Balanced institutional repositioning"
+
+    if ret_acc_s >= 58.0:
+        crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
+        trap_status = "TRAPPED_SHORT"
+    elif ret_acc_l >= 58.0:
+        crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
+        trap_status = "TRAPPED_LONG"
+    else:
+        crowd_trap = "⚖️ BALANCED HERD"
+        trap_status = "BALANCED"
+
+    if top_pos_l >= 65.0 and ret_acc_s >= 52.0:
+        bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
+    elif top_pos_s >= 65.0 and ret_acc_l >= 52.0:
+        bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
+    elif top_pos_l >= 58.0:
+        bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
+    elif top_pos_s >= 58.0:
+        bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
+    else:
+        bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
+
+    whales_payload = {
+        "feed_source": "BINANCE FUTURES",
+        "top_whales_account_pct": top_acc_l,
+        "top_whales_account_short_pct": top_acc_s,
+        "top_whales_position_pct": top_pos_l,
+        "top_whales_position_short_pct": top_pos_s,
+        "one_hour_shift_pct": shift_1h,
+        "flow_badge": flow_badge,
+        "flow_description": flow_desc,
+        "retail_account_pct": ret_acc_l,
+        "retail_short_pct": ret_acc_s,
+        "crowd_trap": crowd_trap,
+        "trap_status": trap_status,
+        "bottom_line": bottom_line,
+        "divergence": sm_mtf.get("bias", "BALANCED"),
+        "top_whales_long_pct": top_acc_l,
+        "retail_long_pct": ret_acc_l,
+        "summary": bottom_line
+    }
+
     # Assemble complete response object matching frontend expectations
     resp = {
         "symbol": coin_clean,
@@ -1885,14 +2045,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
             "retail_long_pct": sm_mtf.get("retail_long_pct", 48.0),
             "summary": "Whales Long vs Retail Short" if sm_mtf.get("top_trader_long_pct", 55.0) > sm_mtf.get("retail_long_pct", 48.0) else "Aligned positioning"
         },
-        "whales_vs_retail": {
-            "top_whales_long_pct": sm_mtf.get("top_trader_long_pct", 55.0),
-            "top_whales_short_pct": round(100.0 - sm_mtf.get("top_trader_long_pct", 55.0), 1),
-            "retail_long_pct": sm_mtf.get("retail_long_pct", 48.0),
-            "retail_short_pct": round(100.0 - sm_mtf.get("retail_long_pct", 48.0), 1),
-            "divergence": sm_mtf.get("bias", "BALANCED"),
-            "summary": "Whales Long vs Retail Short" if sm_mtf.get("top_trader_long_pct", 55.0) > sm_mtf.get("retail_long_pct", 48.0) else "Aligned positioning"
-        },
+        "whales_vs_retail": whales_payload,
         "long_short_ratio": {
             "long_pct": sm_mtf.get("retail_long_pct", 48.0),
             "short_pct": round(100.0 - sm_mtf.get("retail_long_pct", 48.0), 1),
@@ -1954,6 +2107,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "adverse_selection": adv_status,
         "market_mode": market_mode_data,
         "footprint_poc": footprint_poc_data,
+        "move_quality": move_quality_data,
+        "price_changes": move_quality_data["timeframe_changes"],
         "recent_alerts": []
     }
 
@@ -1989,24 +2144,75 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
         sm = ls_all[ls_tf]
         p["smart_money_mtf"] = sm
         top_long = float(sm.get("top_trader_long_pct", 55.0))
+        top_short = float(sm.get("top_trader_short_pct", round(100.0 - top_long, 1)))
+        top_pos_l = float(sm.get("top_long_position_pct", sm.get("top_whales_position_pct", top_long)))
+        top_pos_s = float(sm.get("top_short_position_pct", sm.get("top_whales_position_short_pct", round(100.0 - top_pos_l, 1))))
+        shift_1h = float(sm.get("one_hour_shift_pct", 0.0))
         ret_long = float(sm.get("retail_long_pct", 48.0))
+        ret_short = float(sm.get("retail_short_pct", round(100.0 - ret_long, 1)))
+
+        vol_p = p.get("volume_pressure", {})
+        net_delta_sign = 1 if vol_p.get("net_delta", 0.0) >= 0 else -1
+        if shift_1h >= 1.0:
+            flow_badge = "[🔥 AGGRESSIVE BUY]" if net_delta_sign > 0 else "[🧽 PASSIVE ABSORPTION]"
+            flow_desc = "Aggressive market sweeping" if net_delta_sign > 0 else "Whale Sponge limit bid accumulation"
+        elif shift_1h <= -1.0:
+            flow_badge = "[🚨 AGGRESSIVE DUMP]" if net_delta_sign < 0 else "[🛡️ PASSIVE DISTRIBUTION]"
+            flow_desc = "Aggressive market selling" if net_delta_sign < 0 else "Iceberg distribution into retail bids"
+        else:
+            flow_badge = "[⚖️ ROUTINE FLOW]"
+            flow_desc = "Balanced institutional repositioning"
+
+        if ret_short >= 58.0:
+            crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
+            trap_status = "TRAPPED_SHORT"
+        elif ret_long >= 58.0:
+            crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
+            trap_status = "TRAPPED_LONG"
+        else:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+
+        if top_pos_l >= 65.0 and ret_short >= 52.0:
+            bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
+        elif top_pos_s >= 65.0 and ret_long >= 52.0:
+            bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
+        elif top_pos_l >= 58.0:
+            bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
+        elif top_pos_s >= 58.0:
+            bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
+        else:
+            bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
+
         p["smart_money"] = {
             "top_trader_long_pct": top_long,
             "retail_long_pct": ret_long,
             "summary": "Whales Long vs Retail Short" if top_long > ret_long else "Aligned positioning"
         }
         p["whales_vs_retail"] = {
-            "top_whales_long_pct": top_long,
-            "top_whales_short_pct": round(100.0 - top_long, 1),
-            "retail_long_pct": ret_long,
-            "retail_short_pct": round(100.0 - ret_long, 1),
+            "feed_source": "BINANCE FUTURES",
+            "top_whales_account_pct": top_long,
+            "top_whales_account_short_pct": top_short,
+            "top_whales_position_pct": top_pos_l,
+            "top_whales_position_short_pct": top_pos_s,
+            "one_hour_shift_pct": shift_1h,
+            "flow_badge": flow_badge,
+            "flow_description": flow_desc,
+            "retail_account_pct": ret_long,
+            "retail_short_pct": ret_short,
+            "crowd_trap": crowd_trap,
+            "trap_status": trap_status,
+            "bottom_line": bottom_line,
             "divergence": sm.get("bias", "BALANCED"),
-            "summary": "Whales Long vs Retail Short" if top_long > ret_long else "Aligned positioning"
+            "top_whales_long_pct": top_long,
+            "top_whales_short_pct": top_short,
+            "retail_long_pct": ret_long,
+            "summary": bottom_line
         }
         p["long_short_ratio"] = {
             "long_pct": ret_long,
-            "short_pct": round(100.0 - ret_long, 1),
-            "ratio": round(ret_long / max(0.1, 100.0 - ret_long), 2),
+            "short_pct": ret_short,
+            "ratio": round(ret_long / max(0.1, ret_short), 2),
             "timeframe": ls_tf,
             "bias": "BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")
         }

@@ -155,3 +155,49 @@ Mounted directly in the top **Tactical Header** between the **VPIN Toxicity Mete
 | **⚖️ STABLE** | Cyan / zinc badge (`#00e5ff`) | Value migrating sideways in balanced auction. Good for mean-reversion range boundaries. |
 
 Hovering or inspecting the pill displays the exact candle centroid POC series (e.g., `83448.83 -> 83515.09`) calculated from taker quote volume.
+
+---
+
+## 7. Smarter Header Price Badge & Move Quality Engine
+
+Mounted directly in the header next to the live price, the **Smarter Price Badge** replaces naive 1.5-second tick flickers with an interactive multi-timeframe toggle and real-time **Move Quality** auction assessment:
+
+### 1-Click Timeframe Switcher
+- **`[15m | 1h | 24h]`**: Instant 0ms client-side switching of price percentage change.
+- **`+1.43%`**: Live percentage return over the selected timeframe.
+
+### Plain-English Move Quality Badges (Wyckoff Effort-vs-Result + Derivatives Matrix)
+| Move Quality Badge | Color | Physical Auction Meaning | Scalper Action |
+| :--- | :--- | :--- | :--- |
+| **`[🔥 REAL BUYERS]`** | Emerald (`#00e676`) | Price UP + Open Interest UP + Volume Expansion. Organic institutional buying committing fresh margin. | Join long momentum; lean on rising resting bids. |
+| **`[⚠️ FAKE RALLY (SQUEEZE)]`** | Amber (`#ff9100`) | Price UP + Open Interest DOWN. Forced short liquidations covering into vacuum; no organic margin expansion. | Do NOT chase; prepare for rally exhaustion and fade. |
+| **`[🚨 REAL DUMP]`** | Rose (`#ff1744`) | Price DOWN + Open Interest UP + Aggressive Taker Sells. Smart money aggressively building short inventory. | Immediate long scratch; look for breakdown continuation. |
+| **`[💧 LONG FLUSH]`** | Cyan (`#29b6f6`) | Price DOWN + Open Interest DOWN. Overleveraged long liquidation cascade dumping into limit bids. | Do not panic sell; look for absorption bottom wicks. |
+| **`[⚖️ BALANCED CHOP]`** | Gray (`#a0aec0`) | Two-sided auction consolidation within fair value range. | Scalp range extremes or stand aside. |
+
+---
+
+## 8. Upgraded Whales vs. Retail Card C (Smart Money Conviction)
+
+Anchored to **Binance Futures** (`📡 FEED: BINANCE FUTURES`), Card C contrasts smart money conviction with retail crowd positioning:
+
+### Visual Layout
+- **🟣 TOP WHALES (Smart Money)**:
+  - **Accounts %**: Headcount percentage of top 20% margin wallets that are long.
+  - **Position Size % 💰**: True dollar volume margin percentage backing positions. High whale size (>65%) demonstrates genuine institutional conviction.
+  - **1-Hour Shift ($\Delta\text{SM}$)**: Direction and velocity of whale margin repositioning over the past 60 minutes (e.g. `↗️ +3.4%`).
+  - **Flow Badge**:
+    - `[🔥 AGGRESSIVE BUY]`: Chasing market sweeps with positive CVD delta.
+    - `[🧽 PASSIVE ABSORPTION]`: Whale Sponge limit bids absorbing market sell pressure.
+    - `[🛡️ PASSIVE DISTRIBUTION]`: Iceberg limit orders distributing into retail FOMO.
+    - `[🚨 AGGRESSIVE DUMP]`: Aggressive market selling / panic shorting.
+    - `[⚖️ ROUTINE FLOW]`: Balanced institutional repositioning.
+- **🟠 RETAIL HERD (The Crowd)**:
+  - **Accounts %**: Global retail headcount percentage.
+  - **Short Side %**: Retail short proportion.
+  - **Crowd Trap**:
+    - `🔥 TRAPPED SHORT (Squeeze Fuel)`: Heavy retail shorting providing rocket fuel for upward continuation.
+    - `⚠️ TRAPPED LONG (Flush Hazard)`: Overleveraged retail longs vulnerable to liquidation flush.
+    - `⚖️ BALANCED HERD`: No extreme retail crowding.
+- **🎯 BOTTOM LINE FOR YOU**:
+  - Single plain-English takeaway sentence providing instant, zero-math bias (e.g. `STRONG LONG BIAS • Whales holding 74.8% of margin while retail is short.`).
