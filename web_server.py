@@ -1436,7 +1436,7 @@ def fetch_high_frequency_data(coin: str, pair: str, timeout: float = 2.5) -> tup
 
     return multibook, trades, trade_venue, klines, kline_venue
 
-def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", timeout: float = 2.5) -> dict:
+def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi_tf: str = "5m", timeout: float = 2.5) -> dict:
     """
     Assembles complete quantitative microstructure telemetry payload.
     Combines fresh high-frequency orderbook/tape data with cached macro bundles.
@@ -1627,7 +1627,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     sm_mtf = ls_all.get(ls_tf, ls_all.get("5m", _default_slice(ls_tf)))
 
     oi_all = macro_bundle.get("oi_all", {})
-    oi_data = oi_all.get(ls_tf, oi_all.get("5m", {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0}))
+    oi_data = oi_all.get(oi_tf, oi_all.get("5m", {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0, "oi_delta_pct": 0.0}))
 
     # HTF Levels & Distance Radar Matrix
     htf_smc = macro_bundle.get("htf_smc", {})
@@ -1697,8 +1697,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
     if compute_delta_oi_matrix:
         derivatives_matrix = compute_delta_oi_matrix(
             net_delta=combined_metrics.get("net_delta", 0.0),
-            oi_pct_delta_5m=oi_data.get("oi_delta_pct", oi_data.get("oi_pct_delta_5m", 0.0)),
-            oi_pct_delta_1m=oi_data.get("oi_pct_delta_1m", 0.0)
+            oi_pct_delta_5m=float(oi_all.get("5m", {}).get("oi_delta_pct") or oi_all.get("5m", {}).get("oi_pct_delta_5m", 0.0)),
+            oi_pct_delta_1m=float(oi_data.get("oi_pct_delta_1m", 0.0))
         )
     else:
         derivatives_matrix = {"regime": "NEUTRAL", "description": "Normal flow"}
@@ -1883,9 +1883,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
 
     # Move Quality Engine: Multi-Timeframe Wyckoff Effort-vs-Result + ΔP × ΔOI Derivatives Matrix
     # Fused with Market Mode Orderbook State Machine to eliminate conflicting signals
-    oi_15m = float(oi_all.get("15m", {}).get("oi_delta_pct") or oi_data.get("oi_pct_delta_15m") or oi_data.get("oi_pct_delta_5m") or 0.0)
-    oi_1h = float(oi_all.get("1h", {}).get("oi_delta_pct") or oi_15m)
-    oi_24h = float(oi_all.get("4h", {}).get("oi_delta_pct") or oi_1h)
+    oi_15m = float(oi_all.get("15m", {}).get("oi_delta_pct") or oi_all.get("15m", {}).get("oi_pct_delta_15m") or 0.0)
+    oi_1h = float(oi_all.get("1h", {}).get("oi_delta_pct") or oi_all.get("1h", {}).get("oi_pct_delta_1h") or oi_15m)
+    oi_24h = float(oi_all.get("4h", {}).get("oi_delta_pct") or oi_all.get("4h", {}).get("oi_pct_delta_4h") or oi_1h)
     net_vol_delta = float(vol_pressure.get("net_delta", 0.0))
 
     mm_mode = market_mode_data.get("mode", "PING_PONG")
@@ -2043,6 +2043,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "timeframe": "1m",
         "vol_timeframe": vol_tf,
         "ls_timeframe": ls_tf,
+        "oi_timeframe": oi_tf,
         "price": mid,
         "status_tag": scalp_decision.get("signal_tag", "[⚠️ CAUTION]"),
         "status_title": scalp_decision.get("plain_status", "AWAITING LIQUIDITY"),
@@ -2105,6 +2106,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
         "vol_press_all": vol_press_all,
         "ls_all": ls_all,
         "oi_all": oi_all,
+        "open_interest": oi_data,
+        "oi_delta_pct": float(oi_data.get("oi_delta_pct") or oi_data.get("oi_pct_delta_5m") or 0.0),
         "distance_radar_matrix": radar_matrix,
         "dynamic_tactical_gameplan": tactical_gameplan,
         "htf_levels": htf_dict,
@@ -2165,17 +2168,20 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", ti
 
     return resp
 
-def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
-    """Fast in-memory slicing of MTF views (< 0.01ms)."""
+def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str, oi_tf: str = "5m") -> dict:
+    """Fast in-memory slicing of MTF views (< 0.01ms). Decoupled across Volume, L/S, and Open Interest."""
     p = dict(payload)
     p["vol_timeframe"] = vol_tf
     p["ls_timeframe"] = ls_tf
+    p["oi_timeframe"] = oi_tf
     coin_name = p.get("symbol", "BTC")
 
+    # 1. Volume Pressure MTF slicing (Card B)
     vol_all = p.get("vol_press_all", {})
     if vol_all and vol_tf in vol_all:
         p["volume_pressure"] = vol_all[vol_tf]
 
+    # 2. Global Long/Short Ratio MTF slicing (Card D)
     ls_all = p.get("ls_all", {})
     if ls_all and ls_tf in ls_all:
         sm = ls_all[ls_tf]
@@ -2188,63 +2194,10 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
         ret_long = float(sm.get("retail_long_pct", 48.0))
         ret_short = float(sm.get("retail_short_pct", round(100.0 - ret_long, 1)))
 
-        vol_p = p.get("volume_pressure", {})
-        net_delta_sign = 1 if vol_p.get("net_delta", 0.0) >= 0 else -1
-        if shift_1h >= 1.0:
-            flow_badge = "[🔥 AGGRESSIVE BUY]" if net_delta_sign > 0 else "[🧽 PASSIVE ABSORPTION]"
-            flow_desc = "Aggressive market sweeping" if net_delta_sign > 0 else "Whale Sponge limit bid accumulation"
-        elif shift_1h <= -1.0:
-            flow_badge = "[🚨 AGGRESSIVE DUMP]" if net_delta_sign < 0 else "[🛡️ PASSIVE DISTRIBUTION]"
-            flow_desc = "Aggressive market selling" if net_delta_sign < 0 else "Iceberg distribution into retail bids"
-        else:
-            flow_badge = "[⚖️ ROUTINE FLOW]"
-            flow_desc = "Balanced institutional repositioning"
-
-        if ret_short >= 58.0:
-            crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
-            trap_status = "TRAPPED_SHORT"
-        elif ret_long >= 58.0:
-            crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
-            trap_status = "TRAPPED_LONG"
-        else:
-            crowd_trap = "⚖️ BALANCED HERD"
-            trap_status = "BALANCED"
-
-        if top_pos_l >= 65.0 and ret_short >= 52.0:
-            bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
-        elif top_pos_s >= 65.0 and ret_long >= 52.0:
-            bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
-        elif top_pos_l >= 58.0:
-            bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
-        elif top_pos_s >= 58.0:
-            bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
-        else:
-            bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
-
         p["smart_money"] = {
             "top_trader_long_pct": top_long,
             "retail_long_pct": ret_long,
             "summary": "Whales Long vs Retail Short" if top_long > ret_long else "Aligned positioning"
-        }
-        p["whales_vs_retail"] = {
-            "feed_source": "BINANCE FUTURES",
-            "top_whales_account_pct": top_long,
-            "top_whales_account_short_pct": top_short,
-            "top_whales_position_pct": top_pos_l,
-            "top_whales_position_short_pct": top_pos_s,
-            "one_hour_shift_pct": shift_1h,
-            "flow_badge": flow_badge,
-            "flow_description": flow_desc,
-            "retail_account_pct": ret_long,
-            "retail_short_pct": ret_short,
-            "crowd_trap": crowd_trap,
-            "trap_status": trap_status,
-            "bottom_line": bottom_line,
-            "divergence": sm.get("bias", "BALANCED"),
-            "top_whales_long_pct": top_long,
-            "top_whales_short_pct": top_short,
-            "retail_long_pct": ret_long,
-            "summary": bottom_line
         }
         p["long_short_ratio"] = {
             "long_pct": ret_long,
@@ -2253,6 +2206,70 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str) -> dict:
             "timeframe": ls_tf,
             "bias": "BULLISH_BIAS" if ret_long > 52 else ("BEARISH_BIAS" if ret_long < 48 else "BALANCED")
         }
+
+        # IMPORTANT: Whales vs Retail (Card C) is anchored to the master 1h shift and position conviction.
+        # It must NEVER mutate when Card D's or Card F's timeframe pills are clicked.
+        if "whales_vs_retail" not in p:
+            vol_p = p.get("volume_pressure", {})
+            net_delta_sign = 1 if vol_p.get("net_delta", 0.0) >= 0 else -1
+            if shift_1h >= 1.0:
+                flow_badge = "[🔥 AGGRESSIVE BUY]" if net_delta_sign > 0 else "[🧽 PASSIVE ABSORPTION]"
+                flow_desc = "Aggressive market sweeping" if net_delta_sign > 0 else "Whale Sponge limit bid accumulation"
+            elif shift_1h <= -1.0:
+                flow_badge = "[🚨 AGGRESSIVE DUMP]" if net_delta_sign < 0 else "[🛡️ PASSIVE DISTRIBUTION]"
+                flow_desc = "Aggressive market selling" if net_delta_sign < 0 else "Iceberg distribution into retail bids"
+            else:
+                flow_badge = "[⚖️ ROUTINE FLOW]"
+                flow_desc = "Balanced institutional repositioning"
+
+            if ret_short >= 58.0:
+                crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
+                trap_status = "TRAPPED_SHORT"
+            elif ret_long >= 58.0:
+                crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
+                trap_status = "TRAPPED_LONG"
+            else:
+                crowd_trap = "⚖️ BALANCED HERD"
+                trap_status = "BALANCED"
+
+            if top_pos_l >= 65.0 and ret_short >= 52.0:
+                bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
+            elif top_pos_s >= 65.0 and ret_long >= 52.0:
+                bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
+            elif top_pos_l >= 58.0:
+                bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
+            elif top_pos_s >= 58.0:
+                bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
+            else:
+                bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
+
+            p["whales_vs_retail"] = {
+                "feed_source": "BINANCE FUTURES",
+                "top_whales_account_pct": top_long,
+                "top_whales_account_short_pct": top_short,
+                "top_whales_position_pct": top_pos_l,
+                "top_whales_position_short_pct": top_pos_s,
+                "one_hour_shift_pct": shift_1h,
+                "flow_badge": flow_badge,
+                "flow_description": flow_desc,
+                "retail_account_pct": ret_long,
+                "retail_short_pct": ret_short,
+                "crowd_trap": crowd_trap,
+                "trap_status": trap_status,
+                "bottom_line": bottom_line,
+                "divergence": sm.get("bias", "BALANCED"),
+                "top_whales_long_pct": top_long,
+                "top_whales_short_pct": top_short,
+                "retail_long_pct": ret_long,
+                "summary": bottom_line
+            }
+
+    # 3. Open Interest MTF slicing (Card F - Decoupled from Card D and Card C)
+    oi_all = p.get("oi_all", {})
+    if oi_all and oi_tf in oi_all:
+        p["open_interest"] = oi_all[oi_tf]
+        oi_val = oi_all[oi_tf]
+        p["oi_delta_pct"] = float(oi_val.get("oi_delta_pct") or oi_val.get("oi_pct_delta_5m") or 0.0)
 
     # Ensure live adverse selection status is attached to MTF view
     p["adverse_selection"] = compute_adverse_selection_status(symbol=coin_name)
@@ -2559,6 +2576,9 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             ls_tf = query.get("ls_tf", ["5m"])[0].lower()
             if ls_tf not in ["5m", "15m", "1h", "4h"]:
                 ls_tf = "5m"
+            oi_tf = query.get("oi_tf", ["5m"])[0].lower()
+            if oi_tf not in ["5m", "15m", "1h", "4h"]:
+                oi_tf = "5m"
 
             coin, _ = clean_symbol(sym)
             now = time.time()
@@ -2573,7 +2593,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 age = now - cached_entry.get("timestamp", 0)
                 # If cache is valid (< 2.0s old) or recent, return immediately (< 2ms)
                 if age < 10.0:
-                    payload = adjust_timeframe_views(cached_entry["payload"], vol_tf, ls_tf)
+                    payload = adjust_timeframe_views(cached_entry["payload"], vol_tf, ls_tf, oi_tf)
                     self.send_json_response(200, payload)
                     return
 
@@ -2583,12 +2603,12 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 # Double check after acquiring lock
                 cached_entry = TELEMETRY_CACHE.get(coin)
                 if cached_entry and (time.time() - cached_entry.get("timestamp", 0)) < 4.0:
-                    payload = adjust_timeframe_views(cached_entry["payload"], vol_tf, ls_tf)
+                    payload = adjust_timeframe_views(cached_entry["payload"], vol_tf, ls_tf, oi_tf)
                     self.send_json_response(200, payload)
                     return
 
                 try:
-                    payload = build_telemetry_payload(coin, vol_tf=vol_tf, ls_tf=ls_tf, timeout=2.5)
+                    payload = build_telemetry_payload(coin, vol_tf=vol_tf, ls_tf=ls_tf, oi_tf=oi_tf, timeout=2.5)
                     self.send_json_response(200, payload)
                 except Exception as e:
                     import traceback
@@ -2650,7 +2670,7 @@ def run():
     print(f" • Host Binding:    {HOST}:{PORT} (Railway & Cloud Container Ready)")
     print(f" • Health Check:    http://{HOST}:{PORT}/health")
     print(f" • Local URL:       http://localhost:{PORT}")
-    print(f" • Live Telemetry:  /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m")
+    print(f" • Live Telemetry:  /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m&oi_tf=5m")
     print(f" • Adverse Markout: /api/adverse_status")
     print(f" • 1-Click Fill API:POST /api/trade_fill")
     print(f" • Alert Engine:    /api/alerts")

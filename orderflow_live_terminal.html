@@ -524,7 +524,6 @@ function switchLsTf(tf) {
   if (btn) btn.classList.add('pill-active');
   if (cachedLsAll[tf]) {
     renderLsCard(cachedLsAll[tf]);
-    if (typeof updateWhalesCard === 'function') updateWhalesCard(cachedLsAll[tf]);
   }
 }
 
@@ -2094,7 +2093,7 @@ function updateAirPocketBanner(airPockets, profile, price) {
 // ============================================================
 async function pollTelemetry() {
   try {
-    const url = '/api/telemetry?symbol=' + currentCoin + '&vol_tf=' + currentVolTf + '&ls_tf=' + currentLsTf;
+    const url = '/api/telemetry?symbol=' + currentCoin + '&vol_tf=' + currentVolTf + '&ls_tf=' + currentLsTf + '&oi_tf=' + currentOiTf;
     const resp = await fetch(url);
     if (!resp.ok) return;
     const d = await resp.json();

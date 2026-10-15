@@ -92,9 +92,9 @@ def run_tests():
         print(f"Recent Alerts count: {len(data['recent_alerts'])}")
         print(">>> TEST 1 (Core Telemetry, Radar & Market Mode) PASSED! <<<")
 
-        # Test 2: Multi-Timeframe Parameter Switching
-        print("\n--- TEST 2: GET /api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m ---")
-        url_telem_mtf = f"http://127.0.0.1:{PORT}/api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m"
+        # Test 2: Multi-Timeframe Parameter Switching & Decoupling
+        print("\n--- TEST 2: GET /api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m&oi_tf=1h ---")
+        url_telem_mtf = f"http://127.0.0.1:{PORT}/api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m&oi_tf=1h"
         req_mtf = urllib.request.Request(url_telem_mtf)
         with urllib.request.urlopen(req_mtf, timeout=10) as resp:
             data_mtf = json.loads(resp.read().decode("utf-8"))
@@ -102,7 +102,9 @@ def run_tests():
         assert data_mtf["volume_pressure"]["timeframe"] == "5m"
         assert data_mtf.get("ls_timeframe") == "15m", f"Expected ls_timeframe 15m, got {data_mtf.get('ls_timeframe')}"
         assert data_mtf["smart_money_mtf"]["timeframe"] == "15m"
-        print(">>> TEST 2 (MTF Parameters) PASSED! <<<")
+        assert data_mtf.get("oi_timeframe") == "1h", f"Expected oi_timeframe 1h, got {data_mtf.get('oi_timeframe')}"
+        assert "whales_vs_retail" in data_mtf, "Missing whales_vs_retail card payload"
+        print(">>> TEST 2 (MTF Parameters & Decoupling) PASSED! <<<")
 
         # Test 3: POST /api/chat - Intent: debate
         print("\n--- TEST 3: POST /api/chat (Intent: debate) ---")
