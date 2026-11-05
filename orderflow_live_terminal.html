@@ -1353,21 +1353,21 @@ function renderAlerts(alerts) {
   const reversed = [...filtered].reverse();
   reversed.forEach(a => {
     const row = document.createElement('div');
-    row.className = 'alert-row flex items-start gap-2.5 py-1.5 border-b border-[#18181b]';
+    row.className = 'alert-row flex items-start gap-2.5 py-1.5 px-2.5 my-1 rounded-md border border-[#3f3f46]/60 bg-[#121216]/90 shadow-sm';
     const typeColMap = { 
-      HAZARD: '#ff4d6d', 
-      ALARM: '#ff4d6d', 
-      EMERGENCY: '#ff3366',
-      TRADE: '#00e676',
-      ALERT: '#fbbf24', 
-      PROXIMITY: '#38bdf8', 
-      INFO: '#e2e8f0', 
-      CHAT: '#c084fc' 
+      HAZARD: '#ff6b8b', 
+      ALARM: '#ff6b8b', 
+      EMERGENCY: '#ff5277',
+      TRADE: '#39ff14',
+      ALERT: '#ffe066', 
+      PROXIMITY: '#00f5d4', 
+      INFO: '#ffffff', 
+      CHAT: '#d8b4fe' 
     };
-    const col = typeColMap[a.type] || '#e2e8f0';
-    row.innerHTML = '<span style="color:' + col + ';min-width:18px;font-size:15px" class="shrink-0 leading-none mt-0.5">' + (a.icon || '⚡') + '</span>'
-      + '<span class="text-xs font-mono font-bold text-gray-100 shrink-0 min-w-[76px]">' + (a.time || '') + '</span>'
-      + '<span class="flex-1 text-xs sm:text-[13px] leading-snug font-bold" style="color:' + col + '; text-shadow: 0 0 2px ' + col + '66;">' + a.text + '</span>';
+    const col = typeColMap[a.type] || '#ffffff';
+    row.innerHTML = '<span style="color:' + col + ';min-width:18px;font-size:16px;text-shadow:0 0 6px ' + col + '88;" class="shrink-0 leading-none mt-0.5">' + (a.icon || '⚡') + '</span>'
+      + '<span class="text-xs font-mono font-black text-white shrink-0 min-w-[76px] tracking-wide">' + (a.time || '') + '</span>'
+      + '<span class="flex-1 text-xs sm:text-[13.5px] leading-snug font-black tracking-wide" style="color:' + col + '; text-shadow: 0 0 4px ' + col + '77;">' + a.text + '</span>';
     if (a.type === 'HAZARD' || a.type === 'ALARM' || a.type === 'EMERGENCY') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
