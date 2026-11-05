@@ -701,15 +701,24 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     # Effort vs Result: High volume with zero displacement = 100% absorption
     absorption_idx = round(tot_vol / max(0.01, disp * 100), 1)
 
-    # Split trades into two chronological halves to measure Delta Acceleration (d²Δ/dt²)
+    # Split trades into two chronological halves to measure Delta Acceleration (d²Δ/dt²) & Tape Momentum
     half = len(trades_sorted) // 2
     older_half = trades_sorted[:half]
     recent_half = trades_sorted[half:]
 
-    delta_recent = sum(t["size"] for t in recent_half if t["side"] == "Buy") - sum(t["size"] for t in recent_half if t["side"] == "Sell")
-    delta_older = sum(t["size"] for t in older_half if t["side"] == "Buy") - sum(t["size"] for t in older_half if t["side"] == "Sell")
+    buy_recent = sum(t["size"] for t in recent_half if t["side"] == "Buy")
+    buy_older = sum(t["size"] for t in older_half if t["side"] == "Buy")
+    sell_recent = sum(t["size"] for t in recent_half if t["side"] == "Sell")
+    sell_older = sum(t["size"] for t in older_half if t["side"] == "Sell")
+
+    delta_recent = buy_recent - sell_recent
+    delta_older = buy_older - sell_older
 
     delta_accel = round(delta_recent - delta_older, 2)
+
+    # Independent two-way tape momentum (Buy Tape vs Sell Tape)
+    buy_tape_speed = "SPEEDING_UP" if buy_recent > (buy_older * 1.25) else ("SLOWING_DOWN" if buy_recent < (buy_older * 0.75) else "STEADY_FLOW")
+    sell_tape_speed = "SPEEDING_UP" if sell_recent > (sell_older * 1.25) else ("SLAMMING_BRAKES" if sell_recent < (sell_older * 0.75) else "STEADY_FLOW")
 
     # Delta Flip detection
     if delta_older < 0 and delta_recent > 0:
@@ -750,6 +759,8 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         "displacement_regime": disp_regime,
         "displacement_label": disp_label,
         "delta_acceleration": delta_accel,
+        "buy_tape_speed": buy_tape_speed,
+        "sell_tape_speed": sell_tape_speed,
         "trades_per_second": round(trades_per_sec, 1),
         "bubble_clustering": clustering,
         "recent_trades_count": len(trades_sorted)

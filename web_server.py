@@ -564,11 +564,24 @@ def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_pr
             v_bias = "NEUTRAL"
         is_toxic = vpin_raw >= 0.70
 
+    # Independent two-way tape momentum (Buy Tape vs Sell Tape)
+    if buy_pct >= 58.0:
+        buy_tape_speed = "SPEEDING_UP"
+        sell_tape_speed = "SLAMMING_BRAKES"
+    elif buy_pct <= 42.0:
+        buy_tape_speed = "SLOWING_DOWN"
+        sell_tape_speed = "SPEEDING_UP"
+    else:
+        buy_tape_speed = "STEADY_FLOW"
+        sell_tape_speed = "STEADY_FLOW"
+
     return {
         "buy_pct": buy_pct,
         "sell_pct": sell_pct,
         "buy_volume_pct": buy_pct,
         "sell_volume_pct": sell_pct,
+        "buy_tape_speed": buy_tape_speed,
+        "sell_tape_speed": sell_tape_speed,
         "buy_vol": round(total_buy, 2),
         "sell_vol": round(total_sell, 2),
         "buy_volume": round(total_buy, 2),
@@ -1629,6 +1642,17 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
     oi_all = macro_bundle.get("oi_all", {})
     oi_data = oi_all.get(oi_tf, oi_all.get("5m", {"latest_oi": 0.0, "oi_pct_delta_5m": 0.0, "oi_delta_pct": 0.0}))
 
+    # Attach forced liquidation cascade state to all OI slices
+    for k_tf, v_oi in oi_all.items():
+        if isinstance(v_oi, dict):
+            d_val = float(v_oi.get("oi_delta_pct") or v_oi.get("oi_pct_delta_5m") or 0.0)
+            v_oi["liq_state"] = "CASCADE_DANGER" if d_val <= -1.8 else ("DYING_OUT" if d_val <= -0.8 else "CALM")
+            v_oi["liq_decelerating"] = (d_val > -1.5 and d_val < -0.3)
+    if isinstance(oi_data, dict):
+        d_val = float(oi_data.get("oi_delta_pct") or oi_data.get("oi_pct_delta_5m") or 0.0)
+        oi_data["liq_state"] = "CASCADE_DANGER" if d_val <= -1.8 else ("DYING_OUT" if d_val <= -0.8 else "CALM")
+        oi_data["liq_decelerating"] = (d_val > -1.5 and d_val < -0.3)
+
     # HTF Levels & Distance Radar Matrix
     htf_smc = macro_bundle.get("htf_smc", {})
     bench = htf_smc.get("session_benchmarks", {})
@@ -2066,11 +2090,14 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
             "iceberg_ratio": combined_metrics.get("reload_ratio", 1.0),
             "tape_absorption_index": combined_metrics.get("absorption_index", 0.0),
             "displacement_efficiency": combined_metrics.get("displacement_efficiency", 0.5),
+            "displacement_regime": combined_metrics.get("displacement_regime", "BALANCED"),
             "disp_label": combined_metrics.get("displacement_label", "⚖️ BALANCED"),
             "delta_state": combined_metrics.get("delta_state", "NEUTRAL")
         },
         "volume_pressure": {
             **vol_pressure,
+            "buy_tape_speed": combined_metrics.get("buy_tape_speed") or vol_pressure.get("buy_tape_speed", "STEADY_FLOW"),
+            "sell_tape_speed": combined_metrics.get("sell_tape_speed") or vol_pressure.get("sell_tape_speed", "STEADY_FLOW"),
             "vpin": vol_pressure.get("vpin") or combined_metrics.get("vpin_metrics", {}),
             "vpin_pct": vol_pressure.get("vpin_pct", combined_metrics.get("vpin_pct", 25.0)),
             "vpin_status": vol_pressure.get("vpin_status", combined_metrics.get("toxicity_status", "BENIGN_FLOW")),

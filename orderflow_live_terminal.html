@@ -313,9 +313,15 @@
         </div>
       </div>
       <div id="vpDetail" class="text-xs text-gray-300 font-mono mt-1">—</div>
-      <div id="vpinBox" class="mt-2 pt-1.5 border-t border-[#18181b] flex items-center justify-between text-xs font-mono">
-        <span class="text-gray-400 font-bold flex items-center gap-1">⚡ VPIN TOXICITY:</span>
-        <span id="vpinBadge" class="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-emerald-400 border border-emerald-800">25.0% [BENIGN]</span>
+            <div id="tapeSpeedBox" class="mt-2 pt-1.5 border-t border-[#353842] flex flex-col gap-1 text-xs font-mono">
+        <div class="flex items-center justify-between">
+          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ BUY TAPE:</span>
+          <span id="buyTapeSpeed" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800/60">[STEADY FLOW]</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ SELL TAPE:</span>
+          <span id="sellTapeSpeed" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-300 border border-gray-700">[STEADY FLOW]</span>
+        </div>
       </div>
     </div>
 
@@ -459,6 +465,10 @@
         </div>
       </div>
       <div id="oiNotional" class="text-xs text-gray-400 font-mono mt-1">Current OI: —</div>
+      <div id="liqCascadeBox" class="mt-2 pt-1.5 border-t border-[#353842] flex items-center justify-between text-xs font-mono">
+        <span class="text-gray-300 font-bold flex items-center gap-1">🛑 FORCED LIQUIDATIONS:</span>
+        <span id="liqCascadeBadge" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800">[CALM / NO CASCADE]</span>
+      </div>
     </div>
   </div>
 
@@ -471,9 +481,9 @@
         <span class="text-xs text-gray-400 font-semibold">• High-Threat Wall &amp; Liquidity Proximity</span>
       </div>
       <div class="flex items-center gap-3 text-xs font-mono">
-        <span class="flex items-center gap-1.5 text-[#00e676] font-bold"><span class="w-2 h-2 rounded-full bg-[#00e676]"></span> SAFE BUFFER (&gt;2.5%)</span>
-        <span class="flex items-center gap-1.5 text-[#f59e0b] font-bold"><span class="w-2 h-2 rounded-full bg-[#f59e0b]"></span> APPROACHING (0.8-2.5%)</span>
-        <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744]"></span> 🚨 AT LEVEL / TEST (&lt;0.5%)</span>
+        <span class="flex items-center gap-1.5 text-[#00e676] font-bold"><span class="w-2 h-2 rounded-full bg-[#00e676]"></span> 🟢 SAFE BUFFER (Far away)</span>
+        <span class="flex items-center gap-1.5 text-[#f59e0b] font-bold"><span class="w-2 h-2 rounded-full bg-[#f59e0b]"></span> 🟡 APPROACHING (2-3 candles away)</span>
+        <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744]"></span> 🔴 STRIKING DISTANCE (&lt;1 candle away)</span>
       </div>
     </div>
     <!-- Air Pocket (Vacuum) Squeeze Runway Banner -->
@@ -1011,34 +1021,42 @@ function renderVolCard(vp) {
   const sv = (vp.sell_pct !== undefined) ? Number(vp.sell_pct) : ((vp.sell_volume_pct !== undefined) ? Number(vp.sell_volume_pct) : (100 - bp));
   document.getElementById('vpDetail').textContent = 'Buy vol: ' + Math.round(bp) + '% | Sell vol: ' + Math.round(sv) + '%';
 
-  // VPIN Toxicity Meter
-  const vpin = vp.vpin || {};
-  const vpinPct = (vp.vpin_pct !== undefined) ? vp.vpin_pct : (vpin.vpin_pct !== undefined ? vpin.vpin_pct : 25.0);
-  const vpinStatus = vp.vpin_status || vpin.toxicity_status || 'BENIGN_FLOW';
-  const isToxic = vp.is_toxic !== undefined ? vp.is_toxic : (vpin.is_toxic !== undefined ? vpin.is_toxic : (vpinPct >= 70.0));
-  let vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
-  let label = 'CALM / NORMAL (Safe)';
-  if (vpinStatus === 'TOXIC_BUY_RUNAWAY') {
-    label = 'BUY SURGE (Chase)';
-    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-  } else if (vpinStatus === 'TOXIC_SELL_CASCADE') {
-    label = 'DUMP CASCADE (Danger)';
-    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-  } else if (vpinStatus === 'HIGH_TOXICITY_CHURN' || isToxic) {
-    label = 'CHOPPY TRAPS';
-    vpinBg = 'bg-rose-950 text-rose-400 border-rose-800 alarm-pulse';
-  } else if (vpinStatus === 'MODERATE_FLOW' || vpinPct >= 40.0) {
-    label = 'ACTIVE TRADING';
-    vpinBg = 'bg-amber-950 text-amber-400 border-amber-800';
-  } else {
-    label = 'CALM / NORMAL (Safe)';
-    vpinBg = 'bg-emerald-950 text-emerald-400 border-emerald-800';
+    // Two-way Tape Velocity (Independent Buy Tape vs Sell Tape)
+  const buyEl = document.getElementById('buyTapeSpeed');
+  const sellEl = document.getElementById('sellTapeSpeed');
+  
+  const rawBuySpeed = (vp.buy_tape_speed || vp.buy_speed || '').toUpperCase();
+  const rawSellSpeed = (vp.sell_tape_speed || vp.sell_speed || '').toUpperCase();
+
+  let buyText = '[STEADY FLOW]';
+  let buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800/60';
+
+  if (rawBuySpeed.includes('SPEED') || rawBuySpeed.includes('ACCEL') || bp >= 58.0) {
+    buyText = '[⚡ SPEEDING UP]';
+    buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+  } else if (rawBuySpeed.includes('SLOW') || rawBuySpeed.includes('DECEL') || bp <= 42.0) {
+    buyText = '[📉 SLOWING DOWN]';
+    buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-400 border border-gray-700';
   }
 
-  const vpinBadge = document.getElementById('vpinBadge');
-  if (vpinBadge) {
-    vpinBadge.textContent = `${vpinPct.toFixed(1)}% [${label}]`;
-    vpinBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black border ${vpinBg}`;
+  let sellText = '[STEADY FLOW]';
+  let sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-300 border border-gray-700';
+
+  if (rawSellSpeed.includes('SPEED') || rawSellSpeed.includes('ACCEL') || bp <= 42.0) {
+    sellText = '[⚡ SPEEDING UP]';
+    sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+  } else if (rawSellSpeed.includes('BRAKE') || rawSellSpeed.includes('SLOW') || rawSellSpeed.includes('DECEL') || bp >= 58.0) {
+    sellText = '[🛑 SLAMMING BRAKES]';
+    sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-700';
+  }
+
+  if (buyEl) {
+    buyEl.textContent = buyText;
+    buyEl.className = buyClass;
+  }
+  if (sellEl) {
+    sellEl.textContent = sellText;
+    sellEl.className = sellClass;
   }
 }
 
@@ -1316,6 +1334,22 @@ function renderOiCard(oi, tf) {
   if (notionalEl) {
     notionalEl.textContent = 'Current OI: ' + (cur > 1e9 ? (cur/1e9).toFixed(2)+'B' : cur > 1e6 ? (cur/1e6).toFixed(1)+'M' : cur.toFixed(0)) + ' (' + tf + ' window)';
   }
+
+  // Forced Liquidation Status
+  const liqEl = document.getElementById('liqCascadeBadge');
+  if (liqEl) {
+    const liqState = (oi.liq_state || oi.liquidation_state || '').toUpperCase();
+    if (liqState.includes('DYING_OUT') || (delta <= -0.8 && oi.liq_decelerating)) {
+      liqEl.textContent = '[🛑 DYING OUT - BOUNCE LOADING]';
+      liqEl.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-700';
+    } else if (liqState.includes('CASCADE') || delta <= -1.8) {
+      liqEl.textContent = '[🚨 RIPPING THROUGH - DANGER]';
+      liqEl.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+    } else {
+      liqEl.textContent = '[CALM / NO CASCADE]';
+      liqEl.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800/60';
+    }
+  }
 }
 </script>
 
@@ -1452,32 +1486,29 @@ function renderRadar(matrix) {
 
     let fillPct, barColor, threatLabel, isAlarm = false, statusBadgeClass = '';
 
-    if (absDist < 0.5) {
-      // Distance < 0.5%: High Threat / Wall Test (bar fills 85-100%, HOT RED #ff1744 with alarm-pulse)
+        if (absDist < 0.5) {
+      // Distance < 0.5%: Striking Distance / Less than 1 min candle away
       fillPct = Math.min(100, Math.round(85 + ((0.5 - absDist) / 0.5) * 15));
       barColor = '#ff1744';
-      threatLabel = '🚨 AT LEVEL / TEST';
+      threatLabel = '🔴 STRIKING DISTANCE (<1 candle)';
       isAlarm = true;
       statusBadgeClass = 'bg-[#ff1744]/20 text-[#ff1744] border border-[#ff1744]/50';
     } else if (absDist <= 2.5) {
       if (absDist < 0.8) {
-        // High proximity bridge zone
         fillPct = Math.round(70 + ((0.8 - absDist) / 0.3) * 15);
         barColor = '#f97316';
-        threatLabel = 'APPROACHING';
+        threatLabel = '🟡 APPROACHING (2-3 candles)';
         statusBadgeClass = 'bg-[#f97316]/20 text-[#fb923c] border border-[#f97316]/40';
       } else {
-        // Distance 0.8% - 2.5%: Moderate Threat (bar fills 40-70%, amber/orange #f59e0b)
         fillPct = Math.round(40 + ((2.5 - absDist) / 1.7) * 30);
         barColor = '#f59e0b';
-        threatLabel = 'APPROACHING';
+        threatLabel = '🟡 APPROACHING (2-3 candles)';
         statusBadgeClass = 'bg-[#f59e0b]/20 text-[#f59e0b] border border-[#f59e0b]/40';
       }
     } else {
-      // Distance > 2.5%: Low Threat (bar at 0-20% on left, calm neon green #00e676)
       fillPct = Math.max(5, Math.round(20 - Math.min(15, (absDist - 2.5) * 3)));
       barColor = '#00e676';
-      threatLabel = 'SAFE BUFFER';
+      threatLabel = '🟢 SAFE BUFFER (Far away)';
       statusBadgeClass = 'bg-[#00e676]/15 text-[#00e676] border border-[#00e676]/30';
     }
 
@@ -1844,27 +1875,35 @@ function updateOrderbookCard(ob) {
     askAgeEl.className = `text-[9px] font-bold px-1 py-0.5 rounded ${isReal ? 'bg-rose-950 text-rose-400 border border-rose-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}`;
   }
 
-  // Iceberg Tag
+    // Whale Reload (Iceberg) Tag
   const iceEl = document.getElementById('obIcebergTag');
   if (iceEl) {
     if (ob.iceberg_detected) {
       iceEl.classList.remove('hidden');
       const side = (ob.iceberg_side || 'BID').replace('_ICEBERG', '');
-      iceEl.textContent = `🧊 ICEBERG: ${ob.iceberg_ratio || 3.5}x (${side})`;
+      iceEl.textContent = `🧱 WHALE RELOADING: ${ob.iceberg_ratio || 3.5}x (${side})`;
+      iceEl.className = 'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-[#00e676] border border-emerald-600';
     } else {
       iceEl.classList.add('hidden');
     }
   }
 
-  // Absorption & Bookmap Displacement Tag
+  // Wall Defense & Absorption Status
   const absEl = document.getElementById('obAbsorptionTag');
   if (absEl) {
-    if (ob.disp_label) {
-      absEl.textContent = ob.disp_label;
+    const dispRegime = (ob.displacement_regime || ob.disp_regime || '').toUpperCase();
+    const absIdx = Number(ob.tape_absorption_index || 0);
+    const skew = Number(ob.skew_ratio || 1.0);
+
+    if (ob.iceberg_detected || dispRegime.includes('WALL_HOLDING') || absIdx >= 1.5 || (skew > 1.3 && absIdx >= 1.0)) {
+      absEl.textContent = 'WALL: [🧱 HOLDING FIRM - RELOADING]';
+      absEl.className = 'text-[11px] font-mono font-black text-[#00e676]';
+    } else if (dispRegime.includes('AIR_POCKET') || skew < 0.7) {
+      absEl.textContent = 'WALL: [⚠️ WEAKENING - PULLING SIZE]';
+      absEl.className = 'text-[11px] font-mono font-black text-rose-400';
     } else {
-      const absIdx = ob.tape_absorption_index || 0;
-      const dState = ob.delta_state || 'NEUTRAL';
-      absEl.textContent = `🧲 ABSORPTION: ${absIdx} (${dState})`;
+      absEl.textContent = 'WALL: [🛡️ STABLE DEPTH]';
+      absEl.className = 'text-[11px] font-mono font-bold text-[#00e5ff]';
     }
   }
 }
