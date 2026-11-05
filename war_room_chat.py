@@ -15,7 +15,9 @@ parent_dir = os.path.dirname(current_dir)
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
-from scripts.war_room_debate import run_war_room_debate, print_debate_card
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
+from war_room_debate import run_war_room_debate, print_debate_card
 from scripts.telemetry_cli import generate_telemetry, format_cockpit_card
 
 # ANSI Colors

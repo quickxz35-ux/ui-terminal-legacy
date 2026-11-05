@@ -19,9 +19,9 @@ from typing import Dict, Any
 # Ensure engine package is in python path
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 POSSIBLE_ENGINE_DIRS = [
+    CURRENT_DIR,
     r"C:\Users\gssjr\.gemini\config\skills\crypto-trading-orderbook-orderflow-analysis-position-entry",
     os.path.join(CURRENT_DIR, "..", "crypto-trading-orderbook-orderflow-analysis-position-entry"),
-    CURRENT_DIR
 ]
 
 for edir in POSSIBLE_ENGINE_DIRS:

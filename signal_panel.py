@@ -72,19 +72,33 @@ if __name__ == "__main__":
     # This block allows you to see the panel immediately
     panel = SignalPanel()
     
-    # Simulate signals
-    def mock_signals():
-        import random
-        msgs = [
-            "ABSORPTION at $76,500 (Bid Wall)",
-            "BASIS Z-SCORE Extreme (2.85)",
-            "REVERSAL_CONFIRMED (Bullish)",
-            "DRIFT_STALL (Leader Disconnect)",
-            "VOLATILITY_BREAKOUT Detected"
-        ]
-        panel.add_signal(random.choice(msgs))
-        panel.root.after(3000, mock_signals) # Add one every 3 seconds
+    # Live telemetry polling with mock fallback
+    last_event_text = [None]
+    def poll_signals():
+        import urllib.request, json
+        try:
+            req = urllib.request.Request("http://127.0.0.1:8765/api/telemetry?symbol=" + panel.symbol, headers={'User-Agent': 'SignalPanel'})
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+                alerts = data.get("alerts", [])
+                if alerts:
+                    latest = alerts[0].get("text", "")
+                    if latest and latest != last_event_text[0]:
+                        last_event_text[0] = latest
+                        panel.add_signal(latest, urgency="high" if "ALARM" in latest else "normal")
+        except Exception:
+            # Fallback mock demo if server is offline
+            import random
+            msgs = [
+                "ABSORPTION at Bid Wall (Defended)",
+                "VPIN Benign (Orderflow Balanced)",
+                "REVERSAL_CONFIRMED (Bullish Exhaustion)",
+                "DRIFT_STALL (Lead-Lag Divergence)",
+                "VOLATILITY_EXPANSION Detected"
+            ]
+            panel.add_signal(random.choice(msgs))
+        panel.root.after(2500, poll_signals)
 
-    panel.root.after(1000, mock_signals)
+    panel.root.after(1000, poll_signals)
     print("Signal Panel is running. It will appear on your taskbar/screen.")
     panel.run()
