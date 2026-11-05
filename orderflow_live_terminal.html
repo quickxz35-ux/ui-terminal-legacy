@@ -1355,19 +1355,19 @@ function renderAlerts(alerts) {
     const row = document.createElement('div');
     row.className = 'alert-row flex items-start gap-2.5 py-1.5 border-b border-[#18181b]';
     const typeColMap = { 
-      HAZARD: '#ff1744', 
-      ALARM: '#ff1744', 
-      EMERGENCY: '#ff1744',
+      HAZARD: '#ff4d6d', 
+      ALARM: '#ff4d6d', 
+      EMERGENCY: '#ff3366',
       TRADE: '#00e676',
-      ALERT: '#f59e0b', 
-      PROXIMITY: '#00e5ff', 
-      INFO: '#a1a1aa', 
-      CHAT: '#a855f7' 
+      ALERT: '#fbbf24', 
+      PROXIMITY: '#38bdf8', 
+      INFO: '#e2e8f0', 
+      CHAT: '#c084fc' 
     };
-    const col = typeColMap[a.type] || '#a1a1aa';
-    row.innerHTML = '<span style="color:' + col + ';min-width:16px;font-size:14px" class="shrink-0 leading-none mt-0.5">' + (a.icon || '•') + '</span>'
-      + '<span class="text-xs font-mono text-gray-400 shrink-0 min-w-[72px]">' + (a.time || '') + '</span>'
-      + '<span class="flex-1 text-xs sm:text-[13px] leading-snug font-medium" style="color:' + col + '">' + a.text + '</span>';
+    const col = typeColMap[a.type] || '#e2e8f0';
+    row.innerHTML = '<span style="color:' + col + ';min-width:18px;font-size:15px" class="shrink-0 leading-none mt-0.5">' + (a.icon || '⚡') + '</span>'
+      + '<span class="text-xs font-mono font-bold text-gray-100 shrink-0 min-w-[76px]">' + (a.time || '') + '</span>'
+      + '<span class="flex-1 text-xs sm:text-[13px] leading-snug font-bold" style="color:' + col + '; text-shadow: 0 0 2px ' + col + '66;">' + a.text + '</span>';
     if (a.type === 'HAZARD' || a.type === 'ALARM' || a.type === 'EMERGENCY') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
@@ -1750,7 +1750,7 @@ function renderGameplan(gp) {
         <!-- Target Card -->
         <div class="bg-[#000000] border border-[#5b6270] rounded-lg px-3 py-2 flex flex-col justify-between">
           <div class="text-[11px] text-[#00e5ff] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1">
-            <span>🎯 ${direction === 'LONG' ? 'Upside Target' : (direction === 'SHORT' ? 'Downside Target' : 'Next Magnet Level')}</span>
+            <span>🎯 ${direction === 'LONG' ? 'Upside POI Target' : (direction === 'SHORT' ? 'Downside POI Target' : 'Next Market POI')}</span>
           </div>
           <div class="text-xs sm:text-sm font-black text-white font-mono truncate">${targetName}</div>
           <div class="text-xs sm:text-[13px] font-bold font-mono text-[#00e5ff] mt-0.5">
