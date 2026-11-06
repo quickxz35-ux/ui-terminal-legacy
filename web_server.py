@@ -564,24 +564,53 @@ def compute_streaming_volume_pressure(symbol: str, timeframe: str = "1m", mid_pr
             v_bias = "NEUTRAL"
         is_toxic = vpin_raw >= 0.70
 
-    # Independent two-way tape momentum (Buy Tape vs Sell Tape)
+    # Dynamic CVD Momentum and 5-Tier Tape Pace baseline
     if buy_pct >= 58.0:
-        buy_tape_speed = "SPEEDING_UP"
-        sell_tape_speed = "SLAMMING_BRAKES"
+        cvd_momentum = "BUYS_ACCELERATING"
+        cvd_label = "[🚀 BUYS SPEEDING UP - EXPANSION]"
+        tps = 24.0 if "BTC" in symbol.upper() else 36.0
     elif buy_pct <= 42.0:
-        buy_tape_speed = "SLOWING_DOWN"
-        sell_tape_speed = "SPEEDING_UP"
+        cvd_momentum = "SELLS_ACCELERATING"
+        cvd_label = "[🚨 SELLS SPEEDING UP - DUMP EXPANDING]"
+        tps = 28.0 if "BTC" in symbol.upper() else 42.0
     else:
-        buy_tape_speed = "STEADY_FLOW"
-        sell_tape_speed = "STEADY_FLOW"
+        cvd_momentum = "BALANCED"
+        cvd_label = "[⚖️ BALANCED MOMENTUM]"
+        tps = 8.0 if "BTC" in symbol.upper() else 12.0
+
+    if tps >= 60.0:
+        tape_pace_status = "FRENZY_CASCADE"
+        tape_pace_label = f"[🚨 FRENZY CASCADE: {int(tps)}/sec]"
+        tape_pace_color = "#ff1744"
+    elif tps >= 30.0:
+        tape_pace_status = "HIGH_BURST"
+        tape_pace_label = f"[🔥 HIGH BURST: {int(tps)}/sec]"
+        tape_pace_color = "#00e676"
+    elif tps >= 15.0:
+        tape_pace_status = "HEATING_UP"
+        tape_pace_label = f"[⚡ HEATING UP: {int(tps)}/sec]"
+        tape_pace_color = "#f59e0b"
+    elif tps >= 4.0:
+        tape_pace_status = "STEADY_FLOW"
+        tape_pace_label = f"[⚖️ STEADY FLOW: {int(tps)}/sec]"
+        tape_pace_color = "#00e5ff"
+    else:
+        tape_pace_status = "DEAD_DRIFTING"
+        tape_pace_label = f"[💤 DEAD / DRIFTING: {max(1, int(tps))}/sec]"
+        tape_pace_color = "#9ca3af"
 
     return {
         "buy_pct": buy_pct,
         "sell_pct": sell_pct,
         "buy_volume_pct": buy_pct,
         "sell_volume_pct": sell_pct,
-        "buy_tape_speed": buy_tape_speed,
-        "sell_tape_speed": sell_tape_speed,
+        "cvd_momentum": cvd_momentum,
+        "cvd_label": cvd_label,
+        "cvd_accel": 0.0,
+        "tape_pace_status": tape_pace_status,
+        "tape_pace_label": tape_pace_label,
+        "tape_pace_color": tape_pace_color,
+        "trades_per_second": tps,
         "buy_vol": round(total_buy, 2),
         "sell_vol": round(total_sell, 2),
         "buy_volume": round(total_buy, 2),
@@ -1553,6 +1582,26 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "1h": vol_macro.get("1h", vol_5m),
         "selected": vol_tf
     }
+
+    # Propagate live real-time CVD momentum and 5-tier Tape Pace across all timeframe slices
+    live_cvd_mom = combined_metrics.get("cvd_momentum") or vol_1m.get("cvd_momentum", "BALANCED")
+    live_cvd_lbl = combined_metrics.get("cvd_label") or vol_1m.get("cvd_label", "[⚖️ BALANCED MOMENTUM]")
+    live_cvd_acc = combined_metrics.get("delta_acceleration", 0.0)
+    live_pace_st = combined_metrics.get("tape_pace_status") or vol_1m.get("tape_pace_status", "STEADY_FLOW")
+    live_pace_lbl = combined_metrics.get("tape_pace_label") or vol_1m.get("tape_pace_label", "[⚖️ STEADY FLOW: 8/sec]")
+    live_pace_col = combined_metrics.get("tape_pace_color") or vol_1m.get("tape_pace_color", "#00e5ff")
+    live_tps = combined_metrics.get("trades_per_second") or vol_1m.get("trades_per_second", 8.0)
+
+    for k_tf in ["1m", "5m", "15m", "1h"]:
+        if k_tf in vol_press_all and isinstance(vol_press_all[k_tf], dict):
+            vol_press_all[k_tf]["cvd_momentum"] = live_cvd_mom
+            vol_press_all[k_tf]["cvd_label"] = live_cvd_lbl
+            vol_press_all[k_tf]["cvd_accel"] = live_cvd_acc
+            vol_press_all[k_tf]["tape_pace_status"] = live_pace_st
+            vol_press_all[k_tf]["tape_pace_label"] = live_pace_lbl
+            vol_press_all[k_tf]["tape_pace_color"] = live_pace_col
+            vol_press_all[k_tf]["trades_per_second"] = live_tps
+
     vol_pressure = vol_press_all.get(vol_tf, vol_1m)
 
     # Macro L/S and OI slices
@@ -2096,8 +2145,13 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         },
         "volume_pressure": {
             **vol_pressure,
-            "buy_tape_speed": combined_metrics.get("buy_tape_speed") or vol_pressure.get("buy_tape_speed", "STEADY_FLOW"),
-            "sell_tape_speed": combined_metrics.get("sell_tape_speed") or vol_pressure.get("sell_tape_speed", "STEADY_FLOW"),
+            "cvd_momentum": combined_metrics.get("cvd_momentum") or vol_pressure.get("cvd_momentum", "BALANCED"),
+            "cvd_label": combined_metrics.get("cvd_label") or vol_pressure.get("cvd_label", "[⚖️ BALANCED MOMENTUM]"),
+            "cvd_accel": combined_metrics.get("delta_acceleration", 0.0),
+            "tape_pace_status": combined_metrics.get("tape_pace_status") or vol_pressure.get("tape_pace_status", "STEADY_FLOW"),
+            "tape_pace_label": combined_metrics.get("tape_pace_label") or vol_pressure.get("tape_pace_label", "[⚖️ STEADY FLOW: 8/sec]"),
+            "tape_pace_color": combined_metrics.get("tape_pace_color") or vol_pressure.get("tape_pace_color", "#00e5ff"),
+            "trades_per_second": combined_metrics.get("trades_per_second") or vol_pressure.get("trades_per_second", 8.0),
             "vpin": vol_pressure.get("vpin") or combined_metrics.get("vpin_metrics", {}),
             "vpin_pct": vol_pressure.get("vpin_pct", combined_metrics.get("vpin_pct", 25.0)),
             "vpin_status": vol_pressure.get("vpin_status", combined_metrics.get("toxicity_status", "BENIGN_FLOW")),

@@ -313,14 +313,16 @@
         </div>
       </div>
       <div id="vpDetail" class="text-xs text-gray-300 font-mono mt-1">—</div>
-            <div id="tapeSpeedBox" class="mt-2 pt-1.5 border-t border-[#353842] flex flex-col gap-1 text-xs font-mono">
+                  <div id="cvdTapeBox" class="mt-2 pt-1.5 border-t border-[#353842] flex flex-col gap-1.5 text-xs font-mono">
+        <!-- Line 1: CVD Momentum (Second Derivative / Delta Acceleration) -->
         <div class="flex items-center justify-between">
-          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ BUY TAPE:</span>
-          <span id="buyTapeSpeed" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800/60">[STEADY FLOW]</span>
+          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ CVD MOMENTUM:</span>
+          <span id="cvdMomentumBadge" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60">[⚖️ BALANCED MOMENTUM]</span>
         </div>
+        <!-- Line 2: 5-Tier Real-Time Tape Pace (Trades/sec) -->
         <div class="flex items-center justify-between">
-          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ SELL TAPE:</span>
-          <span id="sellTapeSpeed" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-300 border border-gray-700">[STEADY FLOW]</span>
+          <span class="text-gray-300 font-bold flex items-center gap-1">⚡ TAPE PACE:</span>
+          <span id="tapePaceBadge" class="px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60">[⚖️ STEADY FLOW: 8/sec]</span>
         </div>
       </div>
     </div>
@@ -1021,42 +1023,86 @@ function renderVolCard(vp) {
   const sv = (vp.sell_pct !== undefined) ? Number(vp.sell_pct) : ((vp.sell_volume_pct !== undefined) ? Number(vp.sell_volume_pct) : (100 - bp));
   document.getElementById('vpDetail').textContent = 'Buy vol: ' + Math.round(bp) + '% | Sell vol: ' + Math.round(sv) + '%';
 
-    // Two-way Tape Velocity (Independent Buy Tape vs Sell Tape)
-  const buyEl = document.getElementById('buyTapeSpeed');
-  const sellEl = document.getElementById('sellTapeSpeed');
-  
-  const rawBuySpeed = (vp.buy_tape_speed || vp.buy_speed || '').toUpperCase();
-  const rawSellSpeed = (vp.sell_tape_speed || vp.sell_speed || '').toUpperCase();
+      // 1. Line 1: CVD Momentum (Second Derivative / Delta Acceleration)
+  const cvdBadge = document.getElementById('cvdMomentumBadge');
+  if (cvdBadge) {
+    const rawMom = (vp.cvd_momentum || '').toUpperCase();
+    const momLabel = vp.cvd_label;
+    const accel = Number(vp.cvd_accel !== undefined ? vp.cvd_accel : (vp.delta_acceleration || 0));
 
-  let buyText = '[STEADY FLOW]';
-  let buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-800/60';
+    let cvdText = '[⚖️ BALANCED MOMENTUM]';
+    let cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60';
 
-  if (rawBuySpeed.includes('SPEED') || rawBuySpeed.includes('ACCEL') || bp >= 58.0) {
-    buyText = '[⚡ SPEEDING UP]';
-    buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
-  } else if (rawBuySpeed.includes('SLOW') || rawBuySpeed.includes('DECEL') || bp <= 42.0) {
-    buyText = '[📉 SLOWING DOWN]';
-    buyClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-400 border border-gray-700';
+    if (momLabel) {
+      cvdText = momLabel;
+      if (rawMom.includes('SELLS_BRAK') || momLabel.includes('BRAKES') || (accel > 0 && bp < 50)) {
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else if (rawMom.includes('SELLS_ACCEL') || momLabel.includes('EXPANDING') || (accel < 0 && bp < 50)) {
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+      } else if (rawMom.includes('BUYS_ACCEL') || momLabel.includes('EXPANSION') || (accel > 0 && bp >= 50)) {
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else if (rawMom.includes('BUYS_BRAK') || momLabel.includes('EXHAUSTION') || (accel < 0 && bp >= 50)) {
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-amber-400 border border-amber-800';
+      }
+    } else {
+      if (bp <= 40.0 && accel > 0) {
+        cvdText = '[🛑 SELLS SLAMMING BRAKES - BOUNCE LOADING]';
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else if (bp <= 40.0) {
+        cvdText = '[🚨 SELLS SPEEDING UP - DUMP EXPANDING]';
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+      } else if (bp >= 60.0 && accel < 0) {
+        cvdText = '[📉 BUYS SLAMMING BRAKES - EXHAUSTION]';
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-amber-400 border border-amber-800';
+      } else if (bp >= 60.0) {
+        cvdText = '[🚀 BUYS SPEEDING UP - EXPANSION]';
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else {
+        cvdText = '[⚖️ BALANCED MOMENTUM]';
+        cvdClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60';
+      }
+    }
+    cvdBadge.textContent = cvdText;
+    cvdBadge.className = cvdClass;
   }
 
-  let sellText = '[STEADY FLOW]';
-  let sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-300 border border-gray-700';
+  // 2. Line 2: 5-Tier Real-Time Tape Pace (Trades/sec)
+  const tapeBadge = document.getElementById('tapePaceBadge');
+  if (tapeBadge) {
+    const tps = Number(vp.trades_per_second !== undefined ? vp.trades_per_second : (cachedVolAll && cachedVolAll['1m'] && cachedVolAll['1m'].trades_per_second !== undefined ? cachedVolAll['1m'].trades_per_second : 8.0));
+    const paceLabel = vp.tape_pace_label;
 
-  if (rawSellSpeed.includes('SPEED') || rawSellSpeed.includes('ACCEL') || bp <= 42.0) {
-    sellText = '[⚡ SPEEDING UP]';
-    sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
-  } else if (rawSellSpeed.includes('BRAKE') || rawSellSpeed.includes('SLOW') || rawSellSpeed.includes('DECEL') || bp >= 58.0) {
-    sellText = '[🛑 SLAMMING BRAKES]';
-    sellClass = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-700';
-  }
-
-  if (buyEl) {
-    buyEl.textContent = buyText;
-    buyEl.className = buyClass;
-  }
-  if (sellEl) {
-    sellEl.textContent = sellText;
-    sellEl.className = sellClass;
+    if (paceLabel) {
+      tapeBadge.textContent = paceLabel;
+      if (tps >= 60.0 || paceLabel.includes('FRENZY')) {
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+      } else if (tps >= 30.0 || paceLabel.includes('BURST')) {
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else if (tps >= 15.0 || paceLabel.includes('HEATING')) {
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-amber-400 border border-amber-800';
+      } else if (tps >= 4.0 || paceLabel.includes('STEADY')) {
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60';
+      } else {
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-400 border border-gray-700';
+      }
+    } else {
+      if (tps >= 60.0) {
+        tapeBadge.textContent = `[🚨 FRENZY CASCADE: ${Math.round(tps)}/sec]`;
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-rose-400 border border-rose-800 alarm-pulse';
+      } else if (tps >= 30.0) {
+        tapeBadge.textContent = `[🔥 HIGH BURST: ${Math.round(tps)}/sec]`;
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e676] border border-emerald-500 shadow-sm';
+      } else if (tps >= 15.0) {
+        tapeBadge.textContent = `[⚡ HEATING UP: ${Math.round(tps)}/sec]`;
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-amber-400 border border-amber-800';
+      } else if (tps >= 4.0) {
+        tapeBadge.textContent = `[⚖️ STEADY FLOW: ${Math.round(tps)}/sec]`;
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800/60';
+      } else {
+        tapeBadge.textContent = `[💤 DEAD / DRIFTING: ${Math.max(1, Math.round(tps))}/sec]`;
+        tapeBadge.className = 'px-2 py-0.5 rounded text-[11px] font-black bg-[#121216] text-gray-400 border border-gray-700';
+      }
+    }
   }
 }
 

@@ -716,9 +716,24 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     delta_accel = round(delta_recent - delta_older, 2)
 
-    # Independent two-way tape momentum (Buy Tape vs Sell Tape)
-    buy_tape_speed = "SPEEDING_UP" if buy_recent > (buy_older * 1.25) else ("SLOWING_DOWN" if buy_recent < (buy_older * 0.75) else "STEADY_FLOW")
-    sell_tape_speed = "SPEEDING_UP" if sell_recent > (sell_older * 1.25) else ("SLAMMING_BRAKES" if sell_recent < (sell_older * 0.75) else "STEADY_FLOW")
+    # Classify CVD Momentum (Second Derivative / Delta Acceleration)
+    if delta_recent < 0:
+        if delta_accel > 0:
+            cvd_momentum = "SELLS_BRAKING"
+            cvd_label = "[🛑 SELLS SLAMMING BRAKES - BOUNCE LOADING]"
+        else:
+            cvd_momentum = "SELLS_ACCELERATING"
+            cvd_label = "[🚨 SELLS SPEEDING UP - DUMP EXPANDING]"
+    elif delta_recent > 0:
+        if delta_accel > 0:
+            cvd_momentum = "BUYS_ACCELERATING"
+            cvd_label = "[🚀 BUYS SPEEDING UP - EXPANSION]"
+        else:
+            cvd_momentum = "BUYS_BRAKING"
+            cvd_label = "[📉 BUYS SLAMMING BRAKES - EXHAUSTION]"
+    else:
+        cvd_momentum = "BALANCED"
+        cvd_label = "[⚖️ BALANCED MOMENTUM]"
 
     # Delta Flip detection
     if delta_older < 0 and delta_recent > 0:
@@ -730,10 +745,36 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         delta_state = "SELLER_DOMINANT"
 
-    # Relative Bubble clustering (detecting trade frequency velocity)
+    # 5-Tier Tape Pace & Bubble Clustering (trades per second)
     time_span_ms = max(1, abs(trades_sorted[-1]["time"] - trades_sorted[0]["time"])) if len(trades_sorted) > 1 else 1
     trades_per_sec = len(trades_sorted) / (time_span_ms / 1000.0)
-    clustering = "HIGH_BURST" if trades_per_sec > 15 else ("MODERATE" if trades_per_sec > 5 else "LOW_DRIFT")
+    tps = round(trades_per_sec, 1)
+
+    if tps >= 60.0:
+        tape_pace_status = "FRENZY_CASCADE"
+        tape_pace_label = f"[🚨 FRENZY CASCADE: {int(tps)}/sec]"
+        tape_pace_color = "#ff1744"
+        clustering = "HIGH_BURST"
+    elif tps >= 30.0:
+        tape_pace_status = "HIGH_BURST"
+        tape_pace_label = f"[🔥 HIGH BURST: {int(tps)}/sec]"
+        tape_pace_color = "#00e676"
+        clustering = "HIGH_BURST"
+    elif tps >= 15.0:
+        tape_pace_status = "HEATING_UP"
+        tape_pace_label = f"[⚡ HEATING UP: {int(tps)}/sec]"
+        tape_pace_color = "#f59e0b"
+        clustering = "MODERATE"
+    elif tps >= 4.0:
+        tape_pace_status = "STEADY_FLOW"
+        tape_pace_label = f"[⚖️ STEADY FLOW: {int(tps)}/sec]"
+        tape_pace_color = "#00e5ff"
+        clustering = "MODERATE"
+    else:
+        tape_pace_status = "DEAD_DRIFTING"
+        tape_pace_label = f"[💤 DEAD / DRIFTING: {max(1, int(tps))}/sec]"
+        tape_pace_color = "#9ca3af"
+        clustering = "LOW_DRIFT" 
 
     # Displacement Efficiency normalized by USD notional volume (Bookmap quantitative index: bps / $50k volume)
     disp_bps = (disp / mid_px) * 10000.0 if mid_px > 0 else 0.0
@@ -759,9 +800,12 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         "displacement_regime": disp_regime,
         "displacement_label": disp_label,
         "delta_acceleration": delta_accel,
-        "buy_tape_speed": buy_tape_speed,
-        "sell_tape_speed": sell_tape_speed,
-        "trades_per_second": round(trades_per_sec, 1),
+        "cvd_momentum": cvd_momentum,
+        "cvd_label": cvd_label,
+        "tape_pace_status": tape_pace_status,
+        "tape_pace_label": tape_pace_label,
+        "tape_pace_color": tape_pace_color,
+        "trades_per_second": tps,
         "bubble_clustering": clustering,
         "recent_trades_count": len(trades_sorted)
     }
