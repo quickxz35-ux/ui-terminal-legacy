@@ -78,8 +78,9 @@ class RollingMemoryBuffer:
             curr_bid_px = current_bid_wall.get("price", 0.0)
             curr_bid_qty = current_bid_wall.get("qty", 0.0)
 
-            # If the current top wall price changed or size dropped by > 50%
-            if abs(curr_bid_px - bid_px) > 0.05 or curr_bid_qty < (last_bid["qty"] * 0.5):
+            # Check if wall price moved or size dropped WITHOUT absorption (real pull)
+            is_absorbed = (abs(curr_bid_px - bid_px) <= 0.05 and current_bid_wall.get("absorbed_qty", 0) > 0)
+            if not is_absorbed and (abs(curr_bid_px - bid_px) > 0.05 or curr_bid_qty < (last_bid["qty"] * 0.5)):
                 cancel_event = {
                     "wall_side": "BID",
                     "price": bid_px,
@@ -329,27 +330,58 @@ def analyze_resting_walls(symbol: str, bids: List[List[float]], asks: List[List[
     cache_key_bid = f"{symbol}_bid_{round(top_bid_wall[0], 2)}"
     cache_key_ask = f"{symbol}_ask_{round(top_ask_wall[0], 2)}"
 
-    # Track persistence
+    # Tick size estimate
+    tick_size = round(abs(bids[0][0] - bids[1][0]), 4) if len(bids) > 1 else 0.01
+
+    # Track persistence and cumulative absorbed volume (immune to partial fills)
     if cache_key_bid not in _WALL_CACHE:
-        _WALL_CACHE[cache_key_bid] = {"first_seen": now, "last_seen": now, "max_qty": top_bid_wall[1]}
+        _WALL_CACHE[cache_key_bid] = {
+            "first_seen": now, "last_seen": now, "max_qty": top_bid_wall[1],
+            "last_qty": top_bid_wall[1], "absorbed_qty": 0.0
+        }
     else:
+        prev_bq = _WALL_CACHE[cache_key_bid].get("last_qty", top_bid_wall[1])
+        bid_dist_ticks = abs(top_bid_wall[0] - bids[0][0]) / max(1e-6, tick_size) if len(bids) > 0 else 0
+        if top_bid_wall[1] < prev_bq and bid_dist_ticks <= 2.0:
+            _WALL_CACHE[cache_key_bid]["absorbed_qty"] = _WALL_CACHE[cache_key_bid].get("absorbed_qty", 0.0) + (prev_bq - top_bid_wall[1])
         _WALL_CACHE[cache_key_bid]["last_seen"] = now
         _WALL_CACHE[cache_key_bid]["max_qty"] = max(_WALL_CACHE[cache_key_bid]["max_qty"], top_bid_wall[1])
+        _WALL_CACHE[cache_key_bid]["last_qty"] = top_bid_wall[1]
 
     if cache_key_ask not in _WALL_CACHE:
-        _WALL_CACHE[cache_key_ask] = {"first_seen": now, "last_seen": now, "max_qty": top_ask_wall[1]}
+        _WALL_CACHE[cache_key_ask] = {
+            "first_seen": now, "last_seen": now, "max_qty": top_ask_wall[1],
+            "last_qty": top_ask_wall[1], "absorbed_qty": 0.0
+        }
     else:
+        prev_aq = _WALL_CACHE[cache_key_ask].get("last_qty", top_ask_wall[1])
+        ask_dist_ticks = abs(top_ask_wall[0] - asks[0][0]) / max(1e-6, tick_size) if len(asks) > 0 else 0
+        if top_ask_wall[1] < prev_aq and ask_dist_ticks <= 2.0:
+            _WALL_CACHE[cache_key_ask]["absorbed_qty"] = _WALL_CACHE[cache_key_ask].get("absorbed_qty", 0.0) + (prev_aq - top_ask_wall[1])
         _WALL_CACHE[cache_key_ask]["last_seen"] = now
         _WALL_CACHE[cache_key_ask]["max_qty"] = max(_WALL_CACHE[cache_key_ask]["max_qty"], top_ask_wall[1])
+        _WALL_CACHE[cache_key_ask]["last_qty"] = top_ask_wall[1]
 
     bid_age_sec = int(now - _WALL_CACHE[cache_key_bid]["first_seen"])
     ask_age_sec = int(now - _WALL_CACHE[cache_key_ask]["first_seen"])
 
     max_bid_qty = _WALL_CACHE[cache_key_bid]["max_qty"]
-    bid_pull_pct = round(((max_bid_qty - top_bid_wall[1]) / max_bid_qty) * 100.0, 1) if max_bid_qty > 0 else 0.0
+    bid_absorbed = _WALL_CACHE[cache_key_bid].get("absorbed_qty", 0.0)
+    bid_dist_ticks = abs(top_bid_wall[0] - bids[0][0]) / max(1e-6, tick_size) if len(bids) > 0 else 0
+    if bid_dist_ticks <= 1.5:
+        bid_pull_pct = 0.0
+    else:
+        unacc_b = max(0.0, (max_bid_qty - top_bid_wall[1]) - bid_absorbed)
+        bid_pull_pct = round((unacc_b / max_bid_qty) * 100.0, 1) if max_bid_qty > 0 else 0.0
 
     max_ask_qty = _WALL_CACHE[cache_key_ask]["max_qty"]
-    ask_pull_pct = round(((max_ask_qty - top_ask_wall[1]) / max_ask_qty) * 100.0, 1) if max_ask_qty > 0 else 0.0
+    ask_absorbed = _WALL_CACHE[cache_key_ask].get("absorbed_qty", 0.0)
+    ask_dist_ticks = abs(top_ask_wall[0] - asks[0][0]) / max(1e-6, tick_size) if len(asks) > 0 else 0
+    if ask_dist_ticks <= 1.5:
+        ask_pull_pct = 0.0
+    else:
+        unacc_a = max(0.0, (max_ask_qty - top_ask_wall[1]) - ask_absorbed)
+        ask_pull_pct = round((unacc_a / max_ask_qty) * 100.0, 1) if max_ask_qty > 0 else 0.0
 
     # Classification: Age >= 45s -> Real Institutional Shelf
     bid_status = "CONFIRMED_REAL" if bid_age_sec >= 45 else ("STABLE" if bid_age_sec >= 15 else "NEW_OR_FLASHING")
@@ -366,7 +398,9 @@ def analyze_resting_walls(symbol: str, bids: List[List[float]], asks: List[List[
             "distance_pct": round(((top_bid_wall[0] - mid) / mid) * 100, 2),
             "age_seconds": bid_age_sec,
             "status": bid_status,
-            "pull_pct": bid_pull_pct
+            "pull_pct": bid_pull_pct,
+            "absorbed_qty": round(bid_absorbed, 2),
+            "absorption_ratio": round(bid_absorbed / max(1e-3, max_bid_qty), 2)
         },
         "major_ask_wall": {
             "price": top_ask_wall[0],
@@ -375,7 +409,9 @@ def analyze_resting_walls(symbol: str, bids: List[List[float]], asks: List[List[
             "distance_pct": round(((top_ask_wall[0] - mid) / mid) * 100, 2),
             "age_seconds": ask_age_sec,
             "status": ask_status,
-            "pull_pct": ask_pull_pct
+            "pull_pct": ask_pull_pct,
+            "absorbed_qty": round(ask_absorbed, 2),
+            "absorption_ratio": round(ask_absorbed / max(1e-3, max_ask_qty), 2)
         },
         "estimated_tick_size": tick_size
     }

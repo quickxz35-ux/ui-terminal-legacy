@@ -661,6 +661,10 @@ class SymbolRegimeState:
     knife_breakdown_price: float = 0.0
     knife_low_price: float = 0.0
 
+    # Cumulative Wall Absorption Tracking (Immune to partial fills)
+    cum_absorbed_usd: float = 0.0
+    defended_peak_usd: float = 0.0
+
 
 class AsymmetricRegimeEngine:
     """
@@ -762,6 +766,9 @@ class AsymmetricRegimeEngine:
                 st.sponge_wall_price = best_bid if st.sponge_wall_price <= 0.0 else (
                     0.8 * st.sponge_wall_price + 0.2 * best_bid
                 )
+                # Accumulate volume absorbed by defending limit bids
+                st.cum_absorbed_usd += sell_vol_usd
+                st.defended_peak_usd = max(st.defended_peak_usd, touch_bid_usd)
 
             # 5. ROCKET Impulse (Aggressive Buy Sweep + Upward Displacement)
             calc_buy_ratio = buy_vol_usd / total_vol if total_vol > 0 else (float(buy_pct or 50.0) / 100.0)
@@ -792,6 +799,8 @@ class AsymmetricRegimeEngine:
                 i_knife = 1.0  # Cycle 0 Fast-Path Trigger
                 st.s_sponge = 0.0
                 st.sponge_wall_price = 0.0
+                st.cum_absorbed_usd = 0.0
+                st.defended_peak_usd = 0.0
             else:
                 down_disp = max(0.0, -mid_chg_bps) / base_bps
                 r_knife = math.tanh(0.45 * rel_sell * down_disp)
@@ -988,7 +997,7 @@ def round_px(val: float, mid_val: float) -> float:
     if mid_val >= 0.0001: return round(val, 7)
     return round(val, 8)
 
-def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float) -> tuple[dict, list]:
+def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float, atr_pct: float = 0.0) -> tuple[dict, list]:
     """
     Computes detailed distance radar matrix for all 5 key structural zones:
     1. Asia Session: High & Low
@@ -1029,21 +1038,31 @@ def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m
     long_notional_str = f"${base_notional * 1.2:.1f}M"
     short_notional_str = f"${base_notional * 1.1:.1f}M"
 
-    def make_entry(price: float, label: str, threshold: float = 0.40):
+    # ATR-Normalized Volatility Radar Thresholds (Fast Attack)
+    eff_atr = float(atr_pct or 0.0)
+    if eff_atr <= 0.05:
+        eff_atr = 0.18 if mid >= 50000 else (0.28 if mid >= 1000 else 0.45)
+    crit_thresh = round(eff_atr * 0.5, 2)
+    prox_thresh = round(eff_atr * 1.2, 2)
+    mon_thresh = round(eff_atr * 2.5, 2)
+
+    def make_entry(price: float, label: str, threshold: float = None):
+        if threshold is None:
+            threshold = prox_thresh
         dist_pct = round(((price - mid) / max(0.00001, mid)) * 100.0, 2)
         abs_dist = abs(dist_pct)
         direction = "ABOVE" if price >= mid else "BELOW"
         is_near = abs_dist <= threshold
-        is_critical = abs_dist <= (threshold * 0.5)
+        is_critical = abs_dist <= crit_thresh
 
         if is_critical:
-            badge = "CRITICAL (<0.25%)"
+            badge = f"CRITICAL (<{crit_thresh:.2f}%)"
         elif is_near:
-            badge = "PROXIMITY (<0.45%)"
-        elif abs_dist <= 1.2:
-            badge = "MONITORING (<1.2%)"
+            badge = f"PROXIMITY (<{prox_thresh:.2f}%)"
+        elif abs_dist <= mon_thresh:
+            badge = f"MONITORING (<{mon_thresh:.2f}%)"
         else:
-            badge = "SAFE (>1.2%)"
+            badge = f"SAFE (>{mon_thresh:.2f}%)"
 
         return {
             "price": price,
@@ -1193,12 +1212,25 @@ def compute_dynamic_tactical_gameplan(
         summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${bid_p:,.2f} with hard stop behind it."
         execution_mandate = f"Execute limit long front-running defending bid wall at ${bid_p:,.2f}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
     elif near_liq:
-        direction = "STAND_ASIDE"
-        playbook = "LIQUIDATION_CASCADE_DEFENSE"
-        status_headline = f"[🚨 STAND ASIDE / HAZARD] LIQUIDATION CASCADE VORTEX NEAR {nearest_name.upper()} (${nearest_price:,.2f})"
-        action = "STAND ASIDE — AVOID RETAIL STOP CASCADE VORTEX"
-        summary = f"Price is within {abs(nearest_dist):.2f}% of {nearest_name} (${nearest_price:,.2f}). Retail liquidation cascade vortex imminent. Await cascade exhaustion before engaging."
-        execution_mandate = f"Stand aside. Avoid liquidation cascade vortex at ${nearest_price:,.2f}. High probability of violent slippage. Re-evaluate only after post-liquidation absorption wick."
+        # Dual-Mode Liquidation Gate: Distinguish active cascade from SFP absorption bottom
+        cvd_lbl = vol_press.get("cvd_label", "")
+        cvd_mom = vol_press.get("cvd_momentum", "")
+        is_exhausted = (skew >= 1.05 or "BOUNCE" in cvd_lbl or "BRAKES" in cvd_lbl or cvd_mom == "BUYS_ACCELERATING" or buy_pct >= 48.0)
+        
+        if is_exhausted:
+            direction = "LONG"
+            playbook = "SFP_LIQUIDATION_EXHAUSTION_ENTRY"
+            status_headline = f"[🟢 GO / SFP ENTRY] LIQUIDATION EXHAUSTION CONFIRMED AT ${nearest_price:,.2f} — BUYER ABSORPTION DETECTED"
+            action = f"EXECUTE SFP LONG — RETAIL CASCADE DRIED UP AT ${nearest_price:,.2f}"
+            summary = f"Forced liquidation sweep into {nearest_name} (${nearest_price:,.2f}) has exhausted. Resting bid wall is absorbing flow ({skew:.1f}x skew) with CVD deceleration. High-probability SFP mean-reversion active."
+            execution_mandate = f"Enter limit long on liquidation exhaustion at ${bid_p:,.2f}. Stop {stop_dist:.2f} behind absorption floor. Strict 45s scratch rule post-fill."
+        else:
+            direction = "STAND_ASIDE"
+            playbook = "LIQUIDATION_CASCADE_DEFENSE"
+            status_headline = f"[🚨 STAND ASIDE / HAZARD] LIQUIDATION CASCADE ACCELERATING NEAR {nearest_name.upper()} (${nearest_price:,.2f})"
+            action = "STAND ASIDE — AVOID RETAIL STOP CASCADE VORTEX"
+            summary = f"Price is within {abs(nearest_dist):.2f}% of {nearest_name} (${nearest_price:,.2f}). Retail forced selling is expanding without absorption. Stand aside until liquidation decay confirms."
+            execution_mandate = f"Stand aside. Do not catch falling knife. High probability of violent slippage. Re-evaluate only after post-liquidation absorption wick."
     elif near_struct:
         direction = "STAND_ASIDE"
         playbook = "AWAIT_KEY_LEVEL_SFP_SWEEP"
