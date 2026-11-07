@@ -835,8 +835,9 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     if mid <= 0:
         mid = 1.0
 
-    # Hourly Volatility Horizon & Expected Edge
-    hourly_vol_bps = round(((math.sqrt(60.0) * eatr_1m) / mid) * 10000.0, 2)
+    # Volatility Horizons (1m Bar vs Hourly Expansion Horizon)
+    eatr_1m_bps = round((eatr_1m / mid) * 10000.0, 3) if mid > 0 else 1.0
+    hourly_vol_bps = round(((math.sqrt(60.0) * eatr_1m) / mid) * 10000.0, 2) if mid > 0 else 6.0
     eatr_bps = hourly_vol_bps
     expected_edge_bps = round(SCREENER_CONFIG["lambda_edge"] * hourly_vol_bps, 2)
 
@@ -996,9 +997,11 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
 
     c_factor = (s_coil / 100.0) * (0.5 + 0.5 * min(t_coil_mins / 90.0, 1.0))
 
-    # Specification 8: eATR-Normalized Magnet Sweet Spot (Flag 3 Resolution)
-    # Distance in volatility units: d_eatr = target_dist_bps / hourly_vol_bps
-    d_eatr = round(abs(nearest_magnet_bps) / max(0.5, hourly_vol_bps), 2)
+    # Specification 8: eATR-Normalized Magnet Sweet Spot (Hermes Flag A & 3)
+    # Dual-Vol: d_eatr_exp (expansion horizon) vs d_eatr_curr (1m bar current vol)
+    d_eatr_exp = round(abs(nearest_magnet_bps) / max(0.5, hourly_vol_bps), 2)
+    d_eatr_curr = round(abs(nearest_magnet_bps) / max(0.05, eatr_1m_bps), 2)
+    d_eatr = d_eatr_exp  # Breakout ride uses expected post-expansion horizon
     sweet_min = SCREENER_CONFIG["eatr_sweet_spot_min"]
     sweet_max = SCREENER_CONFIG["eatr_sweet_spot_max"]
 
@@ -1079,6 +1082,9 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         "p_factor": round(p_factor, 4),
         "p_mag": round(p_mag, 4),
         "d_eatr": d_eatr,
+        "d_eatr_exp": d_eatr_exp,
+        "d_eatr_curr": d_eatr_curr,
+        "eatr_1m_bps": eatr_1m_bps,
         "rho_breakout": rho_breakout,
         "rho_reversal": rho_reversal,
         "fade_viable": fade_viable,

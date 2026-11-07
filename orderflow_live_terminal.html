@@ -2856,7 +2856,7 @@ function renderQuietnessTable(items) {
     const targetColor = isCeiling ? 'text-[#ff5252]' : 'text-[#00e676]';
 
     const fadeStatus = item.fade_viable ? 'Viable' : 'UNVIABLE';
-    const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | D: ${item.d_eatr || 1.5} eATR (P_mag=${item.p_mag || 1.0}) | Breakout: Drag ${item.drag_bps || 13.2} bps / ${targetDistBps.toFixed(1)} bps (ρ=${Math.round((item.rho_breakout || 0.33) * 100)}%) | Fade SFP: ρ=${Math.round((item.rho_reversal || 0.78) * 100)}% (${fadeStatus}) | Gates: G_saf=${item.g_safety} F_fuel=${item.f_fuel} G_fric=${item.g_fric} S_core=${item.s_core}`;
+    const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | D: ${item.d_eatr_exp || item.d_eatr || 1.5} eATR (exp) / ${item.d_eatr_curr || 12} eATR (1m) [P_mag=${item.p_mag || 1.0}] | Breakout: Drag ${item.drag_bps || 13.2} / ${targetDistBps.toFixed(1)} bps (ρ=${Math.round((item.rho_breakout || 0.33) * 100)}%) | Fade SFP: ρ=${Math.round((item.rho_reversal || 0.78) * 100)}% (${fadeStatus}) | Gates: G_saf=${item.g_safety} F_fuel=${item.f_fuel} G_fric=${item.g_fric} S_core=${item.s_core}`;
     html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')"
       title="${rowTooltip}"
       data-symbol="${item.symbol}"
