@@ -2855,7 +2855,9 @@ function renderQuietnessTable(items) {
     const targetSign = isCeiling ? '+' : '-';
     const targetColor = isCeiling ? 'text-[#ff5252]' : 'text-[#00e676]';
 
+    const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | Spread: ${spreadBps} bps | Drag: ${item.drag_bps || 13.2} bps vs Runway: ${targetDistBps.toFixed(1)} bps (Friction ${Math.round((item.friction_ratio || 0.33) * 100)}%) | Vol: $${((item.vol_24h_usd || 0)/1e6).toFixed(1)}M (${item.trades_1m || 0} t/m)`;
     html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')"
+      title="${rowTooltip}"
       data-symbol="${item.symbol}"
       data-price="${mid}"
       data-setup-score="${score.toFixed(1)}"
@@ -2886,12 +2888,12 @@ function renderQuietnessTable(items) {
       <td class="py-2 px-2">
         <div>${statusBadge}</div>
         <div class="text-[9px] text-gray-400 mt-0.5">
-          ${tCoil > 0 ? `Coiling ${tCoil}m` : `QCR ${qcr.toFixed(3)}`} • Fuel ${fuelScore}%
+          ${tCoil > 0 ? `Coiled ${tCoil}m • ` : ''}QCR ${qcr.toFixed(3)} • Fuel ${fuelScore}%
         </div>
       </td>
       <td class="py-2 px-2 text-[11px]">
         <div>${safetyBadge}</div>
-        <div class="text-[9px] text-gray-400 mt-0.5">Vol ${formatUsdVolume(item.vol_24h_usd || 0)}</div>
+        <div class="text-[9px] text-gray-400 mt-0.5">Vol ${formatUsdVolume(item.vol_24h_usd || 0)}${item.trades_1m ? ` • ${item.trades_1m}t/m` : ''}</div>
       </td>
       <td class="py-2 px-2 text-right">
         <div class="font-bold text-[11px] ${targetColor}">

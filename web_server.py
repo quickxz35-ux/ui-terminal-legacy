@@ -1042,6 +1042,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         "atr_1h": round(atr_1h, 5 if atr_1h < 0.01 else 3),
         "eatr_bps": eatr_bps,
         "vol_24h_usd": round(vol_usd, 0),
+        "trades_1m": n_trades_1m,
         "spread_bps": spread_bps,
         "t_coil_mins": t_coil_mins,
         "g_safety": round(g_safety, 4),
