@@ -16,6 +16,7 @@ Features:
 - Live Telemetry & Alert Engine with Chicago 12-hour AM/PM timestamps
 """
 
+from __future__ import annotations
 import sys
 import os
 import json
@@ -25,7 +26,7 @@ import threading
 import concurrent.futures
 from datetime import datetime
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Any, Optional, Union
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 import urllib.request
@@ -735,7 +736,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
 def get_quietness_compression() -> List[Dict[str, Any]]:
     now = time.time()
     with QUIETNESS_LOCK:
-        if now - QUIETNESS_CACHE["timestamp"] < 3.0 and len(QUIETNESS_CACHE["data"]) > 0:
+        if now - QUIETNESS_CACHE["timestamp"] < 10.0 and len(QUIETNESS_CACHE["data"]) > 0:
             return list(QUIETNESS_CACHE["data"])
 
     watchlist = get_watchlist()
@@ -1785,26 +1786,28 @@ def get_or_fetch_macro_data(coin: str, pair: str, timeout: float = 2.5) -> dict:
         f_vol = executor.submit(fetch_all_volume_pressures, pair) if fetch_all_volume_pressures else None
         f_tick = executor.submit(fetch_binance_24h_ticker, pair) if fetch_binance_24h_ticker else None
 
-        if f_ls:
-            try: ls_all = f_ls.result(timeout=timeout) or {}
+        all_macro_futures = [f for f in [f_ls, f_oi, f_smc, f_liq, f_fund, f_vol, f_tick] if f is not None]
+        concurrent.futures.wait(all_macro_futures, timeout=timeout)
+        if f_ls and f_ls.done():
+            try: ls_all = f_ls.result() or {}
             except Exception: ls_all = {}
-        if f_oi:
-            try: oi_all = f_oi.result(timeout=timeout) or {}
+        if f_oi and f_oi.done():
+            try: oi_all = f_oi.result() or {}
             except Exception: oi_all = {}
-        if f_smc:
-            try: htf_smc = f_smc.result(timeout=timeout) or {}
+        if f_smc and f_smc.done():
+            try: htf_smc = f_smc.result() or {}
             except Exception: htf_smc = {}
-        if f_liq:
-            try: liq_data = f_liq.result(timeout=timeout) or {}
+        if f_liq and f_liq.done():
+            try: liq_data = f_liq.result() or {}
             except Exception: liq_data = {}
-        if f_fund:
-            try: funding_data = f_fund.result(timeout=timeout) or {}
+        if f_fund and f_fund.done():
+            try: funding_data = f_fund.result() or {}
             except Exception: funding_data = {}
-        if f_vol:
-            try: vol_macro = f_vol.result(timeout=timeout) or {}
+        if f_vol and f_vol.done():
+            try: vol_macro = f_vol.result() or {}
             except Exception: vol_macro = {}
-        if f_tick:
-            try: ticker_24h = f_tick.result(timeout=timeout) or {}
+        if f_tick and f_tick.done():
+            try: ticker_24h = f_tick.result() or {}
             except Exception: ticker_24h = {}
 
     # Sensible fallbacks if external exchange feeds time out or altcoin lacks data
@@ -1887,18 +1890,20 @@ def fetch_high_frequency_data(coin: str, pair: str, timeout: float = 2.5) -> tup
         f_tr = executor.submit(fetch_raw_trades_with_failover, pair, 100) if fetch_raw_trades_with_failover else None
         f_kl = executor.submit(fetch_klines_by_interval, pair, "1m", 60) if fetch_klines_by_interval else None
 
-        if f_mb:
-            try: multibook = f_mb.result(timeout=timeout) or multibook
+        all_hf_futures = [f for f in [f_mb, f_tr, f_kl] if f is not None]
+        concurrent.futures.wait(all_hf_futures, timeout=timeout)
+        if f_mb and f_mb.done():
+            try: multibook = f_mb.result() or multibook
             except Exception: pass
-        if f_tr:
+        if f_tr and f_tr.done():
             try:
-                res = f_tr.result(timeout=timeout)
+                res = f_tr.result()
                 if isinstance(res, tuple): trades, trade_venue = res
                 else: trades = res or []
             except Exception: pass
-        if f_kl:
+        if f_kl and f_kl.done():
             try:
-                res = f_kl.result(timeout=timeout)
+                res = f_kl.result()
                 if isinstance(res, tuple): klines, kline_venue = res
                 else: klines = res or []
             except Exception: pass
@@ -1912,11 +1917,20 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
     """
     coin_clean, pair = clean_symbol(coin)
 
-    # 1. Macro bundle (re-used from cache if < 40s old)
-    macro_bundle = get_or_fetch_macro_data(coin_clean, pair, timeout=timeout)
-
-    # 2. High-frequency data (orderbook depth, trades, 1m klines)
-    multibook, trades, trade_venue, klines, kline_venue = fetch_high_frequency_data(coin_clean, pair, timeout=timeout)
+    # 1 & 2. Macro bundle & High-frequency data (fetched concurrently for sub-2s cold starts)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_macro = ex.submit(get_or_fetch_macro_data, coin_clean, pair, timeout=timeout)
+        f_hf = ex.submit(fetch_high_frequency_data, coin_clean, pair, timeout=timeout)
+        try:
+            macro_bundle = f_macro.result(timeout=timeout) or {}
+        except Exception:
+            macro_bundle = {}
+        try:
+            multibook, trades, trade_venue, klines, kline_venue = f_hf.result(timeout=timeout)
+        except Exception:
+            multibook = {"primary_bids": [], "primary_asks": [], "binance_mid": 0.0, "bybit_mid": 0.0, "hyperliquid_mid": 0.0}
+            trades, trade_venue = [], "FAILOVER"
+            klines, kline_venue = [], "FAILOVER" 
 
     # Resolve mid price
     mid = multibook.get("binance_mid") or multibook.get("bybit_mid") or multibook.get("hyperliquid_mid") or 0.0
@@ -2545,11 +2559,16 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "ls_timeframe": ls_tf,
         "oi_timeframe": oi_tf,
         "price": mid,
+        "microprice": combined_metrics.get("microprice", mid),
+        "microprice_fair_value": combined_metrics.get("microprice", mid),
         "status_tag": scalp_decision.get("signal_tag", "[⚠️ CAUTION]"),
         "status_title": scalp_decision.get("plain_status", "AWAITING LIQUIDITY"),
         "decision": scalp_decision.get("verdict", "STAND_BY"),
         "rationale": scalp_decision.get("rationale", []),
         "orderbook_pressure": {
+            "microprice": combined_metrics.get("microprice", mid),
+            "microprice_fair_value": combined_metrics.get("microprice", mid),
+            "spread_deviation_bps": combined_metrics.get("spread_deviation_bps", 0.0),
             "buy_pct": round((skew / (skew + 1.0)) * 100.0, 1) if (skew + 1.0) > 0 else 50.0,
             "skew_ratio": round(skew, 2),
             "summary": "Buyers aggressively absorbing" if skew > 1.2 else ("Sellers dominating" if skew < 0.8 else "Balanced orderbook depth"),
@@ -2836,18 +2855,23 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
         """Skip reverse DNS lookup for instant responsiveness on local and cloud container networks."""
         return self.client_address[0]
 
-    def send_json_response(self, status_code: int, data: dict):
-        body = json.dumps(data).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-        self.send_header("Pragma", "no-cache")
-        self.send_header("Expires", "0")
-        self.send_header("Connection", "close")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    def send_json_response(self, status_code: int, data: Any):
+        try:
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+            self.send_header("Connection", "close")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError):
+            pass
+        except Exception:
+            pass
 
     def do_OPTIONS(self):
         """CORS preflight handler."""
@@ -3091,10 +3115,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
         # 2. Container Health Check Endpoint (Railway / Docker / Cloud)
         elif path == "/health":
+            mem_mb = 0.0
+            try:
+                import psutil
+                mem_mb = round(psutil.Process().memory_info().rss / (1024 * 1024), 2)
+            except Exception:
+                pass
             self.send_json_response(200, {
                 "status": "ok",
                 "time": chicago_now_str(),
-                "cached_symbols": list(TELEMETRY_CACHE.keys())
+                "cached_symbols": list(TELEMETRY_CACHE.keys()),
+                "memory_mb": mem_mb
             })
 
         # 3. High-Speed Telemetry Endpoint
@@ -3222,7 +3253,12 @@ def run():
             pass
     threading.Thread(target=pre_warm, daemon=True).start()
 
-    server = ThreadingHTTPServer((HOST, PORT), LiveTerminalHandler)
+    class ResilientHTTPServer(ThreadingHTTPServer):
+        daemon_threads = True
+        def handle_error(self, request, client_address):
+            pass
+
+    server = ResilientHTTPServer((HOST, PORT), LiveTerminalHandler)
     print(f"================================================================")
     print(f" 🚀 SMART ORDERFLOW & PROXIMITY RADAR COCKPIT")
     print(f"    Zero-Scroll Scalp Dashboard — High-Speed In-Memory Cache")

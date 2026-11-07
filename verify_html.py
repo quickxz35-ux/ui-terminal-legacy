@@ -16,6 +16,13 @@ checks = {
     'Market Mode HUD Card': 'MARKET MODE' in html and 'renderMarketModeHUD' in html and 'marketModeBadge' in html,
     'Top VPIN Toxicity Meter': 'topVpinBadge' in html and 'VPIN' in html,
     'all 6 cards': all(x in html for x in ['Orderbook Pressure','Volume Pressure','Whales vs Retail','Global L/S Ratio','Basis Lead','OI % Change']),
+    'Magnet Zone Confluence Card (#magnetConfluenceCard)': 'id="magnetConfluenceCard"' in html,
+    'Meme Float x OI Squeeze Radar Card (#memeSqueezeCard)': 'id="memeSqueezeCard"' in html,
+    'Custom Quietness Compression Screener Card (#quietnessScreenerCard)': 'id="quietnessScreenerCard"' in html,
+    'CSS Classes (.amber-glow, .cyan-glow, .flash-crimson)': all(c in html for c in ['.amber-glow', '.cyan-glow', '.flash-crimson']),
+    'Watchlist Input & Add Button': 'id="watchlistInput"' in html and 'handleAddWatchlistCoin' in html and '+ Add' in html,
+    'Watchlist Remove Chip Triggers': 'removeWatchlistCoin' in html,
+    '3s Polling Loop': 'setInterval(pollQuietnessScreener, 3000)' in html or '3s POLLING' in html,
     'poll loop': 'pollTelemetry' in html,
     'closing tags': html.strip().endswith('</html>'),
 }
