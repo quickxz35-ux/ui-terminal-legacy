@@ -65,8 +65,8 @@
           <div id="gkSub" class="text-xs font-medium text-gray-300">Wall integrity &amp; cascade risk monitoring</div>
         </div>
       </div>
-      <!-- Asset Selector -->
-      <div class="flex items-center gap-2 bg-[#000000] border border-[#5b6270] rounded-lg px-3 py-1.5">
+      <!-- Asset Selector & Prominent Active Asset Badge -->
+      <div class="flex items-center gap-2 bg-[#000000] border border-[#5b6270] rounded-lg px-3 py-1.5 shadow-md">
         <span class="text-xs text-gray-400 font-bold uppercase">Asset:</span>
         <select id="assetSelect" onchange="switchCoin(this.value)" class="bg-transparent text-[#00e5ff] font-bold text-sm focus:outline-none cursor-pointer">
           <option value="BTC" class="bg-[#0a0a0c] text-white" selected>BTC / USDT</option>
@@ -76,6 +76,7 @@
           <option value="XRP" class="bg-[#0a0a0c] text-white">XRP / USDT</option>
           <option value="CUSTOM" class="bg-[#0a0a0c] text-[#00e5ff]">+ Other...</option>
         </select>
+        <span id="activeAssetPill" class="px-2 py-0.5 rounded text-[11px] font-black font-mono bg-cyan-950 text-[#00e5ff] border border-cyan-500 cyan-glow">BTC / USDT</span>
       </div>
       <!-- Live Price & Smarter Move Quality Badge -->
       <div class="flex items-center gap-2 font-mono flex-wrap">
@@ -728,31 +729,44 @@ function switchCoin(val) {
     const c = prompt('Enter coin symbol (e.g. AVAX):');
     if (c && c.trim()) { 
       val = c.toUpperCase().trim();
-      const select = document.getElementById('assetSelect');
-      let found = false;
-      for (let i = 0; i < select.options.length; i++) {
-        if (select.options[i].value === val) {
-          select.selectedIndex = i;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        const opt = document.createElement('option');
-        opt.value = val;
-        opt.textContent = val + ' / USDT';
-        opt.className = 'bg-[#0a0a0c] text-white';
-        select.insertBefore(opt, select.lastElementChild);
-        opt.selected = true;
-      }
     } else { 
-      document.getElementById('assetSelect').value = currentCoin; 
+      const sel = document.getElementById('assetSelect');
+      if (sel) sel.value = currentCoin; 
       return; 
     }
   }
 
-  // 1. Immediately update currentCoin = val
+  val = (val || 'BTC').toUpperCase().trim();
+
+  // 1. Synchronize the assetSelect dropdown option
+  const select = document.getElementById('assetSelect');
+  if (select) {
+    let found = false;
+    for (let i = 0; i < select.options.length; i++) {
+      if (select.options[i].value === val) {
+        select.selectedIndex = i;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = val + ' / USDT';
+      opt.className = 'bg-[#0a0a0c] text-[#00e5ff] font-bold';
+      select.insertBefore(opt, select.lastElementChild);
+      opt.selected = true;
+    }
+  }
+
+  // 2. Immediately update currentCoin = val
   currentCoin = val;
+
+  // 3. Update the prominent Active Asset Badge
+  const assetPill = document.getElementById('activeAssetPill');
+  if (assetPill) {
+    assetPill.textContent = val + ' / USDT';
+  }
 
   // 2. Reset prevPrice = 0
   prevPrice = 0;
@@ -2727,6 +2741,7 @@ function selectScreenerCoin(coin) {
   switchCoin(clean);
   renderWatchlistChips(activeWatchlist);
   pollMagnetZones(clean);
+  pollQuietnessScreener();
 }
 
 async function pollQuietnessScreener() {

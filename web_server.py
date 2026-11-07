@@ -912,14 +912,18 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         v_ramp = 0.5 + 0.5 * max(0.0, min(1.0, vol_ratio))
         g_safety = max(0.0, min(1.0, spread_term * v_ramp * g_stale))
 
-    # Specification 7: Fuel Multiplier (F_fuel in [0.7, 1.0])
+    # Specification 7: Smooth Continuous OI Fuel (Hermes Review 3 & 4)
     delta_oi_1h = get_screener_delta_oi_1h(query_c)
-    if delta_oi_1h > 0.0:
-        f_fuel = max(0.7, min(1.0, 0.85 + 0.15 * min(delta_oi_1h / 3.0, 1.0)))
+    delta_norm = max(-1.0, min(1.0, delta_oi_1h / 2.0))
+    f_fuel = round(max(0.65, min(1.0, 0.80 + 0.15 * delta_norm)), 4)
+    fuel_score = round(f_fuel * 100.0, 1)
+
+    if delta_oi_1h > 0.5:
         fuel_status = "Loaded Coil"
-    else:
-        f_fuel = max(0.7, min(0.85, 0.70 + 0.15 * max(delta_oi_1h / 3.0, -1.0)))
+    elif delta_oi_1h < -0.5:
         fuel_status = "Empty Coil"
+    else:
+        fuel_status = "Stable OI"
 
     # Specification 9: Target Level Direction and Exact Price
     zones = get_magnet_zones_for_symbol(coin)
@@ -1092,6 +1096,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         "eatr_1m_bps": eatr_1m_bps,
         "rho_breakout": rho_breakout,
         "rho_reversal": rho_reversal,
+        "fade_verdict": "VIABLE" if fade_viable else "UNVIABLE",
         "fade_viable": fade_viable,
         "reversal_edge_bps": reversal_edge_bps,
         "s_core": round(s_core, 2),
