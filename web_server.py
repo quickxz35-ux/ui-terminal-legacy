@@ -675,6 +675,10 @@ SCREENER_CONFIG = {
     "spread_ceiling_bps": 4.0,
     "eatr_floor_bps": 6.0,
     "min_trades_1m": 12,
+    "eatr_sweet_spot_min": 0.75,
+    "eatr_sweet_spot_max": 2.5,
+    "friction_haircut_threshold": 0.40,
+    "friction_veto_threshold": 0.75,
 }
 
 QUIETNESS_CACHE: Dict[str, Any] = {"timestamp": 0.0, "data": []}
@@ -955,19 +959,26 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     nearest_magnet_label = magnet_lbl
     nearest_magnet_liq_usd = magnet_liq
 
-    # Specification 6: Friction Drag Model (G_fric)
-    # Drag = spread + 2*taker_fee + 2*slippage (~13 bps)
-    # Evaluated against effective runway max(expected_edge, abs(dist_bps))
+    # Specification 6: Dual-Playbook Friction Model (Flag 2 Resolution)
+    # Drag = spread + 2*fee + 2*slippage
     drag_bps = round(spread_bps + 2.0 * SCREENER_CONFIG["fee_taker_bps"] + 2.0 * SCREENER_CONFIG["slippage_bps"], 2)
-    effective_runway_bps = max(expected_edge_bps, abs(dist_bps))
-    friction_ratio = round(drag_bps / max(1.0, effective_runway_bps), 4)
+    breakout_runway_bps = abs(dist_bps)
+    reversal_edge_bps = expected_edge_bps
 
-    if friction_ratio >= 0.75:
+    # 1. Breakout / Ride-to-Magnet Friction
+    rho_breakout = round(drag_bps / max(1.0, breakout_runway_bps), 4)
+    # 2. Fade / SFP Reversal Friction
+    rho_reversal = round(drag_bps / max(1.0, reversal_edge_bps), 4)
+    fade_viable = bool(rho_reversal < SCREENER_CONFIG["friction_veto_threshold"])
+
+    # Active screener playbook is Breakout Ride:
+    friction_ratio = rho_breakout
+    if rho_breakout >= SCREENER_CONFIG["friction_veto_threshold"]:
         g_fric = 0.0
         friction_status = "PROHIBITIVE_FRICTION"
         if not veto_reason:
             veto_reason = "PROHIBITIVE_FRICTION"
-    elif friction_ratio > 0.40:
+    elif rho_breakout > SCREENER_CONFIG["friction_haircut_threshold"]:
         g_fric = 0.65
         friction_status = "FRICTION_DRAG"
     else:
@@ -985,13 +996,18 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
 
     c_factor = (s_coil / 100.0) * (0.5 + 0.5 * min(t_coil_mins / 90.0, 1.0))
 
-    d_mag = abs(nearest_magnet_bps)
-    if 15.0 <= d_mag <= 45.0:
+    # Specification 8: eATR-Normalized Magnet Sweet Spot (Flag 3 Resolution)
+    # Distance in volatility units: d_eatr = target_dist_bps / hourly_vol_bps
+    d_eatr = round(abs(nearest_magnet_bps) / max(0.5, hourly_vol_bps), 2)
+    sweet_min = SCREENER_CONFIG["eatr_sweet_spot_min"]
+    sweet_max = SCREENER_CONFIG["eatr_sweet_spot_max"]
+
+    if sweet_min <= d_eatr <= sweet_max:
         p_mag = 1.0
-    elif d_mag < 15.0:
-        p_mag = max(0.2, d_mag / 15.0)
+    elif d_eatr < sweet_min:
+        p_mag = max(0.2, d_eatr / sweet_min)
     else:
-        p_mag = max(0.1, 1.0 - (d_mag - 45.0) / 105.0)
+        p_mag = max(0.1, 1.0 - (d_eatr - sweet_max) / 5.0)
 
     q_liq = min(1.0, nearest_magnet_liq_usd / 10_000_000.0) if nearest_magnet_liq_usd > 0 else 0.5
     p_factor = p_mag * max(0.7, min(1.0, 0.7 + 0.3 * q_liq))
@@ -1062,6 +1078,11 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         "c_factor": round(c_factor, 4),
         "p_factor": round(p_factor, 4),
         "p_mag": round(p_mag, 4),
+        "d_eatr": d_eatr,
+        "rho_breakout": rho_breakout,
+        "rho_reversal": rho_reversal,
+        "fade_viable": fade_viable,
+        "reversal_edge_bps": reversal_edge_bps,
         "s_core": round(s_core, 2),
         "score": score,
         "setup_score": score,

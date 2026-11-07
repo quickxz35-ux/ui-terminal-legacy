@@ -2855,7 +2855,8 @@ function renderQuietnessTable(items) {
     const targetSign = isCeiling ? '+' : '-';
     const targetColor = isCeiling ? 'text-[#ff5252]' : 'text-[#00e676]';
 
-    const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | Spread: ${spreadBps} bps | Drag: ${item.drag_bps || 13.2} bps vs Runway: ${targetDistBps.toFixed(1)} bps (Friction ${Math.round((item.friction_ratio || 0.33) * 100)}%) | Vol: $${((item.vol_24h_usd || 0)/1e6).toFixed(1)}M (${item.trades_1m || 0} t/m)`;
+    const fadeStatus = item.fade_viable ? 'Viable' : 'UNVIABLE';
+    const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | D: ${item.d_eatr || 1.5} eATR (P_mag=${item.p_mag || 1.0}) | Breakout: Drag ${item.drag_bps || 13.2} bps / ${targetDistBps.toFixed(1)} bps (ρ=${Math.round((item.rho_breakout || 0.33) * 100)}%) | Fade SFP: ρ=${Math.round((item.rho_reversal || 0.78) * 100)}% (${fadeStatus}) | Gates: G_saf=${item.g_safety} F_fuel=${item.f_fuel} G_fric=${item.g_fric} S_core=${item.s_core}`;
     html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')"
       title="${rowTooltip}"
       data-symbol="${item.symbol}"
