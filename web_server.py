@@ -673,7 +673,7 @@ SCREENER_CONFIG = {
     "vol_floor_usd": 15_000_000.0,
     "vol_saturation_usd": 250_000_000.0,
     "spread_ceiling_bps": 4.0,
-    "eatr_floor_bps": 6.0,
+    "hourly_vol_floor_bps": 6.0,   # Post-expansion tradability floor (hourly horizon)
     "min_trades_1m": 12,
     "eatr_sweet_spot_min": 0.75,
     "eatr_sweet_spot_max": 2.5,
@@ -891,7 +891,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         veto_reason = "ZOMBIE_VOLUME"
     elif n_trades_1m < SCREENER_CONFIG["min_trades_1m"]:
         veto_reason = "LOW_ACTIVITY"
-    elif hourly_vol_bps < SCREENER_CONFIG["eatr_floor_bps"]:
+    elif hourly_vol_bps < SCREENER_CONFIG.get("hourly_vol_floor_bps", 6.0):
         veto_reason = "DEAD_VOLATILITY"
     elif spread_bps > SCREENER_CONFIG["spread_ceiling_bps"]:
         veto_reason = "WIDE_SPREAD"
@@ -930,9 +930,13 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
             if z_px > 0 and mid > 0 and (abs(z_px - mid) / mid) <= 0.20:
                 valid_zones.append(z)
 
-    if valid_zones:
-        valid_zones.sort(key=lambda z: abs(float(z.get("price", mid)) - mid))
-        top_zone = valid_zones[0]
+    # Hermes Item 3: Cap magnet radius at 4.5 eATR / 12%
+    max_radius_bps = min(1200.0, max(25.0, 4.5 * hourly_vol_bps))
+    filtered_zones = [z for z in valid_zones if abs(float(z.get("price", mid)) - mid) / mid * 10000.0 <= max_radius_bps] if valid_zones else []
+
+    if filtered_zones:
+        filtered_zones.sort(key=lambda z: abs(float(z.get("price", mid)) - mid))
+        top_zone = filtered_zones[0]
         magnet_px = float(top_zone.get("price", 0.0))
         magnet_liq = float(top_zone.get("magnet_liq_usd", 5000000.0))
         magnet_lbl = str(top_zone.get("label", "Institutional Magnet"))
@@ -947,8 +951,9 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
             if dist_bps >= 0:
                 dist_bps = -0.1
     else:
+        # Default fallback POI inside the sweet spot (~1.2 eATR)
         nearest_magnet_side = "CEILING"
-        dist_bps = 35.0
+        dist_bps = round(max(20.0, min(60.0, 1.2 * hourly_vol_bps)), 1)
         raw_mag = mid * (1.0 + dist_bps / 10000.0)
         magnet_px = round(raw_mag, 8 if raw_mag < 0.0001 else (5 if raw_mag < 1.0 else (3 if raw_mag < 50.0 else 2)))
         magnet_lbl = "SMC Liquidity Pool"
@@ -964,7 +969,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     # Drag = spread + 2*fee + 2*slippage
     drag_bps = round(spread_bps + 2.0 * SCREENER_CONFIG["fee_taker_bps"] + 2.0 * SCREENER_CONFIG["slippage_bps"], 2)
     breakout_runway_bps = abs(dist_bps)
-    reversal_edge_bps = expected_edge_bps
+    reversal_edge_bps = round(SCREENER_CONFIG["lambda_edge"] * max(0.1, eatr_1m_bps), 2)
 
     # 1. Breakout / Ride-to-Magnet Friction
     rho_breakout = round(drag_bps / max(1.0, breakout_runway_bps), 4)

@@ -2745,7 +2745,9 @@ async function pollQuietnessScreener() {
     if (!activeWatchlist || activeWatchlist.length === 0) {
       renderQuietnessTable([]);
     } else {
-      renderQuietnessTable(items);
+      // Strict client-side filter: Only display coins in the user's active watchlist chips!
+      const filtered = items.filter(it => activeWatchlist.includes(it.symbol));
+      renderQuietnessTable(filtered);
     }
   } catch (err) {
     console.warn('Quietness screener fetch error:', err);
@@ -2900,8 +2902,10 @@ function renderQuietnessTable(items) {
         <div class="font-bold text-[11px] ${targetColor}">
           ${targetSideIcon} ${targetSideText} ${formatPrice(targetPx)} (${targetSign}${targetDistBps.toFixed(1)} bps)
         </div>
-        <div class="text-[9px] text-gray-400 truncate max-w-[150px] ml-auto" title="${targetLabel}">
-          ${targetLabel}
+        <div class="text-[9px] mt-0.5 flex items-center justify-end gap-1.5 font-mono">
+          <span class="${item.fade_viable ? 'text-emerald-400 font-bold' : 'text-red-400/90'} text-[9px]">${item.fade_viable ? '⚡ Fade Viable' : '🚫 Fade Unviable'}</span>
+          <span class="text-gray-500">•</span>
+          <span class="text-gray-400 truncate max-w-[110px]" title="${targetLabel}">${targetLabel}</span>
         </div>
       </td>
     </tr>`;
@@ -2924,6 +2928,7 @@ document.addEventListener('DOMContentLoaded', () => {
   pollMemeRadar();
   setInterval(() => { pollMagnetZones(currentCoin); }, 3000);
   setInterval(pollQuietnessScreener, 3000);
+  setInterval(pollWatchlist, 5000);
   setInterval(pollMemeRadar, 10000);
 
   renderGameplan(null);
