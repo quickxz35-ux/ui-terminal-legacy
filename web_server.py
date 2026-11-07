@@ -371,9 +371,9 @@ def get_watchlist() -> List[str]:
             try:
                 with open(WATCHLIST_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, list) and len(data) > 0:
+                    if isinstance(data, list):
                         return [str(c).upper().strip() for c in data if str(c).strip()]
-                    elif isinstance(data, dict) and "watchlist" in data:
+                    elif isinstance(data, dict) and "watchlist" in data and isinstance(data["watchlist"], list):
                         return [str(c).upper().strip() for c in data["watchlist"] if str(c).strip()]
             except Exception:
                 pass
@@ -391,6 +391,7 @@ def save_watchlist(wl: List[str]):
                 json.dump(cleaned, f, indent=2)
         except Exception:
             pass
+    invalidate_quietness_cache()
 
 def add_to_watchlist(coin: str) -> List[str]:
     c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
@@ -398,6 +399,7 @@ def add_to_watchlist(coin: str) -> List[str]:
     if c and c not in wl:
         wl.append(c)
         save_watchlist(wl)
+    invalidate_quietness_cache()
     return wl
 
 def remove_from_watchlist(coin: str) -> List[str]:
@@ -406,6 +408,7 @@ def remove_from_watchlist(coin: str) -> List[str]:
     if c in wl:
         wl.remove(c)
         save_watchlist(wl)
+    invalidate_quietness_cache()
     return wl
 
 def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
@@ -657,6 +660,11 @@ def get_meme_squeeze_radar() -> List[Dict[str, Any]]:
 QUIETNESS_CACHE = {"timestamp": 0.0, "data": []}
 QUIETNESS_LOCK = threading.Lock()
 
+def invalidate_quietness_cache():
+    with QUIETNESS_LOCK:
+        QUIETNESS_CACHE["timestamp"] = 0.0
+        QUIETNESS_CACHE["data"] = []
+
 def compute_tr(klines: list) -> list:
     trs = []
     for i in range(1, len(klines)):
@@ -735,12 +743,22 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
 
 def get_quietness_compression() -> List[Dict[str, Any]]:
     now = time.time()
-    with QUIETNESS_LOCK:
-        if now - QUIETNESS_CACHE["timestamp"] < 10.0 and len(QUIETNESS_CACHE["data"]) > 0:
-            return list(QUIETNESS_CACHE["data"])
-
     watchlist = get_watchlist()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(watchlist), 10)) as ex:
+    if not watchlist:
+        with QUIETNESS_LOCK:
+            QUIETNESS_CACHE["timestamp"] = now
+            QUIETNESS_CACHE["data"] = []
+        return []
+
+    with QUIETNESS_LOCK:
+        cached_data = QUIETNESS_CACHE.get("data", [])
+        cached_symbols = {x.get("symbol") for x in cached_data if isinstance(x, dict)}
+        current_symbols = set(watchlist)
+        if (now - QUIETNESS_CACHE["timestamp"] < 5.0) and cached_data and (cached_symbols == current_symbols):
+            return list(cached_data)
+
+    max_workers = max(1, min(len(watchlist), 10))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
         results = list(ex.map(process_screener_coin, watchlist))
 
     results.sort(key=lambda x: (0 if x["regime"] == "COILING" else (1 if x["regime"] == "NORMAL" else 2), x["qcr"]))
@@ -3076,6 +3094,12 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 wl = add_to_watchlist(coin)
             elif action == "remove" and coin:
                 wl = remove_from_watchlist(coin)
+            elif action == "clear":
+                save_watchlist([])
+                wl = []
+            elif action == "reset":
+                save_watchlist(list(DEFAULT_WATCHLIST))
+                wl = list(DEFAULT_WATCHLIST)
             else:
                 wl = get_watchlist()
             self.send_json_response(200, {"status": "ok", "watchlist": wl})
@@ -3225,6 +3249,12 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 wl = add_to_watchlist(coin)
             elif action == "remove" and coin:
                 wl = remove_from_watchlist(coin)
+            elif action == "clear":
+                save_watchlist([])
+                wl = []
+            elif action == "reset":
+                save_watchlist(list(DEFAULT_WATCHLIST))
+                wl = list(DEFAULT_WATCHLIST)
             else:
                 wl = get_watchlist()
             self.send_json_response(200, {"status": "ok", "watchlist": wl})

@@ -610,6 +610,9 @@
             <button onclick="handleAddWatchlistCoin()" class="px-3.5 py-1.5 rounded text-xs font-bold bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff] hover:bg-[#00e5ff]/30 transition pill-btn">
               + Add
             </button>
+            <button onclick="clearWatchlist()" class="px-2.5 py-1.5 rounded text-[11px] font-mono text-rose-400 border border-rose-900/60 hover:bg-rose-950/40 transition" title="Clear all coins from watchlist">
+              🗑️ Clear
+            </button>
             <button onclick="resetDefaultWatchlist()" class="px-2.5 py-1.5 rounded text-[11px] font-mono text-gray-400 border border-[#353842] hover:bg-gray-800 transition" title="Reset to default watchlist">
               ↺ Reset
             </button>
@@ -2672,10 +2675,31 @@ async function removeWatchlistCoin(coin) {
       const data = await resp.json();
       activeWatchlist = data.watchlist || [];
       renderWatchlistChips(activeWatchlist);
-      pollQuietnessScreener();
+      if (!activeWatchlist || activeWatchlist.length === 0) {
+        renderQuietnessTable([]);
+      } else {
+        pollQuietnessScreener();
+      }
     }
   } catch (err) {
     console.warn('Remove watchlist coin error:', err);
+  }
+}
+
+async function clearWatchlist() {
+  try {
+    const resp = await fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clear' })
+    });
+    if (resp.ok) {
+      activeWatchlist = [];
+      renderWatchlistChips([]);
+      renderQuietnessTable([]);
+    }
+  } catch (err) {
+    console.warn('Clear watchlist error:', err);
   }
 }
 
@@ -2685,7 +2709,7 @@ async function resetDefaultWatchlist() {
     const resp = await fetch('/api/watchlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ watchlist: defaults })
+      body: JSON.stringify({ action: 'reset' })
     });
     if (resp.ok) {
       const data = await resp.json();
@@ -2707,12 +2731,23 @@ function selectScreenerCoin(coin) {
 }
 
 async function pollQuietnessScreener() {
+  if (activeWatchlist && activeWatchlist.length === 0) {
+    renderQuietnessTable([]);
+    return;
+  }
   try {
     const resp = await fetch('/api/quietness_compression');
-    if (!resp.ok) return;
+    if (!resp.ok) {
+      if (activeWatchlist && activeWatchlist.length === 0) renderQuietnessTable([]);
+      return;
+    }
     const data = await resp.json();
     const items = Array.isArray(data) ? data : (data.screener || []);
-    renderQuietnessTable(items);
+    if (!activeWatchlist || activeWatchlist.length === 0) {
+      renderQuietnessTable([]);
+    } else {
+      renderQuietnessTable(items);
+    }
   } catch (err) {
     console.warn('Quietness screener fetch error:', err);
   }
@@ -2723,7 +2758,7 @@ function renderQuietnessTable(items) {
   if (!tbody) return;
 
   if (!items || items.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-gray-500 italic">No watchlist coins to screen. Add coins above.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-gray-500 italic font-mono text-xs">Watchlist empty. Type a coin symbol above to screen.</td></tr>`;
     return;
   }
 
