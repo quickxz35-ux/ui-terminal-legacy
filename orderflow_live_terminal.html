@@ -629,16 +629,15 @@
             <thead>
               <tr class="border-b border-[#353842] text-gray-400 text-[10px] uppercase">
                 <th class="py-1.5 px-2">Coin</th>
-                <th class="py-1.5 px-2">QCR Ratio (√60·eATR/ATR)</th>
-                <th class="py-1.5 px-2">1m eATR / 1h ATR</th>
-                <th class="py-1.5 px-2">24h Vol / Spread</th>
-                <th class="py-1.5 px-2">Regime Quality</th>
-                <th class="py-1.5 px-2 text-right">Nearest Magnet</th>
+                <th class="py-1.5 px-2">Setup Health Bar</th>
+                <th class="py-1.5 px-2">Breakout Status</th>
+                <th class="py-1.5 px-2">Trading Safety</th>
+                <th class="py-1.5 px-2 text-right">Target Level</th>
               </tr>
             </thead>
             <tbody id="quietnessTableBody" class="divide-y divide-[#1e2029]">
               <tr>
-                <td colspan="6" class="py-4 text-center text-gray-500 italic">Calculating quietness compression matrix for watchlist...</td>
+                <td colspan="5" class="py-4 text-center text-gray-500 italic">Calculating quietness compression matrix for watchlist...</td>
               </tr>
             </tbody>
           </table>
@@ -646,7 +645,7 @@
       </div>
 
       <div class="mt-2 pt-2 border-t border-[#353842] flex items-center justify-between text-[11px] font-mono text-gray-400">
-        <span>Red Team Quality Gates: Vol &gt; $15M • Spread &lt; 3.5 bps • QCR &lt; 0.50 (Coiling)</span>
+        <span>Safety Gates: Vol ≥ $15M • Trades ≥ 12/m • Continuous Spread Curve • Multiplicative Veto ($G_{safety} 	imes F_{fuel} 	imes G_{fric}$)</span>
         <span class="text-[#00e5ff] font-bold">CLICK COIN TO SWITCH CHART</span>
       </div>
     </div>
@@ -2758,7 +2757,7 @@ function renderQuietnessTable(items) {
   if (!tbody) return;
 
   if (!items || items.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-gray-500 italic font-mono text-xs">Watchlist empty. Type a coin symbol above to screen.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-gray-500 italic font-mono text-xs">Watchlist empty. Type a coin symbol above to screen.</td></tr>`;
     return;
   }
 
@@ -2767,58 +2766,129 @@ function renderQuietnessTable(items) {
     const isCurrent = item.symbol === currentCoin;
     const rowGlow = isCurrent ? 'bg-[#00e5ff]/10 border-l-2 border-[#00e5ff]' : 'hover:bg-[#12141c]';
 
-    const qcr = item.qcr || 1.0;
-    const qcrPct = Math.min(100, Math.round(qcr * 100));
+    const score = typeof item.setup_score === 'number' ? item.setup_score : 50.0;
+    const grade = item.setup_grade || (score >= 85 ? '⭐ A+ PRIME' : (score >= 70 ? '⚡ A COILING' : (score >= 50 ? '🌀 B BUILDING' : (score >= 30 ? '🌊 C CHOP' : '🛑 D AVOID'))));
+    const qcr = typeof item.qcr === 'number' ? item.qcr : 1.0;
+    const tCoil = item.t_coil_mins || 0;
+    const fuelScore = typeof item.fuel_score === 'number' ? item.fuel_score : 85;
+    const regime = item.regime || (qcr <= 0.385 ? 'READY_TO_POP' : (qcr <= 0.55 ? 'COILING' : (qcr <= 0.70 ? 'ACCUMULATING' : (qcr <= 0.90 ? 'NOISY_CHOP' : 'EXPANDED'))));
+    const regimeLabel = item.regime_label || (regime === 'READY_TO_POP' ? 'READY TO POP' : (regime === 'COILING' ? 'COILING' : (regime === 'ACCUMULATING' ? 'ACCUMULATING' : (regime === 'NOISY_CHOP' ? 'NOISY CHOP' : 'EXPANDED'))));
 
-    let regimeBadge = '';
-    const reg = item.regime || 'NORMAL';
-    if (reg === 'COILING') {
-      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950 text-cyan-300 border border-cyan-500 cyan-glow inline-flex items-center gap-1">
-        <span class="live-pulse">🌀</span> COILING
+    // Health bar styling
+    let barColor = 'bg-[#00e5ff]';
+    let gradeColor = 'text-cyan-400';
+    if (score >= 85) {
+      barColor = 'bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-[0_0_8px_rgba(0,229,255,0.6)]';
+      gradeColor = 'text-[#00e5ff] font-black';
+    } else if (score >= 70) {
+      barColor = 'bg-cyan-400';
+      gradeColor = 'text-cyan-300 font-bold';
+    } else if (score >= 50) {
+      barColor = 'bg-amber-400';
+      gradeColor = 'text-amber-400 font-bold';
+    } else if (score >= 30) {
+      barColor = 'bg-blue-400/60';
+      gradeColor = 'text-blue-300 font-semibold';
+    } else {
+      barColor = 'bg-[#5b6270]';
+      gradeColor = 'text-gray-400 font-normal';
+    }
+
+    // Breakout status badge
+    let statusBadge = '';
+    if (regime === 'READY_TO_POP' || qcr <= 0.385) {
+      statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950 text-cyan-300 border border-cyan-500 cyan-glow inline-flex items-center gap-1">
+        <span class="live-pulse">⚡</span> READY TO POP
       </span>`;
-    } else if (reg === 'WIDE_SPREAD') {
-      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-600">
-        ⚠️ WIDE SPREAD
+    } else if (regime === 'COILING' || qcr <= 0.55) {
+      statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-600 inline-flex items-center gap-1">
+        🌀 COILING
       </span>`;
-    } else if (reg === 'ZOMBIE_FILTERED') {
-      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-400 border border-stone-700">
-        🛑 ZOMBIE (&lt;$15M)
+    } else if (regime === 'ACCUMULATING' || qcr <= 0.70) {
+      statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-700">
+        📦 ACCUMULATING
+      </span>`;
+    } else if (regime === 'NOISY_CHOP' || qcr <= 0.90) {
+      statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#14151a] text-gray-400 border border-[#2a2d37]">
+        🌊 NOISY CHOP
       </span>`;
     } else {
-      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#121216] text-gray-300 border border-[#353842]">
-        ⚪ NORMAL
+      statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-950 text-blue-300 border border-blue-700">
+        🚀 EXPANDED
       </span>`;
     }
 
-    const qcrBarColor = qcr < 0.50 ? 'bg-[#00e5ff]' : 'bg-[#5b6270]';
-    const qcrTextColor = qcr < 0.50 ? 'text-[#00e5ff] font-black' : 'text-gray-300';
+    // Safety badge
+    let safetyBadge = '';
+    const isZombie = item.is_zombie || item.regime === 'ZOMBIE_FILTERED' || (item.vol_24h_usd && item.vol_24h_usd < 15000000);
+    const spreadBps = typeof item.spread_bps === 'number' ? item.spread_bps : 1.5;
+    if (isZombie) {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-400 border border-stone-700">🛑 ZOMBIE (&lt;$15M)</span>`;
+    } else if (spreadBps > 4.0) {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950 text-red-400 border border-red-700">🚫 WIDE (${spreadBps.toFixed(1)} bps)</span>`;
+    } else if (spreadBps > 2.5) {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-700">⚠️ MODERATE (${spreadBps.toFixed(1)} bps)</span>`;
+    } else {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">🛡️ SAFE (${spreadBps.toFixed(1)} bps)</span>`;
+    }
 
-    html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')">
+    // Target Level (Direction + exact price)
+    const mid = item.price || 1.0;
+    const targetPx = typeof item.nearest_magnet_price === 'number' && item.nearest_magnet_price > 0 ? item.nearest_magnet_price : (mid * (1.0 + (item.nearest_magnet_bps || 0.0) / 10000.0));
+    const rawSide = (item.nearest_magnet_side || (targetPx > mid ? 'CEILING' : 'FLOOR')).toUpperCase();
+    const isCeiling = rawSide === 'CEILING' || targetPx > mid;
+    const targetDistBps = Math.abs(typeof item.nearest_magnet_bps === 'number' ? item.nearest_magnet_bps : ((targetPx - mid) / mid * 10000.0));
+    const targetLabel = item.nearest_magnet_label || (isCeiling ? 'Resistance Ceiling' : 'Support Floor');
+
+    const targetSideIcon = isCeiling ? '🔺' : '🔻';
+    const targetSideText = isCeiling ? 'CEILING' : 'FLOOR';
+    const targetSign = isCeiling ? '+' : '-';
+    const targetColor = isCeiling ? 'text-[#ff5252]' : 'text-[#00e676]';
+
+    html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')"
+      data-symbol="${item.symbol}"
+      data-price="${mid}"
+      data-setup-score="${score.toFixed(1)}"
+      data-grade="${grade}"
+      data-status="${regimeLabel}"
+      data-qcr="${qcr.toFixed(3)}"
+      data-t-coil="${tCoil}"
+      data-fuel="${fuelScore}"
+      data-target-price="${targetPx}"
+      data-target-side="${targetSideText}"
+      data-target-bps="${targetDistBps.toFixed(1)}"
+      data-spread="${spreadBps.toFixed(2)}"
+      data-vol="${item.vol_24h_usd || 0}">
       <td class="py-2 px-2 font-bold flex items-center gap-1.5">
         <span class="text-white text-xs">${item.symbol}</span>
-        <span class="text-[10px] text-gray-400">${formatPrice(item.price)}</span>
+        <span class="text-[10px] text-gray-400">${formatPrice(mid)}</span>
       </td>
       <td class="py-2 px-2">
         <div class="flex items-center gap-2">
-          <span class="${qcrTextColor} text-xs w-10 text-right">${qcr.toFixed(3)}</span>
-          <div class="w-16 sm:w-20 bg-[#1e2029] h-2 rounded-full overflow-hidden">
-            <div class="${qcrBarColor} h-full rounded-full" style="width: ${Math.min(100, qcr * 80)}%"></div>
+          <span class="text-xs font-black text-white w-9 text-right">${score.toFixed(0)}</span>
+          <div class="w-16 sm:w-24 bg-[#1e2029] h-2 rounded-full overflow-hidden">
+            <div class="${barColor} h-full rounded-full transition-all" style="width: ${Math.min(100, Math.max(0, score))}%"></div>
           </div>
+          <span class="text-[10px] ${gradeColor} whitespace-nowrap">${grade}</span>
         </div>
       </td>
-      <td class="py-2 px-2 text-[11px] text-gray-300">
-        ${item.eatr_1m} / ${item.atr_1h}
+      <td class="py-2 px-2">
+        <div>${statusBadge}</div>
+        <div class="text-[9px] text-gray-400 mt-0.5">
+          ${tCoil > 0 ? `Coiling ${tCoil}m` : `QCR ${qcr.toFixed(3)}`} • Fuel ${fuelScore}%
+        </div>
       </td>
       <td class="py-2 px-2 text-[11px]">
-        <div class="font-bold text-gray-200">${formatUsdVolume(item.vol_24h_usd)}</div>
-        <div class="text-[10px] text-gray-400">${item.spread_bps.toFixed(1)} bps</div>
+        <div>${safetyBadge}</div>
+        <div class="text-[9px] text-gray-400 mt-0.5">Vol ${formatUsdVolume(item.vol_24h_usd || 0)}</div>
       </td>
-      <td class="py-2 px-2">${regimeBadge}</td>
       <td class="py-2 px-2 text-right">
-        <div class="font-bold text-[11px] ${item.nearest_magnet_bps <= 25 ? 'text-[#ff1744]' : (item.nearest_magnet_bps <= 60 ? 'text-[#ffab00]' : 'text-gray-300')}">
-          ${item.nearest_magnet_bps.toFixed(1)} bps
+        <div class="font-bold text-[11px] ${targetColor}">
+          ${targetSideIcon} ${targetSideText} ${formatPrice(targetPx)} (${targetSign}${targetDistBps.toFixed(1)} bps)
         </div>
-        <div class="text-[9px] text-gray-400 truncate max-w-[130px]" title="${item.nearest_magnet_label}">${item.nearest_magnet_label}</div>
+        <div class="text-[9px] text-gray-400 truncate max-w-[150px] ml-auto" title="${targetLabel}">
+          ${targetLabel}
+        </div>
       </td>
     </tr>`;
   });

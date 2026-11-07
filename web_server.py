@@ -71,7 +71,8 @@ try:
         fetch_multi_timeframe_open_interest,
         fetch_all_volume_pressures,
         fetch_funding_rate,
-        fetch_binance_24h_ticker
+        fetch_binance_24h_ticker,
+        fetch_binance_depth
     )
 except ImportError:
     engine_clean_symbol = None
@@ -84,6 +85,7 @@ except ImportError:
     fetch_all_volume_pressures = None
     fetch_funding_rate = None
     fetch_binance_24h_ticker = None
+    fetch_binance_depth = None
 
 try:
     from engine.metrics_engine import calculate_complete_microstructure_metrics
@@ -427,7 +429,10 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
     if not data and os.path.exists(latest_path):
         try:
             with open(latest_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                cand = json.load(f)
+                cand_coin = (cand.get("coin") or cand.get("symbol") or "").upper().replace("USDT", "")
+                if cand_coin == coin:
+                    data = cand
         except Exception:
             pass
 
@@ -518,8 +523,10 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
             continue
         if px <= 0:
             continue
+        if current_price > 0 and (abs(px - current_price) / current_price) > 0.35:
+            continue
 
-        rounded_px = round(px, 5 if px < 1.0 else (3 if px < 50.0 else 2))
+        rounded_px = round(px, 8 if px < 0.0001 else (5 if px < 1.0 else (3 if px < 50.0 else 2)))
         if rounded_px in seen_prices:
             continue
         seen_prices.add(rounded_px)
@@ -656,9 +663,28 @@ def get_meme_squeeze_radar() -> List[Dict[str, Any]]:
 
     return results
 
-# Quietness Compression Screener Cache & Logic
-QUIETNESS_CACHE = {"timestamp": 0.0, "data": []}
+# =========================================================================
+# Quietness Compression Screener (v2 Quantitative Engine)
+# =========================================================================
+SCREENER_CONFIG = {
+    "lambda_edge": 3.0,
+    "fee_taker_bps": 5.0,          # per side (10.0 round trip)
+    "slippage_bps": 1.5,           # per side (3.0 round trip)
+    "vol_floor_usd": 15_000_000.0,
+    "vol_saturation_usd": 250_000_000.0,
+    "spread_ceiling_bps": 4.0,
+    "eatr_floor_bps": 6.0,
+    "min_trades_1m": 12,
+}
+
+QUIETNESS_CACHE: Dict[str, Any] = {"timestamp": 0.0, "data": []}
 QUIETNESS_LOCK = threading.Lock()
+
+COIL_TRACKER: Dict[str, Dict[str, Any]] = {}
+COIL_TRACKER_LOCK = threading.Lock()
+
+SCREENER_OI_CACHE: Dict[str, Tuple[float, float]] = {}  # query_c -> (timestamp, delta_oi_1h)
+SCREENER_OI_LOCK = threading.Lock()
 
 def invalidate_quietness_cache():
     with QUIETNESS_LOCK:
@@ -690,6 +716,90 @@ def compute_eatr(trs: list, period: int = 14) -> float:
         val = alpha * tr + (1.0 - alpha) * val
     return val
 
+def fetch_live_l1_spread(coin: str, query_c: str, mid: float) -> Tuple[float, float, float]:
+    """
+    Obtains live best bid, best ask, and spread in bps.
+    - Checks in-memory TELEMETRY_CACHE for live book.
+    - Fallback to Binance ticker/bookTicker or depth.
+    - If available: spread_bps = max(0.2, round(((best_ask - best_bid) / mid) * 10000.0, 2))
+    - Fallback if book empty: 0.8 if coin == 'BTC' else (1.5 if coin == 'ETH' else 2.2)
+    """
+    # 1. Check in-memory telemetry cache
+    try:
+        with TELEMETRY_LOCK:
+            entry = TELEMETRY_CACHE.get(coin) or TELEMETRY_CACHE.get(query_c)
+            if entry and entry.get("payload"):
+                p = entry["payload"]
+                mb = p.get("multibook", {})
+                pbids = mb.get("primary_bids") or p.get("primary_bids") or []
+                pasks = mb.get("primary_asks") or p.get("primary_asks") or []
+                if pbids and pasks:
+                    bid = float(pbids[0][0])
+                    ask = float(pasks[0][0])
+                    ref_mid = mid if mid > 0 else (bid + ask) / 2.0
+                    if bid > 0 and ask > 0 and ref_mid > 0:
+                        sp = max(0.2, round(((ask - bid) / ref_mid) * 10000.0, 2))
+                        return bid, ask, sp
+    except Exception:
+        pass
+
+    # 2. Live Binance bookTicker fetch
+    pair = f"{query_c}USDT"
+    try:
+        url = f"https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol={pair}"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        bid = float(data.get("bidPrice", 0.0))
+        ask = float(data.get("askPrice", 0.0))
+        ref_mid = mid if mid > 0 else (bid + ask) / 2.0
+        if bid > 0 and ask > 0 and ref_mid > 0:
+            sp = max(0.2, round(((ask - bid) / ref_mid) * 10000.0, 2))
+            return bid, ask, sp
+    except Exception:
+        pass
+
+    # 3. Fallback to fetch_binance_depth if available
+    try:
+        if fetch_binance_depth:
+            bids, asks, _ = fetch_binance_depth(pair, limit=5)
+            if bids and asks:
+                bid = float(bids[0][0])
+                ask = float(asks[0][0])
+                ref_mid = mid if mid > 0 else (bid + ask) / 2.0
+                if bid > 0 and ask > 0 and ref_mid > 0:
+                    sp = max(0.2, round(((ask - bid) / ref_mid) * 10000.0, 2))
+                    return bid, ask, sp
+    except Exception:
+        pass
+
+    # 4. Fallback if book empty
+    fallback_sp = 0.8 if coin == "BTC" else (1.5 if coin == "ETH" else 2.2)
+    return 0.0, 0.0, fallback_sp
+
+def get_screener_delta_oi_1h(query_c: str) -> float:
+    """Cached multi-timeframe 1h Open Interest delta % with 45s TTL."""
+    now = time.time()
+    with SCREENER_OI_LOCK:
+        if query_c in SCREENER_OI_CACHE:
+            ts, val = SCREENER_OI_CACHE[query_c]
+            if now - ts < 45.0:
+                return val
+
+    delta_oi = 0.0
+    try:
+        if fetch_multi_timeframe_open_interest:
+            oi_res = fetch_multi_timeframe_open_interest(query_c)
+            if isinstance(oi_res, dict) and "1h" in oi_res:
+                delta_oi = float(oi_res["1h"].get("oi_delta_pct", 0.0))
+    except Exception:
+        pass
+
+    with SCREENER_OI_LOCK:
+        SCREENER_OI_CACHE[query_c] = (now, delta_oi)
+    return delta_oi
+
 def process_screener_coin(coin: str) -> Dict[str, Any]:
     query_c = coin
     if coin in ["PEPE", "SHIB", "BONK", "FLOKI"]:
@@ -699,6 +809,7 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     last_price = float(ticker.get("last_price", 0.0))
     vol_24h = float(ticker.get("volume_24h", 0.0))
     vol_usd = vol_24h * last_price if last_price > 0 else 0.0
+    ticker_available = bool(ticker.get("available", False))
 
     k1m_res = fetch_klines_by_interval(query_c, '1m', limit=25) if fetch_klines_by_interval else []
     k1h_res = fetch_klines_by_interval(query_c, '1h', limit=20) if fetch_klines_by_interval else []
@@ -710,35 +821,260 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     eatr_1m = compute_eatr(tr_1m, 14)
     atr_1h = compute_atr(tr_1h, 14)
 
+    # Ratio: QCR = sqrt(60) * eatr_1m / atr_1h
     qcr = round((math.sqrt(60.0) * eatr_1m) / atr_1h, 4) if atr_1h > 0 else 1.0
-    spread_bps = 1.0 if coin in ["BTC", "ETH"] else (1.8 if coin in ["SOL", "AVAX"] else 2.2)
 
-    if vol_usd > 0 and vol_usd < 15_000_000:
-        regime = "ZOMBIE_FILTERED"
-    elif spread_bps > 3.5:
-        regime = "WIDE_SPREAD"
-    elif qcr < 0.50:
-        regime = "COILING"
+    # Specification 2: Live L1 Spread Replacement (killing hardcoded spread)
+    ref_mid = last_price if last_price > 0 else 1.0
+    best_bid, best_ask, spread_bps = fetch_live_l1_spread(coin, query_c, ref_mid)
+    mid = (best_bid + best_ask) / 2.0 if (best_bid > 0 and best_ask > 0) else ref_mid
+    if mid <= 0:
+        mid = 1.0
+
+    # Hourly Volatility Horizon & Expected Edge
+    hourly_vol_bps = round(((math.sqrt(60.0) * eatr_1m) / mid) * 10000.0, 2)
+    eatr_bps = hourly_vol_bps
+    expected_edge_bps = round(SCREENER_CONFIG["lambda_edge"] * hourly_vol_bps, 2)
+
+    # 1m Trade Count & Nonzero TR Fraction
+    if k1m and len(k1m) > 0:
+        last_cnt = int(k1m[-1].get("trades_count", 0))
+        prev_cnt = int(k1m[-2].get("trades_count", 0)) if len(k1m) > 1 else last_cnt
+        n_trades_1m = max(last_cnt, prev_cnt)
     else:
-        regime = "NORMAL"
+        n_trades_1m = 0
 
+    nonzero_count = sum(1 for tr in tr_1m if tr > 1e-9)
+    nonzero_tr_fraction = (nonzero_count / len(tr_1m)) if tr_1m else 0.0
+
+    # Specification 3: Exact Continuous QCR Tiers (No 0.38/0.39 Gaps)
+    if qcr <= 0.385:
+        qcr_tier = "READY_TO_POP"
+        qcr_label = "READY TO POP"
+    elif qcr <= 0.55:
+        qcr_tier = "COILING"
+        qcr_label = "COILING"
+    elif qcr <= 0.70:
+        qcr_tier = "ACCUMULATING"
+        qcr_label = "ACCUMULATING"
+    elif qcr <= 0.90:
+        qcr_tier = "NOISY_CHOP"
+        qcr_label = "NOISY CHOP"
+    else:
+        qcr_tier = "EXPANDED"
+        qcr_label = "EXPANDED"
+
+    # Specification 4: Tracking Duration-in-State (T_coil)
+    now = time.time()
+    with COIL_TRACKER_LOCK:
+        if qcr <= 0.55:
+            coil_entry = COIL_TRACKER.get(coin)
+            if not coil_entry or coil_entry.get("first_coil_ts", 0.0) <= 0.0:
+                COIL_TRACKER[coin] = {"first_coil_ts": now, "consecutive_mins": 0}
+                t_coil_mins = 0
+            else:
+                first_ts = coil_entry["first_coil_ts"]
+                t_coil_mins = max(0, int((now - first_ts) / 60.0))
+                COIL_TRACKER[coin]["consecutive_mins"] = t_coil_mins
+        else:
+            COIL_TRACKER[coin] = {"first_coil_ts": 0.0, "consecutive_mins": 0}
+            t_coil_mins = 0
+
+    # Specification 5: Multiplicative Safety Gate (G_safety in [0, 1])
+    veto_reason = None
+    if vol_usd < SCREENER_CONFIG["vol_floor_usd"]:
+        veto_reason = "ZOMBIE_VOLUME"
+    elif n_trades_1m < SCREENER_CONFIG["min_trades_1m"]:
+        veto_reason = "LOW_ACTIVITY"
+    elif hourly_vol_bps < SCREENER_CONFIG["eatr_floor_bps"]:
+        veto_reason = "DEAD_VOLATILITY"
+    elif spread_bps > SCREENER_CONFIG["spread_ceiling_bps"]:
+        veto_reason = "WIDE_SPREAD"
+    elif nonzero_tr_fraction < 0.60:
+        veto_reason = "FLATLINED_TR"
+
+    g_stale = 1.0 if (ticker_available or k1m) else 0.0
+
+    if veto_reason or g_stale <= 0.0:
+        g_safety = 0.0
+        v_ramp = 0.5
+    else:
+        spread_term = max(0.0, min(1.0, 1.0 - (spread_bps / SCREENER_CONFIG["spread_ceiling_bps"]) ** 2))
+        ln_15m = math.log(SCREENER_CONFIG["vol_floor_usd"])
+        ln_250m = math.log(SCREENER_CONFIG["vol_saturation_usd"])
+        ln_vol = math.log(max(vol_usd, 1.0))
+        vol_ratio = (ln_vol - ln_15m) / (ln_250m - ln_15m)
+        v_ramp = 0.5 + 0.5 * max(0.0, min(1.0, vol_ratio))
+        g_safety = max(0.0, min(1.0, spread_term * v_ramp * g_stale))
+
+    # Specification 6: Friction Drag Model (G_fric)
+    drag_bps = round(spread_bps + 2.0 * SCREENER_CONFIG["fee_taker_bps"] + 2.0 * SCREENER_CONFIG["slippage_bps"], 2)
+    friction_ratio = round(drag_bps / max(1.0, expected_edge_bps), 4)
+
+    if friction_ratio >= 0.25:
+        g_fric = 0.0
+        friction_status = "PROHIBITIVE_FRICTION"
+        if not veto_reason:
+            veto_reason = "PROHIBITIVE_FRICTION"
+    elif friction_ratio > 0.15:
+        g_fric = 0.65
+        friction_status = "FRICTION_DRAG"
+    else:
+        g_fric = 1.0
+        friction_status = "OK"
+
+    # Specification 7: Fuel Multiplier (F_fuel in [0.7, 1.0])
+    delta_oi_1h = get_screener_delta_oi_1h(query_c)
+    if delta_oi_1h > 0.0:
+        f_fuel = max(0.7, min(1.0, 0.85 + 0.15 * min(delta_oi_1h / 3.0, 1.0)))
+        fuel_status = "Loaded Coil"
+    else:
+        f_fuel = max(0.7, min(0.85, 0.70 + 0.15 * max(delta_oi_1h / 3.0, -1.0)))
+        fuel_status = "Empty Coil"
+
+    # Specification 9: Target Level Direction and Exact Price
     zones = get_magnet_zones_for_symbol(coin)
-    nearest_bps = zones[0]["dist_bps"] if zones else 45.0
-    nearest_label = zones[0]["label"] if zones else "SMC Pool"
-    nearest_side = zones[0]["magnet_side"] if zones else "LONG"
+    valid_zones = []
+    if zones and isinstance(zones, list):
+        for z in zones:
+            z_px = float(z.get("price", 0.0))
+            if z_px > 0 and mid > 0 and (abs(z_px - mid) / mid) <= 0.20:
+                valid_zones.append(z)
+
+    if valid_zones:
+        valid_zones.sort(key=lambda z: abs(float(z.get("price", mid)) - mid))
+        top_zone = valid_zones[0]
+        magnet_px = float(top_zone.get("price", 0.0))
+        magnet_liq = float(top_zone.get("magnet_liq_usd", 5000000.0))
+        magnet_lbl = str(top_zone.get("label", "Institutional Magnet"))
+        if magnet_px > mid:
+            nearest_magnet_side = "CEILING"
+            dist_bps = round(((magnet_px - mid) / mid) * 10000.0, 2)
+            if dist_bps <= 0:
+                dist_bps = 0.1
+        else:
+            nearest_magnet_side = "FLOOR"
+            dist_bps = round(((magnet_px - mid) / mid) * 10000.0, 2)
+            if dist_bps >= 0:
+                dist_bps = -0.1
+    else:
+        nearest_magnet_side = "CEILING"
+        dist_bps = 35.0
+        raw_mag = mid * (1.0 + dist_bps / 10000.0)
+        magnet_px = round(raw_mag, 8 if raw_mag < 0.0001 else (5 if raw_mag < 1.0 else (3 if raw_mag < 50.0 else 2)))
+        magnet_lbl = "SMC Liquidity Pool"
+        magnet_liq = 5000000.0
+
+    nearest_magnet_price = magnet_px
+    nearest_magnet_bps = dist_bps
+    nearest_magnet_pct = round(dist_bps / 100.0, 4)
+    nearest_magnet_label = magnet_lbl
+    nearest_magnet_liq_usd = magnet_liq
+
+    # Specification 8: Composite Setup Health Bar Score (S in [0, 100])
+    if qcr <= 0.385:
+        s_coil = 100.0
+    elif qcr <= 0.75:
+        ratio = (0.75 - qcr) / (0.75 - 0.385)
+        s_coil = 100.0 * (max(0.0, min(1.0, ratio)) ** 1.4)
+    else:
+        s_coil = 0.0
+
+    c_factor = (s_coil / 100.0) * (0.5 + 0.5 * min(t_coil_mins / 90.0, 1.0))
+
+    d_mag = abs(nearest_magnet_bps)
+    if 15.0 <= d_mag <= 45.0:
+        p_mag = 1.0
+    elif d_mag < 15.0:
+        p_mag = max(0.2, d_mag / 15.0)
+    else:
+        p_mag = max(0.1, 1.0 - (d_mag - 45.0) / 105.0)
+
+    q_liq = min(1.0, nearest_magnet_liq_usd / 10_000_000.0) if nearest_magnet_liq_usd > 0 else 0.5
+    p_factor = p_mag * max(0.7, min(1.0, 0.7 + 0.3 * q_liq))
+
+    s_core = 100.0 * (0.55 * c_factor + 0.35 * p_factor + 0.10 * c_factor * p_factor)
+
+    s_raw = g_safety * f_fuel * g_fric * s_core
+    score = int(max(0, min(100, round(s_raw))))
+
+    # Grade Tiers
+    if score >= 85:
+        if (c_factor * p_factor >= 0.35) and (g_safety >= 0.999):
+            grade = "⭐ A+ PRIME"
+            grade_tier = "A_PLUS_PRIME"
+        else:
+            grade = "⚡ A COILING"
+            grade_tier = "A_COILING"
+    elif score >= 70:
+        grade = "⚡ A COILING"
+        grade_tier = "A_COILING"
+    elif score >= 50:
+        grade = "🌀 B BUILDING"
+        grade_tier = "B_BUILDING"
+    elif score >= 30:
+        grade = "🌊 C CHOP"
+        grade_tier = "C_CHOP"
+    else:
+        grade = "🛑 D AVOID"
+        grade_tier = "D_AVOID"
+
+    # Backward-compatible regime tag
+    if veto_reason == "ZOMBIE_VOLUME":
+        regime = "ZOMBIE_FILTERED"
+    elif veto_reason == "WIDE_SPREAD":
+        regime = "WIDE_SPREAD"
+    elif veto_reason:
+        regime = veto_reason
+    else:
+        regime = qcr_tier
 
     return {
         "symbol": coin,
-        "price": last_price,
+        "price": mid,
         "qcr": qcr,
+        "qcr_tier": qcr_tier,
+        "qcr_label": qcr_label,
         "eatr_1m": round(eatr_1m, 5 if eatr_1m < 0.01 else 3),
         "atr_1h": round(atr_1h, 5 if atr_1h < 0.01 else 3),
+        "eatr_bps": eatr_bps,
         "vol_24h_usd": round(vol_usd, 0),
         "spread_bps": spread_bps,
+        "t_coil_mins": t_coil_mins,
+        "g_safety": round(g_safety, 4),
+        "v_ramp": round(v_ramp, 4),
+        "veto_reason": veto_reason,
+        "is_zombie": bool(vol_usd < SCREENER_CONFIG["vol_floor_usd"]),
+        "drag_bps": drag_bps,
+        "expected_edge_bps": expected_edge_bps,
+        "friction_ratio": friction_ratio,
+        "g_fric": round(g_fric, 2),
+        "friction_status": friction_status,
+        "delta_oi_1h": round(delta_oi_1h, 2),
+        "f_fuel": round(f_fuel, 4),
+        "fuel_score": round(f_fuel * 100.0, 1),
+        "fuel_status": fuel_status,
+        "s_coil": round(s_coil, 2),
+        "c_factor": round(c_factor, 4),
+        "p_factor": round(p_factor, 4),
+        "p_mag": round(p_mag, 4),
+        "s_core": round(s_core, 2),
+        "score": score,
+        "setup_score": score,
+        "health_score": score,
+        "grade": grade,
+        "setup_grade": grade,
+        "grade_tier": grade_tier,
         "regime": regime,
-        "nearest_magnet_bps": nearest_bps,
-        "nearest_magnet_label": nearest_label,
-        "nearest_magnet_side": nearest_side
+        "regime_label": qcr_label,
+        "nearest_magnet_price": nearest_magnet_price,
+        "nearest_magnet_bps": nearest_magnet_bps,
+        "nearest_magnet_pct": nearest_magnet_pct,
+        "nearest_magnet_side": nearest_magnet_side,
+        "nearest_magnet_label": nearest_magnet_label,
+        "nearest_magnet_liq_usd": nearest_magnet_liq_usd,
+        "macro_event": False,
+        "macro_suppressed": False
     }
 
 def get_quietness_compression() -> List[Dict[str, Any]]:
@@ -761,7 +1097,27 @@ def get_quietness_compression() -> List[Dict[str, Any]]:
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
         results = list(ex.map(process_screener_coin, watchlist))
 
-    results.sort(key=lambda x: (0 if x["regime"] == "COILING" else (1 if x["regime"] == "NORMAL" else 2), x["qcr"]))
+    # Specification 10: Macro Event Circuit Breaker
+    # If > 60% of screened coins have QCR <= 0.385:
+    # Set macro_event = True across payload and suppress A+ PRIME (cap at A COILING).
+    coiling_count = sum(1 for x in results if x.get("qcr", 1.0) <= 0.385)
+    macro_event = (coiling_count / len(results) > 0.60) if results else False
+
+    for item in results:
+        item["macro_event"] = macro_event
+        if macro_event:
+            if item.get("grade") == "⭐ A+ PRIME":
+                item["grade"] = "⚡ A COILING"
+                item["setup_grade"] = "⚡ A COILING"
+                item["grade_tier"] = "A_COILING"
+                item["macro_suppressed"] = True
+            else:
+                item["macro_suppressed"] = False
+        else:
+            item["macro_suppressed"] = False
+
+    # Sort results: highest health score first, then lowest QCR
+    results.sort(key=lambda x: (-x.get("score", 0), x.get("qcr", 1.0)))
 
     with QUIETNESS_LOCK:
         QUIETNESS_CACHE["timestamp"] = time.time()
