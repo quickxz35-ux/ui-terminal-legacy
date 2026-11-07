@@ -9,6 +9,11 @@ A zero-dependency, ultra-low resource ($< 45\text{MB}$ RAM, $\sim 0.2\%$ CPU) re
 
 Designed specifically for active scalpers using **Bookmap** and **TradingView** who require instant, plain-English human decision support without confusing quant jargon.
 
+## 0. Position in the Desk Architecture (Pillar 3 of 3)
+This cockpit is the last pillar of a 3-pillar pipeline: the **institutional-level-engine** exports per-coin level packages to `C:\Users\gssjr\.bookmap\institutional_levels_<COIN>.json`, the **bookmap-institutional-column** JAR renders them as pills inside Bookmap, and this terminal overlays live microstructure + audio GO/NO-GO gating. Full topology, briefing-file locations, and desk role rules: skill `crypto-desk-sessions` (`references/tool-topology.md`).
+
+Cockpit note: wall-defense scoring tracks cumulative ABSORBED volume vs peak defended wall (not resting size — partial fills must not reset the sponge score), and the liquidation gate is dual-mode (accelerating cascade = stand down; decelerating flush into refilling walls = valid SFP). Confirm which cards are live in the current build against `/api/telemetry` before trusting any card description below — the cockpit spec evolves faster than this SKILL.md.
+
 ---
 
 ## 1. Available Terminal Interfaces

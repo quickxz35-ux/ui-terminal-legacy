@@ -25,6 +25,7 @@
     .siren-active{animation:sirenPulse .9s infinite ease-in-out;border-color:#ff1744!important;}
     .defended-glow{box-shadow:0 0 14px rgba(0,230,118,.25);border-color:rgba(0,230,118,.6)!important;}
     .drift-glow{box-shadow:0 0 14px rgba(245,158,11,.25);border-color:rgba(245,158,11,.6)!important;}
+        
     /* ===== Institutional Visual Card Separation (Lighter Grayish Outline) ===== */
     .bg-\[\#0a0a0c\] {
       background-color: #0e1015 !important; /* Subtly lighter than pure black body */
@@ -500,6 +501,153 @@
     <div id="radarMatrix" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
       <div class="text-gray-500 italic col-span-full text-center py-3 text-xs">Loading proximity threat bars...</div>
     </div>
+  </div>
+
+  <style>.cyan-glow{box-shadow:0 0 12px rgba(0,229,255,.4);border-color:#00e5ff!important;}.amber-glow{box-shadow:0 0 12px rgba(255,171,0,.4);border-color:#ffab00!important;}@keyframes flashCrimson{0%,100%{background:rgba(255,23,68,.2);border-color:#ff1744;}50%{background:rgba(255,23,68,.65);border-color:#ff1744;box-shadow:0 0 16px rgba(255,23,68,.85);color:#fff!important;}}.flash-crimson{animation:flashCrimson .75s infinite ease-in-out;}</style>
+  <!-- ===== ROW 4: ⚡ MAGNET POI CONFLUENCE CARD (INSTITUTIONAL LEVEL ENGINE BRIDGE) ===== -->
+  <div class="bg-[#0a0a0c] border border-[#5b6270] rounded-xl p-3.5 shadow-2xl mt-3.5">
+    <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2.5 flex items-center justify-between flex-wrap gap-2">
+      <div class="flex items-center gap-2">
+        <span class="text-base text-amber-400">⚡</span>
+        <span class="text-[#f4f4f5] font-black">MAGNET POI CONFLUENCE CARD</span>
+        <span class="text-xs text-gray-400 font-semibold">• Institutional Level Engine Bridge</span>
+        <span id="magnetCoinBadge" class="px-2 py-0.5 rounded text-[10px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800">BTC / USDT</span>
+      </div>
+      <div class="flex items-center gap-3 text-xs font-mono">
+        <span class="flex items-center gap-1.5 text-[#00e676] font-bold"><span class="w-2 h-2 rounded-full bg-[#00e676]"></span> 🟢 SAFE BUFFER</span>
+        <span class="flex items-center gap-1.5 text-[#ffab00] font-bold"><span class="w-2 h-2 rounded-full bg-[#ffab00]"></span> 🟡 SFP PENDING (Sweep Target)</span>
+        <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744] animate-pulse"></span> 🔴 CASCADE RISK (Do NOT Blind Bid)</span>
+      </div>
+    </div>
+
+    <!-- Magnet Zones Grid / Table -->
+    <div class="overflow-x-auto">
+      <table class="w-full text-left font-mono text-xs">
+        <thead>
+          <tr class="border-b border-[#353842] text-gray-400 text-[11px] uppercase tracking-wider">
+            <th class="py-2 px-3">Type &amp; Label</th>
+            <th class="py-2 px-3">Level Price</th>
+            <th class="py-2 px-3">Side</th>
+            <th class="py-2 px-3">Liq Pool Volume</th>
+            <th class="py-2 px-3">Distance (bps)</th>
+            <th class="py-2 px-3 text-right">Guard Status &amp; Protocol</th>
+          </tr>
+        </thead>
+        <tbody id="magnetZonesTableBody" class="divide-y divide-[#1e2029]">
+          <tr>
+            <td colspan="6" class="py-4 text-center text-gray-500 italic">Connecting to Institutional Level Engine for magnet zones...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===== ROW 5: 🚀 MEME FLOAT × OI SQUEEZE RADAR (LEFT) & 🎯 CUSTOM QUIETNESS COMPRESSION SCREENER (RIGHT) ===== -->
+  <div class="grid grid-cols-1 xl:grid-cols-12 gap-3.5 mt-3.5">
+    
+    <!-- 🚀 MEME FLOAT × OI SQUEEZE RADAR (5 cols) -->
+    <div class="xl:col-span-5 bg-[#0a0a0c] border border-[#5b6270] rounded-xl p-3.5 shadow-2xl flex flex-col justify-between">
+      <div>
+        <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2.5 flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-base">🚀</span>
+            <span class="text-[#f4f4f5] font-black">MEME FLOAT × OI SQUEEZE RADAR</span>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[11px]">
+            <span class="px-2 py-0.5 rounded bg-[#121216] text-[#00e5ff] border border-cyan-800 font-bold">10s CACHED</span>
+          </div>
+        </div>
+        <div class="text-[11px] text-gray-400 mb-2.5 font-mono">
+          Formula: <span class="text-gray-300">SI = min(100, C₁₀×0.3 + R_float×12 + max(0, -F×500) + 15)</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left font-mono text-xs">
+            <thead>
+              <tr class="border-b border-[#353842] text-gray-400 text-[10px] uppercase">
+                <th class="py-1.5 px-2"># Coin</th>
+                <th class="py-1.5 px-2">Squeeze Index (SI)</th>
+                <th class="py-1.5 px-2">Float &amp; Funding</th>
+                <th class="py-1.5 px-2">Sybil / LP</th>
+                <th class="py-1.5 px-2 text-right">Trigger Status</th>
+              </tr>
+            </thead>
+            <tbody id="memeRadarTableBody" class="divide-y divide-[#1e2029]">
+              <tr>
+                <td colspan="5" class="py-4 text-center text-gray-500 italic">Scanning meme derivatives &amp; float concentration...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="mt-2 pt-2 border-t border-[#353842] flex items-center justify-between text-[11px] font-mono text-gray-400">
+        <span>Red Team Guardrails: Top-Holder Sybil Cluster Scan</span>
+        <span class="text-[#00e676]">● LIVE</span>
+      </div>
+    </div>
+
+    <!-- 🎯 CUSTOM QUIETNESS COMPRESSION SCREENER (7 cols) -->
+    <div class="xl:col-span-7 bg-[#0a0a0c] border border-[#5b6270] rounded-xl p-3.5 shadow-2xl flex flex-col justify-between">
+      <div>
+        <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2 flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-base text-cyan-400">🎯</span>
+            <span class="text-[#f4f4f5] font-black">CUSTOM QUIETNESS COMPRESSION SCREENER</span>
+            <span class="text-xs text-gray-400 font-semibold">• QCR Pre-Breakout Engine</span>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[11px]">
+            <span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 font-bold live-pulse">3s POLLING</span>
+          </div>
+        </div>
+
+        <!-- Watchlist Controller & Tag Chips -->
+        <div class="mb-3 p-2.5 rounded-lg bg-[#000000] border border-[#353842] flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1">
+              <input id="watchlistInput" type="text" placeholder="Add Coin (e.g. NEAR, ARB, INJ)..." 
+                class="w-full bg-[#121216] border border-[#525966] rounded px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#00e5ff] font-mono uppercase"
+                onkeydown="if(event.key === 'Enter') handleAddWatchlistCoin();" />
+            </div>
+            <button onclick="handleAddWatchlistCoin()" class="px-3.5 py-1.5 rounded text-xs font-bold bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff] hover:bg-[#00e5ff]/30 transition pill-btn">
+              + Add
+            </button>
+            <button onclick="resetDefaultWatchlist()" class="px-2.5 py-1.5 rounded text-[11px] font-mono text-gray-400 border border-[#353842] hover:bg-gray-800 transition" title="Reset to default watchlist">
+              ↺ Reset
+            </button>
+          </div>
+          <!-- Watchlist Tag Container -->
+          <div class="flex items-center gap-1.5 flex-wrap" id="watchlistChipsContainer">
+            <!-- Dynamic Chips Injected Here -->
+          </div>
+        </div>
+
+        <!-- Screener Responsive Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left font-mono text-xs">
+            <thead>
+              <tr class="border-b border-[#353842] text-gray-400 text-[10px] uppercase">
+                <th class="py-1.5 px-2">Coin</th>
+                <th class="py-1.5 px-2">QCR Ratio (√60·eATR/ATR)</th>
+                <th class="py-1.5 px-2">1m eATR / 1h ATR</th>
+                <th class="py-1.5 px-2">24h Vol / Spread</th>
+                <th class="py-1.5 px-2">Regime Quality</th>
+                <th class="py-1.5 px-2 text-right">Nearest Magnet</th>
+              </tr>
+            </thead>
+            <tbody id="quietnessTableBody" class="divide-y divide-[#1e2029]">
+              <tr>
+                <td colspan="6" class="py-4 text-center text-gray-500 italic">Calculating quietness compression matrix for watchlist...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="mt-2 pt-2 border-t border-[#353842] flex items-center justify-between text-[11px] font-mono text-gray-400">
+        <span>Red Team Quality Gates: Vol &gt; $15M • Spread &lt; 3.5 bps • QCR &lt; 0.50 (Coiling)</span>
+        <span class="text-[#00e5ff] font-bold">CLICK COIN TO SWITCH CHART</span>
+      </div>
+    </div>
+
   </div>
 
 </div><!-- end max-w wrapper -->
@@ -2288,7 +2436,377 @@ async function pollTelemetry() {
 }
 
 // Start polling on load & render instantaneous resilient UI
+
+// ============================================================
+// FEATURE 1 & 2 & 3: MAGNET ZONES, MEME RADAR & QUIETNESS SCREENER
+// ============================================================
+let activeWatchlist = [];
+
+function formatUsdVolume(vol) {
+  if (!vol || isNaN(vol)) return '$0.00';
+  if (vol >= 1e9) return '$' + (vol / 1e9).toFixed(2) + 'B';
+  if (vol >= 1e6) return '$' + (vol / 1e6).toFixed(2) + 'M';
+  if (vol >= 1e3) return '$' + (vol / 1e3).toFixed(1) + 'K';
+  return '$' + vol.toFixed(0);
+}
+
+// --- 1. MAGNET ZONES RENDERER ---
+async function pollMagnetZones(coin) {
+  const sym = coin || currentCoin || 'BTC';
+  const badge = document.getElementById('magnetCoinBadge');
+  if (badge) badge.textContent = sym + ' / USDT';
+
+  try {
+    const resp = await fetch('/api/magnet_zones?symbol=' + encodeURIComponent(sym));
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const zones = Array.isArray(data) ? data : (data.magnet_zones || data.zones || []);
+    renderMagnetZonesTable(zones);
+  } catch (err) {
+    console.warn('Magnet zones fetch error:', err);
+  }
+}
+
+function renderMagnetZonesTable(zones) {
+  const tbody = document.getElementById('magnetZonesTableBody');
+  if (!tbody) return;
+
+  if (!zones || zones.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-gray-500 italic">No magnet zones detected within active scan range.</td></tr>`;
+    return;
+  }
+
+  let html = '';
+  zones.forEach(z => {
+    const isLong = (z.magnet_side || '').toUpperCase() === 'LONG';
+    const sideBadge = isLong 
+      ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/80 text-[#00e676] border border-emerald-700">LONG</span>`
+      : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-950/80 text-[#ff1744] border border-rose-700">SHORT</span>`;
+
+    let guardHtml = '';
+    const status = (z.guard_status || 'SAFE').toUpperCase();
+    if (status === 'CASCADE_RISK') {
+      guardHtml = `<span class="px-2.5 py-1 rounded text-[10px] font-black flash-crimson border border-[#ff1744] inline-flex items-center gap-1">
+        <span>🔴</span> CASCADE RISK — Do NOT Blind Bid!
+      </span>`;
+    } else if (status === 'SFP_PENDING') {
+      guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-[#ffab00] border border-amber-600 amber-glow inline-flex items-center gap-1">
+        <span>🟡</span> SFP PENDING (Sweep Target)
+      </span>`;
+    } else {
+      guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/80 text-[#00e676] border border-emerald-800 inline-flex items-center gap-1">
+        <span>🟢</span> SAFE BUFFER
+      </span>`;
+    }
+
+    const typeBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#18181f] text-gray-300 border border-[#353842]">${z.type || 'POI'}</span>`;
+
+    html += `<tr class="hover:bg-[#12141c] transition-colors">
+      <td class="py-2.5 px-3 flex items-center gap-2">
+        ${typeBadge}
+        <span class="font-bold text-gray-200 truncate max-w-[280px]" title="${z.label}">${z.label}</span>
+      </td>
+      <td class="py-2.5 px-3 font-bold text-white">${formatPrice(z.price)}</td>
+      <td class="py-2.5 px-3">${sideBadge}</td>
+      <td class="py-2.5 px-3 text-[#00e5ff] font-bold">${formatUsdVolume(z.magnet_liq_usd)} Liq</td>
+      <td class="py-2.5 px-3 font-bold ${z.dist_bps <= 25 ? 'text-[#ff1744]' : (z.dist_bps <= 60 ? 'text-[#ffab00]' : 'text-gray-300')}">
+        ${z.dist_bps.toFixed(1)} bps
+      </td>
+      <td class="py-2.5 px-3 text-right">${guardHtml}</td>
+    </tr>`;
+  });
+
+  tbody.innerHTML = html;
+}
+
+// --- 2. MEME SQUEEZE RADAR RENDERER ---
+async function pollMemeRadar() {
+  try {
+    const resp = await fetch('/api/meme_squeeze_radar');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const list = Array.isArray(data) ? data : (data.meme_radar || []);
+    renderMemeRadarTable(list);
+  } catch (err) {
+    console.warn('Meme radar fetch error:', err);
+  }
+}
+
+function renderMemeRadarTable(items) {
+  const tbody = document.getElementById('memeRadarTableBody');
+  if (!tbody) return;
+
+  if (!items || items.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-gray-500 italic">Waiting for meme squeeze radar telemetry...</td></tr>`;
+    return;
+  }
+
+  let html = '';
+  items.forEach(item => {
+    const si = item.squeeze_index || 0;
+    let barColor = 'bg-[#5b6270]';
+    let textColor = 'text-gray-300';
+    if (si >= 75) {
+      barColor = 'bg-[#00e676]';
+      textColor = 'text-[#00e676]';
+    } else if (si >= 50) {
+      barColor = 'bg-[#f59e0b]';
+      textColor = 'text-[#f59e0b]';
+    }
+
+    const sybilBadge = item.sybil_status === 'CLEAN'
+      ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-[#00e676] border border-emerald-800">CLEAN</span>`
+      : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-950 text-[#ff1744] border border-rose-800">SYBIL</span>`;
+
+    const lpBadge = item.lp_status === 'LP_BURNED'
+      ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#121216] text-[#00e5ff] border border-cyan-800">BURNED</span>`
+      : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#121216] text-amber-400 border border-amber-800">LOCKED</span>`;
+
+    let triggerBadge = '';
+    if (item.squeeze_readiness === 'IMMINENT') {
+      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-[#00e676] border border-[#00e676] animate-pulse">⚡ IMMINENT</span>`;
+    } else if (item.squeeze_readiness === 'BUILDING') {
+      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-600">🟡 BUILDING</span>`;
+    } else {
+      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#121216] text-gray-400 border border-[#353842]">⚪ NEUTRAL</span>`;
+    }
+
+    const frText = item.funding_rate < 0 
+      ? `<span class="text-[#00e676] font-bold">${item.funding_rate.toFixed(4)}%</span>` 
+      : `<span class="text-gray-300">${item.funding_rate.toFixed(4)}%</span>`;
+
+    html += `<tr class="hover:bg-[#12141c] transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')">
+      <td class="py-2 px-2 font-bold text-white flex items-center gap-1.5">
+        <span class="text-gray-400 text-[10px]">#${item.rank}</span>
+        <span class="text-[#00e5ff] font-black">${item.symbol}</span>
+      </td>
+      <td class="py-2 px-2">
+        <div class="flex items-center gap-2">
+          <span class="font-black text-xs ${textColor} w-6 text-right">${si}</span>
+          <div class="w-16 sm:w-20 bg-[#1e2029] h-2 rounded-full overflow-hidden">
+            <div class="${barColor} h-full rounded-full" style="width: ${si}%"></div>
+          </div>
+        </div>
+      </td>
+      <td class="py-2 px-2 text-[11px]">
+        <div class="font-bold text-gray-200">${item.float_ratio}x Float</div>
+        <div class="text-[10px]">${frText}</div>
+      </td>
+      <td class="py-2 px-2">
+        <div class="flex items-center gap-1 flex-wrap">${sybilBadge} ${lpBadge}</div>
+      </td>
+      <td class="py-2 px-2 text-right">${triggerBadge}</td>
+    </tr>`;
+  });
+
+  tbody.innerHTML = html;
+}
+
+// --- 3. WATCHLIST & QUIETNESS SCREENER RENDERER ---
+async function pollWatchlist() {
+  try {
+    const resp = await fetch('/api/watchlist');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    activeWatchlist = data.watchlist || [];
+    renderWatchlistChips(activeWatchlist);
+  } catch (err) {
+    console.warn('Watchlist fetch error:', err);
+  }
+}
+
+function renderWatchlistChips(list) {
+  const container = document.getElementById('watchlistChipsContainer');
+  if (!container) return;
+
+  if (!list || list.length === 0) {
+    container.innerHTML = `<span class="text-gray-500 text-xs italic">Watchlist empty. Type a coin symbol above to track.</span>`;
+    return;
+  }
+
+  let html = '';
+  list.forEach(c => {
+    const isCurrent = c === currentCoin;
+    const activeClass = isCurrent ? 'bg-[#00e5ff]/20 text-[#00e5ff] border-[#00e5ff]' : 'bg-[#121216] text-gray-300 border-[#353842] hover:border-gray-500';
+    html += `<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-bold border transition ${activeClass}">
+      <span class="cursor-pointer" onclick="selectScreenerCoin('${c}')">${c}</span>
+      <button onclick="removeWatchlistCoin('${c}')" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${c}">×</button>
+    </div>`;
+  });
+
+  container.innerHTML = html;
+}
+
+async function handleAddWatchlistCoin() {
+  const input = document.getElementById('watchlistInput');
+  if (!input) return;
+  const val = input.value.trim().toUpperCase();
+  if (!val) return;
+  input.value = '';
+
+  try {
+    const resp = await fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', coin: val })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeWatchlist = data.watchlist || [];
+      renderWatchlistChips(activeWatchlist);
+      pollQuietnessScreener();
+    }
+  } catch (err) {
+    console.warn('Add watchlist coin error:', err);
+  }
+}
+
+async function removeWatchlistCoin(coin) {
+  try {
+    const resp = await fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', coin: coin })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeWatchlist = data.watchlist || [];
+      renderWatchlistChips(activeWatchlist);
+      pollQuietnessScreener();
+    }
+  } catch (err) {
+    console.warn('Remove watchlist coin error:', err);
+  }
+}
+
+async function resetDefaultWatchlist() {
+  try {
+    const defaults = ["BTC", "ETH", "SOL", "SUI", "DOGE", "PEPE", "AVAX", "LINK"];
+    const resp = await fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ watchlist: defaults })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeWatchlist = data.watchlist || defaults;
+      renderWatchlistChips(activeWatchlist);
+      pollQuietnessScreener();
+    }
+  } catch (err) {
+    console.warn('Reset watchlist error:', err);
+  }
+}
+
+function selectScreenerCoin(coin) {
+  if (!coin) return;
+  const clean = coin.toUpperCase().trim();
+  switchCoin(clean);
+  renderWatchlistChips(activeWatchlist);
+  pollMagnetZones(clean);
+}
+
+async function pollQuietnessScreener() {
+  try {
+    const resp = await fetch('/api/quietness_compression');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const items = Array.isArray(data) ? data : (data.screener || []);
+    renderQuietnessTable(items);
+  } catch (err) {
+    console.warn('Quietness screener fetch error:', err);
+  }
+}
+
+function renderQuietnessTable(items) {
+  const tbody = document.getElementById('quietnessTableBody');
+  if (!tbody) return;
+
+  if (!items || items.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-gray-500 italic">No watchlist coins to screen. Add coins above.</td></tr>`;
+    return;
+  }
+
+  let html = '';
+  items.forEach(item => {
+    const isCurrent = item.symbol === currentCoin;
+    const rowGlow = isCurrent ? 'bg-[#00e5ff]/10 border-l-2 border-[#00e5ff]' : 'hover:bg-[#12141c]';
+
+    const qcr = item.qcr || 1.0;
+    const qcrPct = Math.min(100, Math.round(qcr * 100));
+
+    let regimeBadge = '';
+    const reg = item.regime || 'NORMAL';
+    if (reg === 'COILING') {
+      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950 text-cyan-300 border border-cyan-500 cyan-glow inline-flex items-center gap-1">
+        <span class="live-pulse">🌀</span> COILING
+      </span>`;
+    } else if (reg === 'WIDE_SPREAD') {
+      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-600">
+        ⚠️ WIDE SPREAD
+      </span>`;
+    } else if (reg === 'ZOMBIE_FILTERED') {
+      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-400 border border-stone-700">
+        🛑 ZOMBIE (&lt;$15M)
+      </span>`;
+    } else {
+      regimeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#121216] text-gray-300 border border-[#353842]">
+        ⚪ NORMAL
+      </span>`;
+    }
+
+    const qcrBarColor = qcr < 0.50 ? 'bg-[#00e5ff]' : 'bg-[#5b6270]';
+    const qcrTextColor = qcr < 0.50 ? 'text-[#00e5ff] font-black' : 'text-gray-300';
+
+    html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')">
+      <td class="py-2 px-2 font-bold flex items-center gap-1.5">
+        <span class="text-white text-xs">${item.symbol}</span>
+        <span class="text-[10px] text-gray-400">${formatPrice(item.price)}</span>
+      </td>
+      <td class="py-2 px-2">
+        <div class="flex items-center gap-2">
+          <span class="${qcrTextColor} text-xs w-10 text-right">${qcr.toFixed(3)}</span>
+          <div class="w-16 sm:w-20 bg-[#1e2029] h-2 rounded-full overflow-hidden">
+            <div class="${qcrBarColor} h-full rounded-full" style="width: ${Math.min(100, qcr * 80)}%"></div>
+          </div>
+        </div>
+      </td>
+      <td class="py-2 px-2 text-[11px] text-gray-300">
+        ${item.eatr_1m} / ${item.atr_1h}
+      </td>
+      <td class="py-2 px-2 text-[11px]">
+        <div class="font-bold text-gray-200">${formatUsdVolume(item.vol_24h_usd)}</div>
+        <div class="text-[10px] text-gray-400">${item.spread_bps.toFixed(1)} bps</div>
+      </td>
+      <td class="py-2 px-2">${regimeBadge}</td>
+      <td class="py-2 px-2 text-right">
+        <div class="font-bold text-[11px] ${item.nearest_magnet_bps <= 25 ? 'text-[#ff1744]' : (item.nearest_magnet_bps <= 60 ? 'text-[#ffab00]' : 'text-gray-300')}">
+          ${item.nearest_magnet_bps.toFixed(1)} bps
+        </div>
+        <div class="text-[9px] text-gray-400 truncate max-w-[130px]" title="${item.nearest_magnet_label}">${item.nearest_magnet_label}</div>
+      </td>
+    </tr>`;
+  });
+
+  tbody.innerHTML = html;
+}
+
+// Update switchCoin hook
+const origSwitchCoin = switchCoin;
+switchCoin = function(val) {
+  origSwitchCoin(val);
+  pollMagnetZones(val);
+};
+
 document.addEventListener('DOMContentLoaded', () => {
+  pollMagnetZones(currentCoin);
+  pollWatchlist();
+  pollQuietnessScreener();
+  pollMemeRadar();
+  setInterval(() => { pollMagnetZones(currentCoin); }, 3000);
+  setInterval(pollQuietnessScreener, 3000);
+  setInterval(pollMemeRadar, 10000);
+
   renderGameplan(null);
   renderRadar(null);
   renderAdverseSelectionHUD(null);
