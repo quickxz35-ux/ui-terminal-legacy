@@ -907,22 +907,6 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
         v_ramp = 0.5 + 0.5 * max(0.0, min(1.0, vol_ratio))
         g_safety = max(0.0, min(1.0, spread_term * v_ramp * g_stale))
 
-    # Specification 6: Friction Drag Model (G_fric)
-    drag_bps = round(spread_bps + 2.0 * SCREENER_CONFIG["fee_taker_bps"] + 2.0 * SCREENER_CONFIG["slippage_bps"], 2)
-    friction_ratio = round(drag_bps / max(1.0, expected_edge_bps), 4)
-
-    if friction_ratio >= 0.25:
-        g_fric = 0.0
-        friction_status = "PROHIBITIVE_FRICTION"
-        if not veto_reason:
-            veto_reason = "PROHIBITIVE_FRICTION"
-    elif friction_ratio > 0.15:
-        g_fric = 0.65
-        friction_status = "FRICTION_DRAG"
-    else:
-        g_fric = 1.0
-        friction_status = "OK"
-
     # Specification 7: Fuel Multiplier (F_fuel in [0.7, 1.0])
     delta_oi_1h = get_screener_delta_oi_1h(query_c)
     if delta_oi_1h > 0.0:
@@ -970,6 +954,25 @@ def process_screener_coin(coin: str) -> Dict[str, Any]:
     nearest_magnet_pct = round(dist_bps / 100.0, 4)
     nearest_magnet_label = magnet_lbl
     nearest_magnet_liq_usd = magnet_liq
+
+    # Specification 6: Friction Drag Model (G_fric)
+    # Drag = spread + 2*taker_fee + 2*slippage (~13 bps)
+    # Evaluated against effective runway max(expected_edge, abs(dist_bps))
+    drag_bps = round(spread_bps + 2.0 * SCREENER_CONFIG["fee_taker_bps"] + 2.0 * SCREENER_CONFIG["slippage_bps"], 2)
+    effective_runway_bps = max(expected_edge_bps, abs(dist_bps))
+    friction_ratio = round(drag_bps / max(1.0, effective_runway_bps), 4)
+
+    if friction_ratio >= 0.75:
+        g_fric = 0.0
+        friction_status = "PROHIBITIVE_FRICTION"
+        if not veto_reason:
+            veto_reason = "PROHIBITIVE_FRICTION"
+    elif friction_ratio > 0.40:
+        g_fric = 0.65
+        friction_status = "FRICTION_DRAG"
+    else:
+        g_fric = 1.0
+        friction_status = "OK" 
 
     # Specification 8: Composite Setup Health Bar Score (S in [0, 100])
     if qcr <= 0.385:

@@ -644,9 +644,9 @@
         </div>
       </div>
 
-      <div class="mt-2 pt-2 border-t border-[#353842] flex items-center justify-between text-[11px] font-mono text-gray-400">
-        <span>Safety Gates: Vol ≥ $15M • Trades ≥ 12/m • Continuous Spread Curve • Multiplicative Veto ($G_{safety} 	imes F_{fuel} 	imes G_{fric}$)</span>
-        <span class="text-[#00e5ff] font-bold">CLICK COIN TO SWITCH CHART</span>
+            <div class="mt-2 pt-2 border-t border-[#262833] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-gray-400">
+        <span>Safety Gates: Vol ≥ $15M • Trades ≥ 12/m • Continuous Spread • Multiplicative Veto (G_safety × F_fuel × G_fric)</span>
+        <span class="text-[#00e5ff] font-bold tracking-wide">💡 CLICK COIN TO SWITCH CHART</span>
       </div>
     </div>
 
@@ -2818,16 +2818,26 @@ function renderQuietnessTable(items) {
       </span>`;
     }
 
-    // Safety badge
+    // Safety badge with explicit veto handling
     let safetyBadge = '';
     const isZombie = item.is_zombie || item.regime === 'ZOMBIE_FILTERED' || (item.vol_24h_usd && item.vol_24h_usd < 15000000);
     const spreadBps = typeof item.spread_bps === 'number' ? item.spread_bps : 1.5;
-    if (isZombie) {
+    const vetoReason = item.veto_reason || (item.g_fric === 0 ? 'PROHIBITIVE_FRICTION' : null);
+
+    if (isZombie || vetoReason === 'ZOMBIE_VOLUME') {
       safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-400 border border-stone-700">🛑 ZOMBIE (&lt;$15M)</span>`;
-    } else if (spreadBps > 4.0) {
+    } else if (vetoReason === 'DEAD_VOLATILITY') {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-700">🛑 DEAD VOL (&lt;6 bps)</span>`;
+    } else if (vetoReason === 'PROHIBITIVE_FRICTION') {
+      const fPct = Math.round((item.friction_ratio || 0.8) * 100);
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950 text-red-400 border border-red-700">🛑 FEE DRAG (${fPct}%)</span>`;
+    } else if (vetoReason === 'LOW_ACTIVITY') {
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-700">🛑 LOW ACTIVITY (&lt;12t)</span>`;
+    } else if (vetoReason === 'WIDE_SPREAD' || spreadBps > 4.0) {
       safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950 text-red-400 border border-red-700">🚫 WIDE (${spreadBps.toFixed(1)} bps)</span>`;
-    } else if (spreadBps > 2.5) {
-      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-700">⚠️ MODERATE (${spreadBps.toFixed(1)} bps)</span>`;
+    } else if (spreadBps > 2.5 || item.g_fric === 0.65) {
+      const dragTag = item.g_fric === 0.65 ? ' • Drag' : '';
+      safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-700">⚠️ MODERATE (${spreadBps.toFixed(1)} bps${dragTag})</span>`;
     } else {
       safetyBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">🛡️ SAFE (${spreadBps.toFixed(1)} bps)</span>`;
     }
@@ -2871,6 +2881,7 @@ function renderQuietnessTable(items) {
           </div>
           <span class="text-[10px] ${gradeColor} whitespace-nowrap">${grade}</span>
         </div>
+        ${vetoReason ? `<div class="text-[9px] text-red-400/90 font-mono mt-0.5 ml-11">Veto: ${vetoReason.replace('_', ' ')}</div>` : (item.g_fric === 0.65 ? `<div class="text-[9px] text-amber-400/80 font-mono mt-0.5 ml-11">Haircut: 35% Fee Drag</div>` : '')}
       </td>
       <td class="py-2 px-2">
         <div>${statusBadge}</div>
