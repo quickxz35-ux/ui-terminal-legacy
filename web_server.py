@@ -155,6 +155,24 @@ def clean_symbol(symbol: str) -> tuple[str, str]:
         coin = s
     if not coin:
         coin = "BTC"
+
+    multiplier_map = {
+        "PEPE": ("1000PEPE", "1000PEPEUSDT"),
+        "SHIB": ("1000SHIB", "1000SHIBUSDT"),
+        "BONK": ("1000BONK", "1000BONKUSDT"),
+        "FLOKI": ("1000FLOKI", "1000FLOKIUSDT"),
+        "SATS": ("1000SATS", "1000SATSUSDT"),
+        "LUNC": ("1000LUNC", "1000LUNCUSDT"),
+        "XEC": ("1000XEC", "1000XECUSDT"),
+        "MOG": ("1000000MOG", "1000000MOGUSDT"),
+        "BABYDOGE": ("1MBABYDOGE", "1MBABYDOGEUSDT"),
+        "CHEEMS": ("1000CHEEMS", "1000CHEEMSUSDT"),
+        "CAT": ("1000CAT", "1000CATUSDT"),
+        "RATS": ("1000RATS", "1000RATSUSDT"),
+    }
+    if coin in multiplier_map:
+        return multiplier_map[coin]
+
     return coin, f"{coin}USDT"
 
 # -------------------------------------------------------------------------
@@ -2634,6 +2652,9 @@ class AsymmetricRegimeEngine:
                 "full_label": f"🧽 WHALE SPONGE (Absorption Accumulation • {dwell_sec}s)",
                 "action": "Safe to Buy Long",
                 "trader_action": "[🛡️ SAFE LONG ENTRY — Wall Defense]",
+                "provisional_go": False,
+                "provisional_reason": "",
+                "starved": False,
                 "color": "emerald",
                 "bg_color": "bg-emerald-950/80",
                 "border_color": "border-[#00e676]",
@@ -2649,12 +2670,30 @@ class AsymmetricRegimeEngine:
                 "details": f"Resting bid absorption confirmed ({dwell_sec}s). Score {st.s_sponge:.2f}, OFI skew {skew:.2f}x."
             }
         elif mode == "ROCKET":
+            if st.is_starved:
+                action_str = "[🚫 DO NOT CHASE — Tape Starved / No Flow]"
+                full_lbl = f"🚀 ROCKET (FEED STARVED • {dwell_sec}s Outage Lockout)"
+                mode_lbl = "🚀 ROCKET (STARVED)"
+                act_desc = "Stand Aside / Feed Starved"
+            elif st.provisional_go:
+                action_str = "[⚠️ PROVISIONAL GO: Resistance Absorption — Reduced Size Only]"
+                full_lbl = f"🚀 ROCKET (Provisional Refill • {dwell_sec}s)"
+                mode_lbl = "🚀 ROCKET (PROVISIONAL)"
+                act_desc = "Provisional Momentum Allowed (Reduced Size)"
+            else:
+                action_str = "[⚡ RIDE MOMENTUM — Trail Stop Close]"
+                full_lbl = f"🚀 ROCKET (Breakout / Momentum • {dwell_sec}s)"
+                mode_lbl = "🚀 ROCKET"
+                act_desc = "Ride Momentum Long"
             return {
                 "mode": "ROCKET",
-                "label": "🚀 ROCKET",
-                "full_label": f"🚀 ROCKET (Breakout / Momentum • {dwell_sec}s)",
-                "action": "Ride Momentum Long",
-                "trader_action": "[⚡ RIDE MOMENTUM — Trail Stop Close]",
+                "label": mode_lbl,
+                "full_label": full_lbl,
+                "action": act_desc,
+                "trader_action": action_str,
+                "provisional_go": st.provisional_go,
+                "provisional_reason": st.provisional_reason,
+                "starved": st.is_starved,
                 "color": "cyan",
                 "bg_color": "bg-cyan-950/80",
                 "border_color": "border-[#00e5ff]",
@@ -2676,6 +2715,9 @@ class AsymmetricRegimeEngine:
                 "full_label": f"🏓 PING-PONG (Range Chop • {dwell_sec}s)",
                 "action": "Fade Boundaries / Stand Aside",
                 "trader_action": "[🏓 FADE THE EDGES — Scalp Range Extremes]",
+                "provisional_go": False,
+                "provisional_reason": "",
+                "starved": False,
                 "color": "amber",
                 "bg_color": "bg-amber-950/80",
                 "border_color": "border-[#f59e0b]",
@@ -3466,6 +3508,18 @@ def compute_crowd_trap_state(top_pos_l: float, top_pos_s: float, ret_acc_l: floa
 
     return crowd_trap, trap_status, divergence, bottom_line
 
+def format_canonical_price(val: float) -> float:
+    """Dynamic precision price formatting: preserves up to 8 decimals for sub-dollar / micro coins."""
+    if val <= 0:
+        return 0.0
+    if val >= 100.0:
+        return round(val, 2)
+    if val >= 1.0:
+        return round(val, 4)
+    if val >= 0.001:
+        return round(val, 6)
+    return round(val, 8)
+
 def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi_tf: str = "5m", timeout: float = 2.5) -> dict:
     """
     Assembles complete quantitative microstructure telemetry payload.
@@ -3488,19 +3542,33 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
             trades, trade_venue = [], "FAILOVER"
             klines, kline_venue = [], "FAILOVER" 
 
-    # Resolve mid price
-    mid = multibook.get("binance_mid") or multibook.get("bybit_mid") or multibook.get("hyperliquid_mid") or 0.0
-    if mid <= 0 and klines:
-        try: mid = float(klines[-1].get("close", 0.0))
-        except Exception: mid = 0.0
-    if mid <= 0:
-        mid = 81000.0 if "BTC" in coin_clean else (2200.0 if "ETH" in coin_clean else (150.0 if "SOL" in coin_clean else 10.0))
+    # Resolve mid price & price provenance
+    raw_mid = multibook.get("binance_mid") or multibook.get("bybit_mid") or multibook.get("hyperliquid_mid") or 0.0
+    price_provenance = "LIVE_MULTIBOOK"
+    is_price_synthetic = False
+
+    if raw_mid <= 0 and klines:
+        try:
+            raw_mid = float(klines[-1].get("close", 0.0))
+            if raw_mid > 0:
+                price_provenance = "LIVE_KLINE_CLOSE"
+        except Exception:
+            raw_mid = 0.0
+
+    if raw_mid <= 0:
+        is_price_synthetic = True
+        price_provenance = "SYNTHETIC_FALLBACK_NO_FEED"
+        mid = 81000.0 if "BTC" in coin_clean else (2200.0 if "ETH" in coin_clean else (150.0 if "SOL" in coin_clean else (0.15 if "DOGE" in coin_clean else 10.0)))
+    else:
+        mid = raw_mid
 
     bids = multibook.get("primary_bids") or []
     asks = multibook.get("primary_asks") or []
+    is_book_synthetic = False
     if not bids or not asks:
-        bids = [[round(mid * (1 - 0.0002 * i), 2), round(2.5 / (i + 1), 2)] for i in range(1, 21)]
-        asks = [[round(mid * (1 + 0.0002 * i), 2), round(2.5 / (i + 1), 2)] for i in range(1, 21)]
+        is_book_synthetic = True
+        bids = [[format_canonical_price(mid * (1 - 0.0002 * i)), round(2.5 / (i + 1), 2)] for i in range(1, 21)]
+        asks = [[format_canonical_price(mid * (1 + 0.0002 * i)), round(2.5 / (i + 1), 2)] for i in range(1, 21)]
 
     # Metrics calculation
     try:
@@ -4102,9 +4170,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "summary": bottom_line
     }
 
-    # Canonicalize P_mid and spread_deviation_bps across entire payload (Finding 1 Resolution)
-    canonical_mid = round(float(combined_metrics.get("mid_price", mid)), 2)
-    canonical_micro = round(float(combined_metrics.get("microprice", canonical_mid)), 2)
+    # Canonicalize P_mid and spread_deviation_bps across entire payload with dynamic micro-coin precision
+    canonical_mid = format_canonical_price(float(combined_metrics.get("mid_price", mid)))
+    canonical_micro = format_canonical_price(float(combined_metrics.get("microprice", canonical_mid)))
     canonical_spread_dev = round(((canonical_micro - canonical_mid) / canonical_mid) * 10000.0, 2) if canonical_mid > 0 else 0.0
 
     # Assemble complete response object matching frontend expectations
@@ -4119,6 +4187,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "microprice": canonical_micro,
         "microprice_fair_value": canonical_micro,
         "spread_deviation_bps": canonical_spread_dev,
+        "price_synthetic": is_price_synthetic,
+        "price_provenance": price_provenance,
         "status_tag": scalp_decision.get("signal_tag", "[⚠️ CAUTION]"),
         "status_title": scalp_decision.get("plain_status", "AWAITING LIQUIDITY"),
         "decision": scalp_decision.get("verdict", "STAND_BY"),
@@ -4128,6 +4198,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
             "microprice_fair_value": canonical_micro,
             "mid_price": canonical_mid,
             "spread_deviation_bps": canonical_spread_dev,
+            "price_synthetic": is_price_synthetic,
+            "price_provenance": price_provenance,
+            "book_synthetic": is_book_synthetic,
             "buy_pct": round((skew / (skew + 1.0)) * 100.0, 1) if (skew + 1.0) > 0 else 50.0,
             "skew_ratio": round(skew, 2),
             "summary": "Buyers aggressively absorbing" if skew > 1.2 else ("Sellers dominating" if skew < 0.8 else "Balanced orderbook depth"),

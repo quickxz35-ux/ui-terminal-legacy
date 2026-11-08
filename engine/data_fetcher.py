@@ -15,15 +15,32 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
 
+MULTIPLIER_MAP = {
+    "PEPE": ("1000PEPE", "1000PEPEUSDT"),
+    "SHIB": ("1000SHIB", "1000SHIBUSDT"),
+    "BONK": ("1000BONK", "1000BONKUSDT"),
+    "FLOKI": ("1000FLOKI", "1000FLOKIUSDT"),
+    "SATS": ("1000SATS", "1000SATSUSDT"),
+    "LUNC": ("1000LUNC", "1000LUNCUSDT"),
+    "XEC": ("1000XEC", "1000XECUSDT"),
+    "MOG": ("1000000MOG", "1000000MOGUSDT"),
+    "BABYDOGE": ("1MBABYDOGE", "1MBABYDOGEUSDT"),
+    "CHEEMS": ("1000CHEEMS", "1000CHEEMSUSDT"),
+    "CAT": ("1000CAT", "1000CATUSDT"),
+    "RATS": ("1000RATS", "1000RATSUSDT"),
+}
+
 def clean_symbol(symbol: str) -> Tuple[str, str]:
-    """Returns (base_coin, standard_pair), e.g. ('SOL', 'SOLUSDT')"""
-    s = symbol.upper().replace("/", "").replace("-", "").replace("PERP", "")
+    """Returns (base_coin, standard_pair), e.g. ('SOL', 'SOLUSDT'), supporting futures contract multipliers."""
+    s = (symbol or "BTC").upper().replace("/", "").replace("-", "").replace("PERP", "").strip()
     if s.endswith("USDT"):
         coin = s[:-4]
     elif s.endswith("USD"):
         coin = s[:-3]
     else:
         coin = s
+    if coin in MULTIPLIER_MAP:
+        return MULTIPLIER_MAP[coin]
     return coin, f"{coin}USDT"
 
 # -------------------------------------------------------------------------
@@ -50,8 +67,15 @@ def fetch_bybit_depth(symbol: str = "SOLUSDT", limit: int = 50) -> Tuple[List[Li
 def fetch_hyperliquid_depth(symbol: str = "SOL") -> Tuple[List[List[float]], List[List[float]], float]:
     """Fetches L2 orderbook from Hyperliquid L1 Perps. Returns (bids, asks, latency_ms)."""
     coin, _ = clean_symbol(symbol)
+    hl_coin = coin
+    if hl_coin.startswith("1000"):
+        cand = f"k{hl_coin[4:]}"
+        if cand in ["kPEPE", "kSHIB", "kBONK"]:
+            hl_coin = cand
+    elif f"k{hl_coin}" in ["kPEPE", "kSHIB", "kBONK"]:
+        hl_coin = f"k{hl_coin}"
     url = "https://api.hyperliquid.xyz/info"
-    payload = json.dumps({"type": "l2Book", "coin": coin}).encode("utf-8")
+    payload = json.dumps({"type": "l2Book", "coin": hl_coin}).encode("utf-8")
     t0 = time.time()
     try:
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", **HEADERS})
@@ -105,9 +129,22 @@ def fetch_multibook_depth(symbol: str = "SOLUSDT") -> Dict[str, Any]:
         except Exception:
             bin_bids, bin_asks, bin_lat = [], [], 999.0
 
-    p_bybit = round((b_bids[0][0] + b_asks[0][0]) / 2.0, 4) if (b_bids and b_asks) else 0.0
-    p_hl = round((h_bids[0][0] + h_asks[0][0]) / 2.0, 4) if (h_bids and h_asks) else 0.0
-    p_binance = round((bin_bids[0][0] + bin_asks[0][0]) / 2.0, 4) if (bin_bids and bin_asks) else 0.0
+    def _safe_mid_precision(bids, asks):
+        if not bids or not asks:
+            return 0.0
+        m = (bids[0][0] + asks[0][0]) / 2.0
+        if m >= 100.0:
+            return round(m, 2)
+        elif m >= 1.0:
+            return round(m, 4)
+        elif m >= 0.001:
+            return round(m, 6)
+        else:
+            return round(m, 8)
+
+    p_bybit = _safe_mid_precision(b_bids, b_asks)
+    p_hl = _safe_mid_precision(h_bids, h_asks)
+    p_binance = _safe_mid_precision(bin_bids, bin_asks)
 
     active_venues = []
     if bin_bids: active_venues.append("Binance")
@@ -117,7 +154,16 @@ def fetch_multibook_depth(symbol: str = "SOLUSDT") -> Dict[str, Any]:
     # If multiple venues active, consolidate orderbooks
     if len(active_venues) > 1:
         ref_px = p_binance or p_bybit or p_hl or 100.0
-        precision = 1 if ref_px > 10000 else (2 if ref_px > 10 else 4)
+        if ref_px > 10000:
+            precision = 1
+        elif ref_px > 10:
+            precision = 2
+        elif ref_px > 1:
+            precision = 4
+        elif ref_px > 0.001:
+            precision = 6
+        else:
+            precision = 8
 
         bids_map = {}
         for book in (bin_bids, b_bids, h_bids):
@@ -339,6 +385,13 @@ def fetch_hyperliquid_klines(symbol: str = "SOL", interval: str = "1m", limit: i
     Additional decentralized fallback.
     """
     coin, _ = clean_symbol(symbol)
+    hl_coin = coin
+    if hl_coin.startswith("1000"):
+        cand = f"k{hl_coin[4:]}"
+        if cand in ["kPEPE", "kSHIB", "kBONK"]:
+            hl_coin = cand
+    elif f"k{hl_coin}" in ["kPEPE", "kSHIB", "kBONK"]:
+        hl_coin = f"k{hl_coin}"
     url = "https://api.hyperliquid.xyz/info"
     interval_minutes = {
         "1m": 1,
@@ -349,7 +402,7 @@ def fetch_hyperliquid_klines(symbol: str = "SOL", interval: str = "1m", limit: i
     start_ms = int((time.time() - (limit + 5) * interval_minutes * 60) * 1000)
     payload = json.dumps({
         "type": "candleSnapshot",
-        "req": {"coin": coin, "interval": interval, "startTime": start_ms}
+        "req": {"coin": hl_coin, "interval": interval, "startTime": start_ms}
     }).encode("utf-8")
     try:
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", **HEADERS})
