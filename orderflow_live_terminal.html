@@ -1449,12 +1449,20 @@ function renderMarketModeHUD(mm) {
       triggerToxicSirenThrottled();
     }
   } else if (mode === 'FALLING_KNIFE') {
-    card.className = 'bg-rose-950/80 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
-    badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
-    action.className = 'text-xs font-mono font-black text-rose-300';
-    if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
-    if (stateChanged || (Date.now() - lastSirenTime > 30000)) {
-      triggerToxicSirenThrottled();
+    const isProvisional = Boolean(mm && mm.provisional_go);
+    if (isProvisional) {
+      card.className = 'bg-amber-950/80 border-2 border-amber-500 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300';
+      badge.className = 'text-xs sm:text-sm font-black tracking-wide text-amber-400 flex items-center gap-1.5 font-mono';
+      action.className = 'text-xs font-mono font-black text-amber-200';
+      if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-amber-400 live-pulse';
+    } else {
+      card.className = 'bg-rose-950/80 border-2 border-[#ff1744] rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-2xl transition-all duration-300 alarm-pulse siren-active';
+      badge.className = 'text-xs sm:text-sm font-black tracking-wide text-[#ff1744] flex items-center gap-1.5 font-mono';
+      action.className = 'text-xs font-mono font-black text-rose-300';
+      if (pulse) pulse.className = 'w-2 h-2 rounded-full bg-[#ff1744] live-pulse';
+      if (stateChanged || (Date.now() - lastSirenTime > 30000)) {
+        triggerToxicSirenThrottled();
+      }
     }
   } else if (mode === 'WHALE_SPONGE') {
     card.className = 'bg-emerald-950/60 border border-emerald-500/80 rounded-lg px-3.5 py-1.5 flex items-center gap-3 shadow-xl transition-all duration-300 defended-glow';

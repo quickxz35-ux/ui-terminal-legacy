@@ -26,6 +26,7 @@ import threading
 import concurrent.futures
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
+from collections import deque
 from typing import Dict, List, Tuple, Any, Optional, Union
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
@@ -2294,6 +2295,7 @@ class SymbolRegimeState:
     prev_mid: float = 0.0
     prev_bid: float = 0.0
     prev_touch_bid_depth: float = 0.0
+    prev_touch_ask_depth: float = 0.0
 
     # Structural Reference Levels for P0 Preemption & V-Bottom Release
     sponge_wall_price: float = 0.0
@@ -2303,6 +2305,12 @@ class SymbolRegimeState:
     # Cumulative Wall Absorption Tracking (Immune to partial fills)
     cum_absorbed_usd: float = 0.0
     defended_peak_usd: float = 0.0
+
+    # Proposal 2 Hysteresis Guards
+    provisional_go: bool = False
+    provisional_reason: str = ""
+    emergency_entered_at: float = 0.0
+    sub_trigger_history: List[Tuple[float, float]] = field(default_factory=list)
 
 
 class AsymmetricRegimeEngine:
@@ -2447,41 +2455,106 @@ class AsymmetricRegimeEngine:
 
             st.s_knife = self._clip(st.s_knife * a_knife + i_knife, 0.0, 1.0)
 
-            # 7. Priority Preemption + Schmitt Trigger State Transition
+            # 7. Priority Preemption + Schmitt Trigger State Transition (Calibrated Hysteresis)
             prev_mode = st.mode
             dwell_sec = now - st.entered_at
 
-            if prev_mode == "FALLING_KNIFE":
+            # (a) Sub-trigger drip reset guard: 2 consecutive prints >= 50% or rolling sum >= 100% within 3s resets exit timer
+            st.sub_trigger_history = [(ts, imp) for ts, imp in st.sub_trigger_history if now - ts <= 3.0]
+            if i_knife >= 0.50:
+                st.sub_trigger_history.append((now, i_knife))
+            if len(st.sub_trigger_history) >= 2 or sum(imp for _, imp in st.sub_trigger_history) >= 1.0:
+                if st.mode == "FALLING_KNIFE":
+                    st.entered_at = now  # Reset exit timer on toxic sub-trigger drips
+
+            # (b) 45s hard emergency cap: prevents micro-ticks from trapping state indefinitely
+            if st.mode in ("FALLING_KNIFE", "ROCKET"):
+                if st.emergency_entered_at <= 0.0:
+                    st.emergency_entered_at = now
+                elif now - st.emergency_entered_at >= 45.0:
+                    st.emergency_entered_at = now
+                    dwell_sec = max(dwell_sec, 12.5)  # Force exit re-evaluation if tape is calm
+            else:
+                st.emergency_entered_at = 0.0
+                st.provisional_go = False
+
+            # (c) 0s Instantaneous Cross-Emergency Flip
+            if prev_mode == "FALLING_KNIFE" and (st.s_rocket >= self.TH_ROCKET[0] or (rel_buy >= 2.5 and mid_chg_bps >= 8.0)):
+                st.mode = "ROCKET"
+                st.s_knife = 0.0
+                st.entered_at = now
+                st.provisional_go = False
+            elif prev_mode == "ROCKET" and (st.s_knife >= self.TH_KNIFE[0] or broken_sponge or velocity_crash):
+                st.mode = "FALLING_KNIFE"
+                st.s_rocket = 0.0
+                st.entered_at = now
+                st.knife_breakdown_price = st.prev_mid
+                st.knife_low_price = mid
+                st.provisional_go = False
+            elif prev_mode == "FALLING_KNIFE":
                 st.knife_low_price = min(st.knife_low_price, mid) if st.knife_low_price > 0 else mid
                 drop_range = max(st.knife_breakdown_price - st.knife_low_price, mid * 5e-4)
                 v_reclaim = (mid >= st.knife_low_price + 0.50 * drop_range) and (calc_buy_ratio >= 0.60)
 
-                # Enforce 2.5s Hard Lock, then allow Dynamic V-Bottom Release or Schmitt Exit
-                if dwell_sec >= self.KNIFE_HARD_LOCK_SEC:
+                # Two-Speed Recovery: PROVISIONAL_GO at 5s on polarity-aware absorption & >= 70% depth replenishment
+                pre_depth = max(1000.0, st.defended_peak_usd, st.prev_touch_bid_depth)
+                bid_refill = (touch_bid_usd / pre_depth) >= 0.70
+                if dwell_sec >= 5.0 and taker_delta > 0 and bid_refill:
+                    st.provisional_go = True
+                    st.provisional_reason = "Absorption Refill (Bid Depth ≥ 70%, Delta > 0)"
+
+                # Full unconstrained exit at 12s sustained calm
+                if dwell_sec >= 12.0:
                     if st.s_sponge >= self.TH_SPONGE[0]:
                         st.s_knife = 0.0
                         st.mode = "WHALE_SPONGE"
+                        st.provisional_go = False
                     elif v_reclaim and st.s_rocket >= self.TH_ROCKET[0]:
                         st.s_knife = 0.0
                         st.mode = "ROCKET"
+                        st.provisional_go = False
                     elif st.s_knife < self.TH_KNIFE[1]:
                         st.mode = "PING_PONG"
+                        st.provisional_go = False
+            elif prev_mode == "ROCKET":
+                # Polarity-aware PROVISIONAL_GO for exiting ROCKET (sellers absorbing rally)
+                pre_depth_ask = max(1000.0, st.prev_touch_ask_depth)
+                ask_refill = (touch_ask_usd / pre_depth_ask) >= 0.70 if pre_depth_ask > 0 else True
+                if dwell_sec >= 5.0 and taker_delta < 0 and ask_refill:
+                    st.provisional_go = True
+                    st.provisional_reason = "Distribution Exhaustion (Ask Depth ≥ 70%, Delta < 0)"
+
+                # Full unconstrained exit at 12s sustained calm
+                if dwell_sec >= 12.0:
+                    if st.s_knife >= self.TH_KNIFE[0]:
+                        st.mode = "FALLING_KNIFE"
+                        st.provisional_go = False
+                    elif st.s_sponge >= self.TH_SPONGE[0]:
+                        st.mode = "WHALE_SPONGE"
+                        st.provisional_go = False
+                    elif st.s_rocket < self.TH_ROCKET[1]:
+                        st.mode = "PING_PONG"
+                        st.provisional_go = False
             else:
                 # P0 -> P1 -> P2 -> P3 Preemption Hierarchy
                 if st.s_knife >= self.TH_KNIFE[0] or broken_sponge:
                     st.mode = "FALLING_KNIFE"
                     st.knife_breakdown_price = st.prev_mid
                     st.knife_low_price = mid
+                    st.provisional_go = False
                 elif st.s_rocket >= self.TH_ROCKET[0] or (
                     prev_mode == "ROCKET" and st.s_rocket >= self.TH_ROCKET[1]
                 ):
                     st.mode = "ROCKET"
+                    st.provisional_go = False
                 elif st.s_sponge >= self.TH_SPONGE[0] or (
                     prev_mode == "WHALE_SPONGE" and st.s_sponge >= self.TH_SPONGE[1]
                 ):
                     st.mode = "WHALE_SPONGE"
-                else:
+                    st.provisional_go = False
+                elif dwell_sec >= self.DWELL_MIN_SEC:
                     st.mode = "PING_PONG"
+                    st.provisional_go = False
 
             if st.mode != prev_mode:
                 st.entered_at = now
@@ -2491,6 +2564,7 @@ class AsymmetricRegimeEngine:
             st.prev_mid = mid
             st.prev_bid = best_bid
             st.prev_touch_bid_depth = touch_bid_usd
+            st.prev_touch_ask_depth = touch_ask_usd
 
             if spread_bps <= 0.0:
                 spread = max(0.0, best_ask - best_bid)
@@ -2503,12 +2577,16 @@ class AsymmetricRegimeEngine:
         mode = st.mode
 
         if mode == "FALLING_KNIFE":
+            action_str = "[⚠️ PROVISIONAL GO: Absorption Refill — Reduced Size Only]" if st.provisional_go else "[🚫 DO NOT CATCH — Await Absorption Wick]"
+            full_lbl = f"🚨 FALLING KNIFE (Provisional Refill • {dwell_sec}s)" if st.provisional_go else f"🚨 FALLING KNIFE (Liquidation Cascade • {dwell_sec}s)"
             return {
                 "mode": "FALLING_KNIFE",
                 "label": "🚨 FALLING KNIFE",
-                "full_label": f"🚨 FALLING KNIFE (Liquidation Cascade • {dwell_sec}s)",
-                "action": "Stand Aside / Do Not Catch",
-                "trader_action": "[🚫 DO NOT CATCH — Await Absorption Wick]",
+                "full_label": full_lbl,
+                "action": "Provisional Scalp Allowed (Reduced Size)" if st.provisional_go else "Stand Aside / Do Not Catch",
+                "trader_action": action_str,
+                "provisional_go": st.provisional_go,
+                "provisional_reason": st.provisional_reason,
                 "color": "rose",
                 "bg_color": "bg-rose-950/80",
                 "border_color": "border-[#ff1744]",
@@ -3154,52 +3232,186 @@ def fetch_high_frequency_data(coin: str, pair: str, timeout: float = 2.5) -> tup
     return multibook, trades, trade_venue, klines, kline_venue
 
 
-def compute_crowd_trap_state(top_pos_l: float, top_pos_s: float, ret_acc_l: float, ret_acc_s: float) -> tuple:
+# -----------------------------------------------------------------------------
+# Calibrated 72-Hour Positioning History Buffer (864 samples @ 5m resolution)
+# -----------------------------------------------------------------------------
+POSITIONING_HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "positioning_history.json")
+_POSITIONING_BUFFERS: Dict[str, deque] = {}
+_POSITIONING_PROVENANCE: Dict[str, str] = {}
+_LAST_DISK_SAVE_TS = 0.0
+
+def load_positioning_history():
+    global _POSITIONING_BUFFERS, _POSITIONING_PROVENANCE
+    try:
+        if os.path.exists(POSITIONING_HISTORY_PATH):
+            with open(POSITIONING_HISTORY_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            now_ts = time.time()
+            cutoff = now_ts - (72 * 3600)  # 72 hours max
+            restored_count = 0
+            for sym, samples in data.items():
+                dq = deque(maxlen=864)
+                for s in samples:
+                    if len(s) >= 3 and s[0] >= cutoff:
+                        dq.append(s)
+                _POSITIONING_BUFFERS[sym] = dq
+                if len(dq) >= 72:
+                    _POSITIONING_PROVENANCE[sym] = "[RESTORED]"
+                    restored_count += 1
+                else:
+                    _POSITIONING_PROVENANCE[sym] = "[PARTIAL_WARMUP]"
+            print(f"[POSITIONING] Restored history for {restored_count}/{len(data)} coins from disk.")
+    except Exception as e:
+        print(f"[POSITIONING] Error loading disk history: {e}")
+
+def save_positioning_history_atomic():
+    global _LAST_DISK_SAVE_TS
+    try:
+        os.makedirs(os.path.dirname(POSITIONING_HISTORY_PATH), exist_ok=True)
+        tmp_path = POSITIONING_HISTORY_PATH + ".tmp"
+        data = {}
+        for sym, dq in _POSITIONING_BUFFERS.items():
+            data[sym] = list(dq)
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp_path, POSITIONING_HISTORY_PATH)
+        _LAST_DISK_SAVE_TS = time.time()
+    except Exception as e:
+        print(f"[POSITIONING] Error saving history atomically: {e}")
+
+# Initial load on import
+load_positioning_history()
+
+def compute_crowd_trap_state(top_pos_l: float, top_pos_s: float, ret_acc_l: float, ret_acc_s: float, coin: str = "BTC") -> tuple:
     """
-    Evaluates institutional positioning vs retail herd (Section 2C):
-    Returns (crowd_trap, trap_status, divergence, bottom_line).
-    Consistent basis: TopTraderPosition % vs RetailAccount %.
+    Evaluates institutional positioning vs retail herd with Hazen Percentile Normalization (Section 2C):
+    - Hybrid Absolute + Percentile Gates
+    - Hazen plotting positions: (rank - 0.5) / N
+    - σ >= 0.75 pp dispersion floor
+    - Crash-safe 72-hour disk persistence
+    - Returns (crowd_trap, trap_status, divergence, bottom_line).
     """
-    # 1. Retail Longs Trapped: Retail heavily long while Whales are short
-    if ret_acc_l >= 72.0 and top_pos_l <= 55.0:
-        crowd_trap = "⚠️ RETAIL LONGS TRAPPED (Whales Short / Dump Hazard)"
-        trap_status = "RETAIL_LONGS_TRAPPED"
-        divergence = "BEARISH_DIVERGENCE"
-        bottom_line = f"RETAIL TRAPPED LONG • Retail is heavily long ({ret_acc_l:.1f}%) while whales hold {top_pos_s:.1f}% short positions; high risk of long flush."
-    # 2. Retail Shorts Trapped: Retail heavily short while Whales are long
-    elif ret_acc_s >= 65.0 and top_pos_l >= 65.0:
-        crowd_trap = "🚀 RETAIL SHORTS TRAPPED (Whales Long / Squeeze Fuel)"
-        trap_status = "RETAIL_SHORTS_TRAPPED"
-        divergence = "BULLISH_DIVERGENCE"
-        bottom_line = f"RETAIL TRAPPED SHORT • Retail is heavily short ({ret_acc_s:.1f}%) while whales hold {top_pos_l:.1f}% long positions; prime squeeze fuel."
-    # 3. Crowded Longs: Both Retail AND Whales heavily long (Extreme Overhang)
-    elif ret_acc_l >= 72.0 and top_pos_l >= 65.0:
-        crowd_trap = "⚠️ CROWDED LONGS (Margin Overhang / Flush Hazard)"
-        trap_status = "CROWDED_LONGS"
-        divergence = "CROWDED_LONGS_HAZARD"
-        bottom_line = f"CROWDED LONG OVERHANG • Both Whales ({top_pos_l:.1f}%) and Retail ({ret_acc_l:.1f}%) heavily long; vulnerable to cascading liquidation flush."
-    # 4. Crowded Shorts: Both Retail AND Whales heavily short
-    elif ret_acc_s >= 65.0 and top_pos_s >= 60.0:
-        crowd_trap = "🔥 CROWDED SHORTS (Short Squeeze Fuel)"
-        trap_status = "CROWDED_SHORTS"
-        divergence = "CROWDED_SHORTS_FUEL"
-        bottom_line = f"CROWDED SHORT CLUSTER • Both Whales ({top_pos_s:.1f}%) and Retail ({ret_acc_s:.1f}%) heavily short; vulnerable to upward short squeeze."
-    # 5. Whale Leaning Dominant
-    elif top_pos_l >= 65.0:
-        crowd_trap = "⚖️ BALANCED HERD"
-        trap_status = "BALANCED"
-        divergence = "BULLISH_WHALE_LEAN"
-        bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size) against balanced retail."
-    elif top_pos_s >= 60.0:
-        crowd_trap = "⚖️ BALANCED HERD"
-        trap_status = "BALANCED"
-        divergence = "BEARISH_WHALE_LEAN"
-        bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size) against balanced retail."
+    global _LAST_DISK_SAVE_TS
+    now_ts = time.time()
+    clean_coin = coin.upper().replace("USDT", "").replace("PERP", "")
+
+    dq = _POSITIONING_BUFFERS.setdefault(clean_coin, deque(maxlen=864))
+    epoch_5m = int(now_ts // 300)
+
+    # Append new 5m bucket sample if absent or updated
+    if not dq or int(dq[-1][0] // 300) != epoch_5m:
+        dq.append([now_ts, round(ret_acc_l, 2), round(top_pos_l, 2)])
+        if now_ts - _LAST_DISK_SAVE_TS >= 300.0:
+            save_positioning_history_atomic()
+
+    n = len(dq)
+    use_calibrated_pr = False
+    ret_pr = 50.0
+    whales_pr = 50.0
+    provenance = _POSITIONING_PROVENANCE.get(clean_coin, "[WARMUP_STATIC]")
+
+    if n >= 72:  # Minimum 6 hours accumulated
+        ret_vals = [s[1] for s in dq]
+        top_vals = [s[2] for s in dq]
+
+        mean_r = sum(ret_vals) / n
+        std_r = math.sqrt(sum((x - mean_r) ** 2 for x in ret_vals) / n)
+
+        # Hermes dispersion guard: σ >= 0.75 percentage points
+        if std_r < 0.75:
+            provenance = "[LOW_DISPERSION]"
+            use_calibrated_pr = False
+        else:
+            # Hazen Mid-Rank formula: (count(<) + 0.5 * count(==)) / N * 100%
+            lt_r = sum(1 for x in ret_vals if x < ret_acc_l)
+            eq_r = sum(1 for x in ret_vals if abs(x - ret_acc_l) < 1e-4)
+            ret_pr = ((lt_r + 0.5 * eq_r) / n) * 100.0
+
+            lt_w = sum(1 for x in top_vals if x < top_pos_l)
+            eq_w = sum(1 for x in top_vals if abs(x - top_pos_l) < 1e-4)
+            whales_pr = ((lt_w + 0.5 * eq_w) / n) * 100.0
+
+            provenance = _POSITIONING_PROVENANCE.get(clean_coin, "[CALIBRATED_PR]")
+            use_calibrated_pr = True
+
+    if use_calibrated_pr:
+        # 1. Retail Longs Trapped: Retail in top 10% (>=90%) AND absolute Retail >= 62% AND Whales lean short (PR<=15% AND pos<=55%)
+        if ret_pr >= 90.0 and ret_acc_l >= 62.0 and whales_pr <= 15.0 and top_pos_l <= 55.0:
+            crowd_trap = f"⚠️ RETAIL LONGS TRAPPED {provenance} (Whales Short / Dump Hazard)"
+            trap_status = "RETAIL_LONGS_TRAPPED"
+            divergence = "BEARISH_DIVERGENCE"
+            bottom_line = f"RETAIL TRAPPED LONG {provenance} • Retail in 90th percentile ({ret_acc_l:.1f}%, PR={ret_pr:.0f}%) while whales hold {top_pos_s:.1f}% short (PR={whales_pr:.0f}%); high dump hazard."
+        # 2. Retail Shorts Trapped: Retail in bottom 10% (<=10%) AND Retail <= 48% AND Whales heavy long (PR>=85% AND pos>=65%)
+        elif ret_pr <= 10.0 and ret_acc_l <= 48.0 and whales_pr >= 85.0 and top_pos_l >= 65.0:
+            crowd_trap = f"🚀 RETAIL SHORTS TRAPPED {provenance} (Whales Long / Squeeze Fuel)"
+            trap_status = "RETAIL_SHORTS_TRAPPED"
+            divergence = "BULLISH_DIVERGENCE"
+            bottom_line = f"RETAIL TRAPPED SHORT {provenance} • Retail in 10th percentile ({ret_acc_s:.1f}% short, PR={ret_pr:.0f}%) while whales hold {top_pos_l:.1f}% long (PR={whales_pr:.0f}%); prime squeeze fuel."
+        # 3. Crowded Longs (Extreme Overhang: both Whales AND Retail heavily long)
+        elif ret_acc_l >= 72.0 and top_pos_l >= 65.0:
+            crowd_trap = f"⚠️ CROWDED LONGS {provenance} (Margin Overhang / Flush Hazard)"
+            trap_status = "CROWDED_LONGS"
+            divergence = "CROWDED_LONGS_HAZARD"
+            bottom_line = f"CROWDED LONG OVERHANG {provenance} • Both Whales ({top_pos_l:.1f}%, PR={whales_pr:.0f}%) and Retail ({ret_acc_l:.1f}%, PR={ret_pr:.0f}%) heavily long; cascading flush hazard."
+        # 4. Crowded Shorts (both short)
+        elif ret_acc_s >= 65.0 and top_pos_s >= 60.0:
+            crowd_trap = f"🔥 CROWDED SHORTS {provenance} (Short Squeeze Fuel)"
+            trap_status = "CROWDED_SHORTS"
+            divergence = "CROWDED_SHORTS_FUEL"
+            bottom_line = f"CROWDED SHORT CLUSTER {provenance} • Both Whales ({top_pos_s:.1f}%) and Retail ({ret_acc_s:.1f}%) heavily short; upward squeeze fuel."
+        # 5. Whale Leaning Dominant
+        elif top_pos_l >= 65.0:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BULLISH_WHALE_LEAN"
+            bottom_line = f"MODERATE LONG BIAS {provenance} • Whales leaning long ({top_pos_l:.1f}%, PR={whales_pr:.0f}%) against balanced retail ({ret_acc_l:.1f}%, PR={ret_pr:.0f}%)."
+        elif top_pos_s >= 60.0:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BEARISH_WHALE_LEAN"
+            bottom_line = f"MODERATE SHORT BIAS {provenance} • Whales leaning short ({top_pos_s:.1f}%) against balanced retail."
+        else:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BALANCED"
+            bottom_line = f"BALANCED CONVICTION {provenance} • Whales ({top_pos_l:.1f}%, PR={whales_pr:.0f}%) and retail ({ret_acc_l:.1f}%, PR={ret_pr:.0f}%) evenly matched."
     else:
-        crowd_trap = "⚖️ BALANCED HERD"
-        trap_status = "BALANCED"
-        divergence = "BALANCED"
-        bottom_line = f"BALANCED CONVICTION • Whale ({top_pos_l:.1f}%) and retail ({ret_acc_l:.1f}%) positions evenly matched."
+        # Static §2C Fallback during warmup or low dispersion
+        if ret_acc_l >= 72.0 and top_pos_l <= 55.0:
+            crowd_trap = f"⚠️ RETAIL LONGS TRAPPED {provenance} (Whales Short / Dump Hazard)"
+            trap_status = "RETAIL_LONGS_TRAPPED"
+            divergence = "BEARISH_DIVERGENCE"
+            bottom_line = f"RETAIL TRAPPED LONG {provenance} • Retail is heavily long ({ret_acc_l:.1f}%) while whales hold {top_pos_s:.1f}% short positions; high risk of long flush."
+        elif ret_acc_s >= 65.0 and top_pos_l >= 65.0:
+            crowd_trap = f"🚀 RETAIL SHORTS TRAPPED {provenance} (Whales Long / Squeeze Fuel)"
+            trap_status = "RETAIL_SHORTS_TRAPPED"
+            divergence = "BULLISH_DIVERGENCE"
+            bottom_line = f"RETAIL TRAPPED SHORT {provenance} • Retail is heavily short ({ret_acc_s:.1f}%) while whales hold {top_pos_l:.1f}% long positions; prime squeeze fuel."
+        elif ret_acc_l >= 72.0 and top_pos_l >= 65.0:
+            crowd_trap = f"⚠️ CROWDED LONGS {provenance} (Margin Overhang / Flush Hazard)"
+            trap_status = "CROWDED_LONGS"
+            divergence = "CROWDED_LONGS_HAZARD"
+            bottom_line = f"CROWDED LONG OVERHANG {provenance} • Both Whales ({top_pos_l:.1f}%) and Retail ({ret_acc_l:.1f}%) heavily long; cascading flush hazard."
+        elif ret_acc_s >= 65.0 and top_pos_s >= 60.0:
+            crowd_trap = f"🔥 CROWDED SHORTS {provenance} (Short Squeeze Fuel)"
+            trap_status = "CROWDED_SHORTS"
+            divergence = "CROWDED_SHORTS_FUEL"
+            bottom_line = f"CROWDED SHORT CLUSTER {provenance} • Both Whales ({top_pos_s:.1f}%) and Retail ({ret_acc_s:.1f}%) heavily short; upward squeeze fuel."
+        elif top_pos_l >= 65.0:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BULLISH_WHALE_LEAN"
+            bottom_line = f"MODERATE LONG BIAS {provenance} • Whales leaning long ({top_pos_l:.1f}%) against balanced retail."
+        elif top_pos_s >= 60.0:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BEARISH_WHALE_LEAN"
+            bottom_line = f"MODERATE SHORT BIAS {provenance} • Whales leaning short ({top_pos_s:.1f}%) against balanced retail."
+        else:
+            crowd_trap = "⚖️ BALANCED HERD"
+            trap_status = "BALANCED"
+            divergence = "BALANCED"
+            bottom_line = f"BALANCED CONVICTION {provenance} • Whale ({top_pos_l:.1f}%) and retail ({ret_acc_l:.1f}%) positions evenly matched."
 
     return crowd_trap, trap_status, divergence, bottom_line
 
@@ -3803,7 +4015,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         flow_badge = "[⚖️ ROUTINE FLOW]"
         flow_desc = "Balanced institutional repositioning"
 
-    crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_acc_l, ret_acc_s)
+    crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_acc_l, ret_acc_s, coin=coin_clean)
 
     whales_payload = {
         "feed_source": "BINANCE FUTURES",
@@ -3869,6 +4081,12 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
             "displacement_efficiency": combined_metrics.get("displacement_efficiency", 0.5),
             "displacement_regime": combined_metrics.get("displacement_regime", "BALANCED"),
             "disp_label": combined_metrics.get("displacement_label", "⚖️ BALANCED"),
+            "de_norm": combined_metrics.get("de_norm", combined_metrics.get("displacement_efficiency", 0.5)),
+            "disp_bps": combined_metrics.get("disp_bps", 0.0),
+            "range_bps": combined_metrics.get("range_bps", 0.0),
+            "tot_usd_vol": combined_metrics.get("tot_usd_vol", 0.0),
+            "rvol": combined_metrics.get("rvol", 1.0),
+            "de_components": combined_metrics.get("de_components", "DE: 0.50x | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (1.0x RVOL)"),
             "delta_state": combined_metrics.get("delta_state", "NEUTRAL")
         },
         "volume_pressure": {
@@ -4031,7 +4249,7 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str, oi_tf: str = 
                 flow_badge = "[⚖️ ROUTINE FLOW]"
                 flow_desc = "Balanced institutional repositioning"
 
-            crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_long, ret_short)
+            crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_long, ret_short, coin=coin_clean)
 
             p["whales_vs_retail"] = {
                 "feed_source": "BINANCE FUTURES",

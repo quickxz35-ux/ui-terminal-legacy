@@ -25,6 +25,10 @@ from typing import Dict, List, Tuple, Any, Optional
 # Persistent wall cache to measure wall age (seconds) and cancellation velocity
 _WALL_CACHE: Dict[str, Dict[str, Any]] = {}
 
+# Rolling turnover & DE buffers per coin for calibrated RVOL & percentile bands
+_COIN_ROLLING_VOL: Dict[str, float] = {}
+_COIN_DE_BUFFER: Dict[str, deque] = {}
+
 # -------------------------------------------------------------------------
 # Persistent Rolling Memory Buffer (60 Snapshots per Symbol)
 # -------------------------------------------------------------------------
@@ -697,7 +701,7 @@ def calculate_1m_microstructure_matrix(
 # Tape, Delta & Iceberg Forensics
 # -------------------------------------------------------------------------
 
-def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+def analyze_tape_and_delta(trades: List[Dict[str, Any]], sym: str = "BTC") -> Dict[str, Any]:
     """
     Computes:
     - Net Taker Delta & CVD
@@ -812,19 +816,86 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         tape_pace_color = "#9ca3af"
         clustering = "LOW_DRIFT" 
 
-    # Displacement Efficiency normalized by USD notional volume (Bookmap quantitative index: bps / $50k volume)
+    # Calibrated Displacement Efficiency (DE_norm): bps per 1.0x Rolling RVOL
     disp_bps = (disp / mid_px) * 10000.0 if mid_px > 0 else 0.0
+    range_bps = ((p_high - p_low) / mid_px) * 10000.0 if mid_px > 0 else 0.0
     tot_usd_vol = tot_vol * mid_px
-    disp_efficiency = round(disp_bps / max(0.1, tot_usd_vol / 50000.0), 3) if tot_usd_vol > 0 else 0.5
-    if disp_efficiency < 0.35:
-        disp_regime = "WALL_HOLDING"
-        disp_label = "🛡️ WALL HOLDING (SOAKING SELLS)"
-    elif disp_efficiency > 2.5:
-        disp_regime = "AIR_POCKET"
-        disp_label = "🕳️ THIN BOOK (AIR POCKET)"
+
+    # 1. Update rolling volume baseline per symbol (EWMA alpha=0.05)
+    clean_s = sym.upper().replace("USDT", "").replace("PERP", "")
+    prev_vol = _COIN_ROLLING_VOL.get(clean_s, 0.0)
+    if prev_vol <= 0.0:
+        rolling_avg_vol = max(tot_usd_vol, 50000.0)
     else:
-        disp_regime = "BALANCED"
-        disp_label = "⚖️ BALANCED"
+        rolling_avg_vol = 0.95 * prev_vol + 0.05 * max(tot_usd_vol, 1000.0)
+    _COIN_ROLLING_VOL[clean_s] = rolling_avg_vol
+
+    # 2. Dynamic coin-relative turnover floor
+    if clean_s in ("BTC", "ETH"):
+        coin_floor = 50000.0
+    elif clean_s in ("SOL", "BNB"):
+        coin_floor = 20000.0
+    else:
+        coin_floor = 5000.0
+    turnover_floor = max(coin_floor, 0.05 * rolling_avg_vol)
+
+    # 3. Handle data missing / low liquidity idle below turnover floor
+    if tot_usd_vol < turnover_floor:
+        disp_efficiency = 0.0
+        disp_regime = "LOW_LIQUIDITY_IDLE"
+        disp_label = "💤 LOW LIQUIDITY IDLE (BELOW TURNOVER FLOOR)"
+        rvol = round(tot_usd_vol / max(1.0, rolling_avg_vol), 2)
+        de_comp = f"DE: N/A | ΔP: {disp_bps:+.1f} bps | Range: {range_bps:.1f} bps | Vol: ${tot_usd_vol/1e3:.1f}k (BELOW FLOOR)"
+    else:
+        rvol = max(0.05, tot_usd_vol / max(1.0, rolling_avg_vol))
+        raw_de = round(disp_bps / rvol, 3)
+        disp_efficiency = raw_de
+
+        # Record in rolling buffer for per-coin percentile bands
+        de_buf = _COIN_DE_BUFFER.setdefault(clean_s, deque(maxlen=288))
+        de_buf.append(raw_de)
+
+        # Range / Wick check (mean-reversion guard)
+        is_volatile_wick = (range_bps > 15.0 and range_bps >= 2.5 * max(1.0, disp_bps))
+
+        if is_volatile_wick:
+            disp_regime = "VOLATILE_WICK"
+            disp_label = "⚡ VOLATILE WICK (MEAN-REVERTING CHOP)"
+        elif len(de_buf) >= 30:
+            s_buf = sorted(de_buf)
+            n = len(s_buf)
+            p25 = s_buf[int(0.25 * n)]
+            p75 = s_buf[int(0.75 * n)]
+            p95 = s_buf[int(0.95 * n)]
+
+            if raw_de < p25:
+                disp_regime = "WALL_HOLDING"
+                disp_label = f"🛡️ WALL HOLDING (SOAKING FLOW • <p25={p25:.1f})"
+            elif raw_de <= p75:
+                disp_regime = "BALANCED"
+                disp_label = f"⚖️ BALANCED AUCTION (p25-p75)"
+            elif raw_de <= p95:
+                disp_regime = "ELEVATED_SLIPPAGE"
+                disp_label = f"⚠️ ELEVATED SLIPPAGE (p75-p95)"
+            else:
+                disp_regime = "AIR_POCKET"
+                disp_label = f"🕳️ THIN BOOK (AIR POCKET • >p95={p95:.1f})"
+        else:
+            # Calibrated baseline fallback during warmup
+            if raw_de < 3.0:
+                disp_regime = "WALL_HOLDING"
+                disp_label = "🛡️ WALL HOLDING (SOAKING FLOW)"
+            elif raw_de <= 15.0:
+                disp_regime = "BALANCED"
+                disp_label = "⚖️ BALANCED AUCTION"
+            elif raw_de <= 35.0:
+                disp_regime = "ELEVATED_SLIPPAGE"
+                disp_label = "⚠️ ELEVATED SLIPPAGE"
+            else:
+                disp_regime = "AIR_POCKET"
+                disp_label = "🕳️ THIN BOOK (AIR POCKET / VACUUM)"
+
+        de_comp = f"DE: {raw_de:.2f}x | ΔP: {disp_bps:+.1f} bps | Range: {range_bps:.1f} bps | Vol: ${tot_usd_vol/1e6:.2f}M ({rvol:.1f}x RVOL)"
 
     return {
         "buy_volume": round(buy_vol, 2),
@@ -835,6 +906,12 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         "displacement_efficiency": disp_efficiency,
         "displacement_regime": disp_regime,
         "displacement_label": disp_label,
+        "de_norm": disp_efficiency,
+        "disp_bps": round(disp_bps, 2),
+        "range_bps": round(range_bps, 2),
+        "tot_usd_vol": round(tot_usd_vol, 2),
+        "rvol": round(rvol, 2),
+        "de_components": de_comp,
         "delta_acceleration": delta_accel,
         "cvd_momentum": cvd_momentum,
         "cvd_label": cvd_label,
@@ -1043,7 +1120,7 @@ def calculate_complete_microstructure_metrics(
     skew_metrics = calculate_order_book_skew(bids, asks)
     micro_metrics = calculate_microprice(bids, asks)
     wall_metrics = analyze_resting_walls(sym, bids, asks)
-    tape_metrics = analyze_tape_and_delta(trades)
+    tape_metrics = analyze_tape_and_delta(trades, sym=sym)
     iceberg_metrics = detect_iceberg_and_spoofing(trades, bids, asks)
 
     # 2. Directional VPIN Metrics
