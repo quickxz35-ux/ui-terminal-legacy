@@ -105,7 +105,8 @@ Designed around the **Zero-Drawdown Entry Doctrine**: in institutional crypto fu
 - **`GET /api/quietness_compression`**: QCR pre-breakout screener — composite + full gate chain (`g_safety`, `f_fuel`, `g_fric`, `d_eatr_exp/curr`, `reversal_edge_bps`, `rho_reversal`, `fade_verdict`, `nearest_magnet_price`, `veto_reason`).
 - **`GET /api/meme_squeeze_radar`**: Meme float × OI squeeze radar — `squeeze_index`, `concentration_c10`, `float_ratio`, `funding_rate`, taxonomy badges. Supports `?refresh=1` for forced instant re-scan and `?symbols=...` for custom baskets.
 - **`GET /api/meme_watchlist` & `POST /api/meme_watchlist`**: Dynamic persistent meme watchlist engine saved to `user_meme_watchlist.json` with Top 10, Top 15, and Top 25 presets and custom coin additions/removals.
-- Audit these the same way: pull the JSON, hand-recompute every row before accepting a 'fixed' claim. Math pitfalls distilled from those audits: `references/orderflow-screener-math-pitfalls.md`.
+- **`GET /api/magnet_zones`**: Magnet POI confluence card — institutional POI rows (`dist_bps`, `magnet_liq_usd`, guard `guard_code`/`guard_status`/`guard_protocol` with directional danger strings) inside a provenance envelope (`provenance`, `is_synthetic`, `source_timestamp`, `age_seconds`). Serves three modes: `LIVE_BOOKMAP_BRIDGE` (local bridge file), `CLOUD_L2_CLEARINGHOUSE` (Binance L2 + Hyperliquid liq clusters), `SYNTHETIC_SIMULATION`; deploys to localhost and Railway cloud.
+- Audit these the same way: pull the JSON, hand-recompute every row, and pin the deployment target (localhost vs Railway) in the log before accepting a 'fixed' claim. Write every audit and sign-off as paste-ready chat text (the user relays it verbatim to the build agents and credits Hermes) — never as a file, which the user wants deleted. Math pitfalls distilled from those audits: `references/orderflow-screener-math-pitfalls.md`.
 
 ---
 

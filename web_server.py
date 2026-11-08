@@ -542,24 +542,26 @@ def generate_cloud_l2_confluence(coin: str, current_price: float, min_liq_usd: f
         valid_bids = [b for b in bids if abs(b[0] - current_price) / current_price <= 0.025]
         if valid_bids:
             best_bid_wall = sorted(valid_bids, key=lambda x: x[0] * x[1], reverse=True)[0]
-            wall_vol = float(best_bid_wall[0] * best_bid_wall[1])
+            wall_px = float(best_bid_wall[0])
+            cluster_vol = sum(float(b[0] * b[1]) for b in valid_bids if abs(b[0] - wall_px) / wall_px <= 0.0005)
             zones.append({
-                "price": float(best_bid_wall[0]),
-                "magnet_liq_usd": max(min_liq_usd, wall_vol * 3.5),
+                "price": wall_px,
+                "magnet_liq_usd": round(cluster_vol, 2),
                 "side": "LONG",
-                "label": f"SUP 1 / CONF: {depth_source} Resting Bid Wall ${best_bid_wall[0]:,.2f}",
+                "label": f"SUP 1 / CONF: {depth_source} Resting Bid Wall ${wall_px:,.2f}",
                 "type": "SUP 1"
             })
     if asks and current_price > 0.0:
         valid_asks = [a for a in asks if abs(a[0] - current_price) / current_price <= 0.025]
         if valid_asks:
             best_ask_wall = sorted(valid_asks, key=lambda x: x[0] * x[1], reverse=True)[0]
-            wall_vol = float(best_ask_wall[0] * best_ask_wall[1])
+            wall_px = float(best_ask_wall[0])
+            cluster_vol = sum(float(a[0] * a[1]) for a in valid_asks if abs(a[0] - wall_px) / wall_px <= 0.0005)
             zones.append({
-                "price": float(best_ask_wall[0]),
-                "magnet_liq_usd": max(min_liq_usd, wall_vol * 3.5),
+                "price": wall_px,
+                "magnet_liq_usd": round(cluster_vol, 2),
                 "side": "SHORT",
-                "label": f"RES 1 / CONF: {depth_source} Resting Ask Overhang ${best_ask_wall[0]:,.2f}",
+                "label": f"RES 1 / CONF: {depth_source} Resting Ask Overhang ${wall_px:,.2f}",
                 "type": "RES 1"
             })
 
