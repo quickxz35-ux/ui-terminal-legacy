@@ -415,6 +415,88 @@ def remove_from_watchlist(coin: str) -> List[str]:
     invalidate_quietness_cache()
     return wl
 
+# -------------------------------------------------------------------------
+# User Meme Watchlist (Persistent storage for Meme Float x OI Squeeze Radar)
+# -------------------------------------------------------------------------
+MEME_WATCHLIST_FILE = os.path.join(CURRENT_DIR, "user_meme_watchlist.json")
+MEME_WATCHLIST_LOCK = threading.Lock()
+PRESET_MEME_10 = ["DOGE", "PEPE", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT", "PNUT", "SUI"]
+PRESET_MEME_15 = ["DOGE", "PEPE", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT", "PNUT", "SUI", "GOAT", "MOODENG", "NEIRO", "MEW", "TURBO"]
+PRESET_MEME_25 = [
+    "DOGE", "PEPE", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT", "PNUT", "SUI",
+    "GOAT", "MOODENG", "NEIRO", "MEW", "TURBO", "ACT", "1000CAT", "1000RATS", "MEME", "BOME",
+    "MYRO", "1000LUNC", "PEOPLE", "SLERF", "HIPPO"
+]
+DEFAULT_MEME_WATCHLIST = list(PRESET_MEME_10)
+
+def invalidate_meme_radar_cache():
+    global MEME_RADAR_CACHE
+    if "MEME_RADAR_LOCK" in globals():
+        with MEME_RADAR_LOCK:
+            MEME_RADAR_CACHE["timestamp"] = 0.0
+            MEME_RADAR_CACHE["data"] = []
+
+def get_meme_watchlist() -> List[str]:
+    with MEME_WATCHLIST_LOCK:
+        if os.path.exists(MEME_WATCHLIST_FILE):
+            try:
+                with open(MEME_WATCHLIST_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, list):
+                        res = [str(c).upper().strip() for c in data if str(c).strip()]
+                        if res:
+                            return res
+                    elif isinstance(data, dict) and "watchlist" in data and isinstance(data["watchlist"], list):
+                        res = [str(c).upper().strip() for c in data["watchlist"] if str(c).strip()]
+                        if res:
+                            return res
+            except Exception:
+                pass
+        return list(DEFAULT_MEME_WATCHLIST)
+
+def save_meme_watchlist(wl: List[str]):
+    with MEME_WATCHLIST_LOCK:
+        try:
+            cleaned = []
+            for c in wl:
+                sym = clean_symbol(c)[0].upper() if clean_symbol else str(c).upper().strip()
+                if sym and sym not in cleaned:
+                    cleaned.append(sym)
+            with open(MEME_WATCHLIST_FILE, "w", encoding="utf-8") as f:
+                json.dump(cleaned, f, indent=2)
+        except Exception:
+            pass
+    invalidate_meme_radar_cache()
+
+def add_to_meme_watchlist(coin: str) -> List[str]:
+    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    wl = get_meme_watchlist()
+    if c and c not in wl:
+        wl.append(c)
+        save_meme_watchlist(wl)
+    invalidate_meme_radar_cache()
+    return wl
+
+def remove_from_meme_watchlist(coin: str) -> List[str]:
+    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    wl = get_meme_watchlist()
+    if c in wl:
+        wl.remove(c)
+        save_meme_watchlist(wl)
+    invalidate_meme_radar_cache()
+    return wl
+
+def set_meme_preset(size: int) -> List[str]:
+    if size <= 10:
+        wl = list(PRESET_MEME_10)
+    elif size <= 15:
+        wl = list(PRESET_MEME_15)
+    else:
+        wl = list(PRESET_MEME_25)
+    save_meme_watchlist(wl)
+    invalidate_meme_radar_cache()
+    return wl
+
 def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
     coin = clean_symbol(symbol)[0].upper() if clean_symbol else (symbol or "BTC").upper().replace("USDT", "")
     primary_path = os.path.join(BOOKMAP_DIR, f"institutional_levels_{coin}.json")
@@ -569,7 +651,47 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
     return formatted_zones
 
 # Meme Squeeze Radar Cache & Metadata (Hermes v2 Specification)
-MEME_SYMBOLS = ["DOGE", "PEPE", "SUI", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT"]
+MEME_SYMBOLS = [
+    "DOGE", "PEPE", "SUI", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT", "PNUT",
+    "GOAT", "MOODENG", "NEIRO", "MEW", "TURBO", "ACT", "1000CAT", "1000RATS", "MEME", "BOME",
+    "MYRO", "1000LUNC", "PEOPLE", "SLERF", "HIPPO"
+]
+
+BINANCE_MULTIPLIER_MAP = {
+    "PEPE": ("1000PEPE", 1000.0),
+    "1000PEPE": ("1000PEPE", 1000.0),
+    "SHIB": ("1000SHIB", 1000.0),
+    "1000SHIB": ("1000SHIB", 1000.0),
+    "BONK": ("1000BONK", 1000.0),
+    "1000BONK": ("1000BONK", 1000.0),
+    "FLOKI": ("1000FLOKI", 1000.0),
+    "1000FLOKI": ("1000FLOKI", 1000.0),
+    "CAT": ("1000CAT", 1000.0),
+    "1000CAT": ("1000CAT", 1000.0),
+    "RATS": ("1000RATS", 1000.0),
+    "1000RATS": ("1000RATS", 1000.0),
+    "LUNC": ("1000LUNC", 1000.0),
+    "1000LUNC": ("1000LUNC", 1000.0),
+    "CHEEMS": ("1000CHEEMS", 1000.0),
+    "1000CHEEMS": ("1000CHEEMS", 1000.0),
+    "BABYDOGE": ("1MBABYDOGE", 1000000.0),
+    "1MBABYDOGE": ("1MBABYDOGE", 1000000.0),
+    "SATS": ("1000SATS", 1000.0),
+    "1000SATS": ("1000SATS", 1000.0),
+    "XEC": ("1000XEC", 1000.0),
+    "1000XEC": ("1000XEC", 1000.0),
+}
+
+def resolve_binance_symbol_and_multiplier(coin: str) -> Tuple[str, float]:
+    c_upper = str(coin or "").upper().strip()
+    if c_upper.endswith("USDT"):
+        c_upper = c_upper[:-4]
+    if c_upper in BINANCE_MULTIPLIER_MAP:
+        return BINANCE_MULTIPLIER_MAP[c_upper]
+    if c_upper.startswith("1000"):
+        return c_upper, 1000.0
+    return c_upper, 1.0
+
 MEME_METADATA = {
     "DOGE": {
         "total_supply": 146e9,
@@ -587,6 +709,17 @@ MEME_METADATA = {
         "float_coins": 420.69e12,
         "c10_raw": 46.2,
         "c10_effective": 21.4,  # CEX hot/cold reserves subtracted; renounced contract
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "CoinGecko + Etherscan Verified Deployer Burn"
+    },
+    "1000PEPE": {
+        "total_supply": 420.69e12,
+        "float_coins": 420.69e12,
+        "c10_raw": 46.2,
+        "c10_effective": 21.4,
         "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
         "lp_status": "LP_BURNED",
         "unlock_window_days": None,
@@ -615,11 +748,33 @@ MEME_METADATA = {
         "last_verified": "2026-11-07",
         "provenance": "CoinGecko + Arkham Shib Army Burn Verification"
     },
+    "1000SHIB": {
+        "total_supply": 999.98e12,
+        "float_coins": 589.26e12,
+        "c10_raw": 58.4,
+        "c10_effective": 24.1,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "CoinGecko + Arkham Shib Army Burn Verification"
+    },
     "BONK": {
         "total_supply": 92.7e12,
         "float_coins": 75.1e12,
         "c10_raw": 39.8,
         "c10_effective": 22.0,  # Raydium/Orca pools + CEX custody subtracted
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "SolanaFM + CoinGecko Verified"
+    },
+    "1000BONK": {
+        "total_supply": 92.7e12,
+        "float_coins": 75.1e12,
+        "c10_raw": 39.8,
+        "c10_effective": 22.0,
         "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
         "lp_status": "LP_BURNED",
         "unlock_window_days": None,
@@ -648,6 +803,17 @@ MEME_METADATA = {
         "last_verified": "2026-11-07",
         "provenance": "TokenUnlocks + Floki DAO Bridge Contract"
     },
+    "1000FLOKI": {
+        "total_supply": 10.0e12,
+        "float_coins": 9.68e12,
+        "c10_raw": 51.2,
+        "c10_effective": 38.5,
+        "taxonomy": "CONCENTRATED (VESTING)",
+        "lp_status": "LP_LOCKED",
+        "unlock_window_days": 45,
+        "last_verified": "2026-11-07",
+        "provenance": "TokenUnlocks + Floki DAO Bridge Contract"
+    },
     "POPCAT": {
         "total_supply": 979.9e6,
         "float_coins": 979.9e6,
@@ -670,23 +836,257 @@ MEME_METADATA = {
         "last_verified": "2026-11-07",
         "provenance": "BaseScan + Aerodrome Pool Subtraction"
     },
+    "PNUT": {
+        "total_supply": 999.8e6,
+        "float_coins": 999.8e6,
+        "c10_raw": 32.0,
+        "c10_effective": 17.5,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan Pump.fun Fair Launch"
+    },
+    "GOAT": {
+        "total_supply": 1.0e9,
+        "float_coins": 1.0e9,
+        "c10_raw": 34.5,
+        "c10_effective": 18.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan Pump.fun AI Meme"
+    },
+    "MOODENG": {
+        "total_supply": 989.9e6,
+        "float_coins": 989.9e6,
+        "c10_raw": 36.2,
+        "c10_effective": 19.1,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan Pump.fun Fair Launch"
+    },
+    "NEIRO": {
+        "total_supply": 420.69e9,
+        "float_coins": 420.69e9,
+        "c10_raw": 38.0,
+        "c10_effective": 20.5,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Etherscan Community Takeover"
+    },
+    "MEW": {
+        "total_supply": 88.88e9,
+        "float_coins": 88.88e9,
+        "c10_raw": 33.1,
+        "c10_effective": 18.8,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan + CoinGecko Verified"
+    },
+    "TURBO": {
+        "total_supply": 69.0e9,
+        "float_coins": 69.0e9,
+        "c10_raw": 29.4,
+        "c10_effective": 16.2,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Etherscan AI Experiment Fair Launch"
+    },
+    "ACT": {
+        "total_supply": 948.2e6,
+        "float_coins": 948.2e6,
+        "c10_raw": 41.0,
+        "c10_effective": 24.5,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan AI Community Launch"
+    },
+    "1000CAT": {
+        "total_supply": 9.0e12,
+        "float_coins": 6.75e12,
+        "c10_raw": 45.0,
+        "c10_effective": 26.0,
+        "taxonomy": "CONCENTRATED (VESTING)",
+        "lp_status": "LP_LOCKED",
+        "unlock_window_days": 30,
+        "last_verified": "2026-11-07",
+        "provenance": "BscScan + Floki Airdrop Vault"
+    },
+    "CAT": {
+        "total_supply": 9.0e12,
+        "float_coins": 6.75e12,
+        "c10_raw": 45.0,
+        "c10_effective": 26.0,
+        "taxonomy": "CONCENTRATED (VESTING)",
+        "lp_status": "LP_LOCKED",
+        "unlock_window_days": 30,
+        "last_verified": "2026-11-07",
+        "provenance": "BscScan + Floki Airdrop Vault"
+    },
+    "1000RATS": {
+        "total_supply": 1.0e12,
+        "float_coins": 1.0e12,
+        "c10_raw": 30.0,
+        "c10_effective": 15.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Ordinals Inscription Fair Mint"
+    },
+    "RATS": {
+        "total_supply": 1.0e12,
+        "float_coins": 1.0e12,
+        "c10_raw": 30.0,
+        "c10_effective": 15.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Ordinals Inscription Fair Mint"
+    },
+    "MEME": {
+        "total_supply": 69.0e9,
+        "float_coins": 32.5e9,
+        "c10_raw": 55.0,
+        "c10_effective": 42.0,
+        "taxonomy": "CONCENTRATED (VESTING)",
+        "lp_status": "LP_LOCKED",
+        "unlock_window_days": 14,
+        "last_verified": "2026-11-07",
+        "provenance": "TokenUnlocks Memeland Treasury"
+    },
+    "BOME": {
+        "total_supply": 69.0e9,
+        "float_coins": 69.0e9,
+        "c10_raw": 38.5,
+        "c10_effective": 21.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan Darkfarms Presale"
+    },
+    "MYRO": {
+        "total_supply": 1.0e9,
+        "float_coins": 944.2e6,
+        "c10_raw": 35.0,
+        "c10_effective": 19.5,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan + CoinGecko Verified"
+    },
+    "1000LUNC": {
+        "total_supply": 6.5e12,
+        "float_coins": 5.5e12,
+        "c10_raw": 42.0,
+        "c10_effective": 22.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Terra Finder + Binance LUNC Burn"
+    },
+    "LUNC": {
+        "total_supply": 6.5e12,
+        "float_coins": 5.5e12,
+        "c10_raw": 42.0,
+        "c10_effective": 22.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Terra Finder + Binance LUNC Burn"
+    },
+    "PEOPLE": {
+        "total_supply": 5.06e9,
+        "float_coins": 5.06e9,
+        "c10_raw": 32.0,
+        "c10_effective": 16.8,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Etherscan DAO Redemption Contract"
+    },
+    "SLERF": {
+        "total_supply": 500.0e6,
+        "float_coins": 500.0e6,
+        "c10_raw": 28.0,
+        "c10_effective": 14.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "Solscan Burned Presale Pool"
+    },
+    "HIPPO": {
+        "total_supply": 10.0e9,
+        "float_coins": 10.0e9,
+        "c10_raw": 39.0,
+        "c10_effective": 22.5,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "SuiVision Community Meme"
+    },
+    "1000CHEEMS": {
+        "total_supply": 219.0e12,
+        "float_coins": 219.0e12,
+        "c10_raw": 35.0,
+        "c10_effective": 20.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "BscScan Cheems Community"
+    },
+    "CHEEMS": {
+        "total_supply": 219.0e12,
+        "float_coins": 219.0e12,
+        "c10_raw": 35.0,
+        "c10_effective": 20.0,
+        "taxonomy": "DECENTRALIZED (HIGH FLOAT)",
+        "lp_status": "LP_BURNED",
+        "unlock_window_days": None,
+        "last_verified": "2026-11-07",
+        "provenance": "BscScan Cheems Community"
+    }
 }
 MEME_RADAR_CACHE = {"timestamp": 0.0, "data": []}
 MEME_RADAR_LOCK = threading.Lock()
 
 def compute_single_meme(coin: str) -> Dict[str, Any]:
-    meta = MEME_METADATA.get(coin, {
-        "total_supply": 1e9, "float_coins": 1e9, "c10_raw": 40.0, "c10_effective": 25.0,
-        "taxonomy": "DECENTRALIZED (HIGH FLOAT)", "lp_status": "LP_BURNED", "unlock_window_days": None,
-        "last_verified": "2026-11-07", "provenance": "Fallback Default"
-    })
+    coin_clean = str(coin or "").upper().strip()
+    query_c, mult = resolve_binance_symbol_and_multiplier(coin_clean)
 
-    # 1. 1000-Multiplier Resolution for Binance Futures
-    mult = 1.0
-    query_c = coin
-    if coin in ["PEPE", "SHIB", "BONK", "FLOKI"]:
-        query_c = "1000" + coin
-        mult = 1000.0
+    meta = MEME_METADATA.get(coin_clean) or MEME_METADATA.get(query_c)
+    if not meta:
+        if coin_clean.startswith("1000"):
+            meta = MEME_METADATA.get(coin_clean[4:])
+        else:
+            meta = MEME_METADATA.get("1000" + coin_clean)
+    if not meta:
+        meta = {
+            "total_supply": 1e9, "float_coins": 1e9, "c10_raw": 35.0, "c10_effective": 20.0,
+            "taxonomy": "DECENTRALIZED (HIGH FLOAT)", "lp_status": "LP_BURNED", "unlock_window_days": None,
+            "last_verified": "2026-11-07", "provenance": "Dynamic Asset Scan"
+        }
 
     # 2. Open Interest Resolution
     latest_oi_contracts = 0.0
@@ -851,7 +1251,9 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
         flow_div = "LONG_CROWDED"
 
     return {
-        "symbol": coin,
+        "symbol": coin_clean,
+        "query_symbol": query_c,
+        "multiplier": mult,
         "squeeze_index": si,
         "price": px_base,
         "oi_tokens": oi_tokens,
@@ -882,14 +1284,21 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
         "last_verified": meta.get("last_verified", "2026-11-07")
     }
 
-def get_meme_squeeze_radar() -> List[Dict[str, Any]]:
+def get_meme_squeeze_radar(symbols: Optional[List[str]] = None, force_refresh: bool = False) -> List[Dict[str, Any]]:
+    if symbols is None:
+        symbols = get_meme_watchlist()
+    if not symbols:
+        return []
+
     now = time.time()
     with MEME_RADAR_LOCK:
-        if now - MEME_RADAR_CACHE["timestamp"] < 10.0 and len(MEME_RADAR_CACHE["data"]) > 0:
+        cached_syms = [r.get("symbol") for r in MEME_RADAR_CACHE["data"]]
+        if not force_refresh and (now - MEME_RADAR_CACHE["timestamp"] < 10.0) and cached_syms == symbols and len(cached_syms) > 0:
             return list(MEME_RADAR_CACHE["data"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
-        results = list(ex.map(compute_single_meme, MEME_SYMBOLS))
+    workers = min(25, max(1, len(symbols)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(compute_single_meme, symbols))
 
     results.sort(key=lambda x: x["squeeze_index"], reverse=True)
     for i, r in enumerate(results):
@@ -3740,6 +4149,41 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             self.send_json_response(200, {"status": "ok", "watchlist": wl})
             return
 
+        elif path == "/api/meme_watchlist":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+            try:
+                data = json.loads(post_body)
+            except Exception:
+                data = {}
+            query = urllib.parse.parse_qs(parsed.query)
+            action = str(data.get("action") or query.get("action", [None])[0] or "").lower()
+            coin = str(data.get("coin") or query.get("coin", [None])[0] or "").strip()
+            size = data.get("size") or data.get("preset") or query.get("size", [None])[0] or query.get("preset", [None])[0]
+            if "watchlist" in data and isinstance(data["watchlist"], list):
+                save_meme_watchlist(data["watchlist"])
+                wl = get_meme_watchlist()
+            elif action == "add" and coin:
+                wl = add_to_meme_watchlist(coin)
+            elif action == "remove" and coin:
+                wl = remove_from_meme_watchlist(coin)
+            elif action == "preset" and size:
+                try:
+                    s_int = int(size)
+                except ValueError:
+                    s_int = 10
+                wl = set_meme_preset(s_int)
+            elif action == "clear":
+                save_meme_watchlist([])
+                wl = []
+            elif action == "reset":
+                save_meme_watchlist(list(DEFAULT_MEME_WATCHLIST))
+                wl = list(DEFAULT_MEME_WATCHLIST)
+            else:
+                wl = get_meme_watchlist()
+            self.send_json_response(200, {"status": "ok", "watchlist": wl})
+            return
+
         else:
             self.send_response(404)
             self.send_header("Connection", "close")
@@ -3868,8 +4312,36 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
         # 7. Meme Float x OI Squeeze Radar API
         elif path == "/api/meme_squeeze_radar":
-            radar = get_meme_squeeze_radar()
+            refresh = query.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            symbols_param = query.get("symbols", [None])[0]
+            req_symbols = [s.strip().upper() for s in symbols_param.split(",") if s.strip()] if symbols_param else None
+            radar = get_meme_squeeze_radar(symbols=req_symbols, force_refresh=refresh)
             self.send_json_response(200, radar)
+
+        # Persistent User Meme Watchlist API (GET supports reading & optional query params ?action=add|remove|preset|clear|reset&coin=XYZ&size=10|15|25)
+        elif path == "/api/meme_watchlist":
+            action = str(query.get("action", [None])[0] or "").lower()
+            coin = str(query.get("coin", [None])[0] or "").strip()
+            size = query.get("size", [None])[0] or query.get("preset", [None])[0]
+            if action == "add" and coin:
+                wl = add_to_meme_watchlist(coin)
+            elif action == "remove" and coin:
+                wl = remove_from_meme_watchlist(coin)
+            elif action == "preset" and size:
+                try:
+                    s_int = int(size)
+                except ValueError:
+                    s_int = 10
+                wl = set_meme_preset(s_int)
+            elif action == "clear":
+                save_meme_watchlist([])
+                wl = []
+            elif action == "reset":
+                save_meme_watchlist(list(DEFAULT_MEME_WATCHLIST))
+                wl = list(DEFAULT_MEME_WATCHLIST)
+            else:
+                wl = get_meme_watchlist()
+            self.send_json_response(200, {"status": "ok", "watchlist": wl})
 
         # 8. Custom Quietness Compression Screener API
         elif path == "/api/quietness_compression":

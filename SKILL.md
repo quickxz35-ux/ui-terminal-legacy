@@ -101,6 +101,12 @@ Designed around the **Zero-Drawdown Entry Doctrine**: in institutional crypto fu
 - **`GET /api/telemetry`**:
   - Returns `adverse_selection` dictionary embedded in the live 1.5s stream.
 
+### Screener endpoints (same daemon)
+- **`GET /api/quietness_compression`**: QCR pre-breakout screener — composite + full gate chain (`g_safety`, `f_fuel`, `g_fric`, `d_eatr_exp/curr`, `reversal_edge_bps`, `rho_reversal`, `fade_verdict`, `nearest_magnet_price`, `veto_reason`).
+- **`GET /api/meme_squeeze_radar`**: Meme float × OI squeeze radar — `squeeze_index`, `concentration_c10`, `float_ratio`, `funding_rate`, taxonomy badges. Supports `?refresh=1` for forced instant re-scan and `?symbols=...` for custom baskets.
+- **`GET /api/meme_watchlist` & `POST /api/meme_watchlist`**: Dynamic persistent meme watchlist engine saved to `user_meme_watchlist.json` with Top 10, Top 15, and Top 25 presets and custom coin additions/removals.
+- Audit these the same way: pull the JSON, hand-recompute every row before accepting a 'fixed' claim. Math pitfalls distilled from those audits: `references/orderflow-screener-math-pitfalls.md`.
+
 ---
 
 ## 5. Plain-English 4 Market Modes (Asymmetric Leaky Integrator State Machine)

@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>Smart Orderflow Cockpit</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
@@ -549,16 +552,52 @@
     <!-- 🚀 MEME FLOAT × OI SQUEEZE RADAR (5 cols) -->
     <div id="memeSqueezeCard" class="xl:col-span-5 bg-[#0a0a0c] border border-[#5b6270] rounded-xl p-3.5 shadow-2xl flex flex-col justify-between">
       <div>
-        <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2.5 flex items-center justify-between flex-wrap gap-2">
+        <div class="text-xs sm:text-sm font-black tracking-widest uppercase text-gray-400 mb-2 flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2">
             <span class="text-base">🚀</span>
             <span class="text-[#f4f4f5] font-black">MEME FLOAT × OI SQUEEZE RADAR</span>
           </div>
           <div class="flex items-center gap-2 font-mono text-[11px]">
-            <span class="px-2 py-0.5 rounded bg-[#121216] text-[#00e5ff] border border-cyan-800 font-bold">10s CACHED</span>
+            <button onclick="refreshMemeRadar(true)" id="btnMemeRefresh" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold text-amber-400 border border-amber-900/60 bg-amber-950/20 hover:bg-amber-950/50 hover:border-amber-500 transition flex items-center gap-1" title="Force re-scan live Binance orderbook & OI">
+              <span id="memeRefreshSpinner" class="inline-block">↻</span> Re-Scan
+            </button>
+            <span id="memeRadarStatusBadge" class="px-2 py-0.5 rounded bg-[#121216] text-[#00e5ff] border border-cyan-800 font-bold">10s CACHED</span>
           </div>
         </div>
-        <div class="text-[11px] text-gray-400 mb-2.5 font-mono flex items-center justify-between">
+
+        <!-- Meme Watchlist Controller & Tag Chips -->
+        <div class="mb-3 p-2.5 rounded-lg bg-[#000000] border border-[#353842] flex flex-col gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="relative flex-1 min-w-[130px]">
+              <input id="memeWatchlistInput" type="text" placeholder="Add Meme (e.g. PNUT, GOAT, MOODENG)..." 
+                class="w-full bg-[#121216] border border-[#525966] rounded px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#00e5ff] font-mono uppercase"
+                onkeydown="if(event.key === 'Enter') handleAddMemeCoin();" />
+            </div>
+            <button onclick="handleAddMemeCoin()" class="px-3 py-1.5 rounded text-xs font-bold bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff] hover:bg-[#00e5ff]/30 transition pill-btn">
+              + Add
+            </button>
+            <div class="flex items-center gap-1">
+              <button onclick="setMemeBasket(10)" id="btnMemeTop10" class="px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition" title="Load Top 10 Memes">
+                Top 10
+              </button>
+              <button onclick="setMemeBasket(15)" id="btnMemeTop15" class="px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition" title="Load Top 15 Memes">
+                Top 15
+              </button>
+              <button onclick="setMemeBasket(25)" id="btnMemeTop25" class="px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition" title="Load Top 25 Memes">
+                Top 25
+              </button>
+            </div>
+            <button onclick="clearMemeWatchlist()" class="px-2 py-1.5 rounded text-[11px] font-mono text-rose-400 border border-rose-900/60 hover:bg-rose-950/40 transition" title="Clear all meme coins">
+              🗑️
+            </button>
+          </div>
+          <!-- Active Meme Chips Container -->
+          <div class="flex items-center gap-1.5 flex-wrap" id="memeWatchlistChipsContainer">
+            <!-- Dynamic Chips Injected Here -->
+          </div>
+        </div>
+
+        <div class="text-[11px] text-gray-400 mb-2 font-mono flex items-center justify-between">
           <span>Formula: <span class="text-gray-300">SI = clamp([50·P_press + 50·S_short] × M_ign × O_overhang, 0, 100)</span></span>
           <span class="text-[10px] text-gray-500">Dual-Tier Micro-Layout</span>
         </div>
@@ -585,7 +624,7 @@
         </div>
       </div>
       <div class="mt-2 pt-2 border-t border-[#353842] flex items-center justify-between text-[11px] font-mono text-gray-400">
-        <span>Red Team Guardrails: Top-Holder Sybil Cluster Scan</span>
+        <span>Red Team Guardrails: Top-Holder Concentration & Overhang Scan</span>
         <span class="text-[#00e676]">● LIVE</span>
       </div>
     </div>
@@ -2539,17 +2578,190 @@ function renderMagnetZonesTable(zones) {
   tbody.innerHTML = html;
 }
 
-// --- 2. MEME SQUEEZE RADAR RENDERER ---
-async function pollMemeRadar() {
+// --- 2. MEME SQUEEZE RADAR RENDERER & INTERACTIVE WATCHLIST ---
+let activeMemeWatchlist = ["DOGE", "PEPE", "SHIB", "BONK", "WIF", "FLOKI", "POPCAT", "BRETT", "PNUT", "SUI"];
+
+async function pollMemeWatchlist() {
   try {
-    const resp = await fetch('/api/meme_squeeze_radar');
+    const resp = await fetch('/api/meme_watchlist');
     if (!resp.ok) return;
     const data = await resp.json();
-    const list = Array.isArray(data) ? data : (data.meme_radar || []);
-    renderMemeRadarTable(list);
+    activeMemeWatchlist = data.watchlist || [];
+    renderMemeWatchlistChips(activeMemeWatchlist);
+    updateMemeBasketButtons(activeMemeWatchlist);
+  } catch (err) {
+    console.warn('Meme watchlist fetch error:', err);
+  }
+}
+
+function updateMemeBasketButtons(list) {
+  const len = list ? list.length : 0;
+  const b10 = document.getElementById('btnMemeTop10');
+  const b15 = document.getElementById('btnMemeTop15');
+  const b25 = document.getElementById('btnMemeTop25');
+  
+  if (b10) {
+    b10.className = len === 10 
+      ? 'px-2.5 py-1.5 rounded text-[11px] font-mono font-black border border-[#00e5ff] bg-[#00e5ff]/20 text-[#00e5ff]'
+      : 'px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition';
+  }
+  if (b15) {
+    b15.className = len === 15 
+      ? 'px-2.5 py-1.5 rounded text-[11px] font-mono font-black border border-[#00e5ff] bg-[#00e5ff]/20 text-[#00e5ff]'
+      : 'px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition';
+  }
+  if (b25) {
+    b25.className = len >= 25 
+      ? 'px-2.5 py-1.5 rounded text-[11px] font-mono font-black border border-[#00e5ff] bg-[#00e5ff]/20 text-[#00e5ff]'
+      : 'px-2.5 py-1.5 rounded text-[11px] font-mono font-bold border border-[#353842] bg-[#121216] text-gray-300 hover:text-white hover:border-[#00e5ff] transition';
+  }
+}
+
+function renderMemeWatchlistChips(list) {
+  const container = document.getElementById('memeWatchlistChipsContainer');
+  if (!container) return;
+
+  if (!list || list.length === 0) {
+    container.innerHTML = `<span class="text-[11px] text-gray-500 italic">No meme coins active. Use "+ Add" or click a preset button above.</span>`;
+    return;
+  }
+
+  let html = '';
+  list.forEach(c => {
+    const isCurrent = c === currentCoin;
+    const activeClass = isCurrent ? 'bg-[#00e5ff]/20 text-[#00e5ff] border-[#00e5ff]' : 'bg-[#121216] text-gray-300 border-[#353842] hover:border-gray-500';
+    html += `<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-bold border transition ${activeClass}">
+      <span class="cursor-pointer" onclick="selectScreenerCoin('${c}')" title="Click to inspect ${c} on main cockpit">${c}</span>
+      <button onclick="removeMemeCoin('${c}')" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${c}">×</button>
+    </div>`;
+  });
+
+  container.innerHTML = html;
+}
+
+async function handleAddMemeCoin() {
+  const input = document.getElementById('memeWatchlistInput');
+  if (!input) return;
+  const val = input.value.trim().toUpperCase();
+  if (!val) return;
+  input.value = '';
+
+  try {
+    const resp = await fetch('/api/meme_watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', coin: val })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeMemeWatchlist = data.watchlist || [];
+      renderMemeWatchlistChips(activeMemeWatchlist);
+      updateMemeBasketButtons(activeMemeWatchlist);
+      refreshMemeRadar(true);
+    }
+  } catch (err) {
+    console.warn('Add meme coin error:', err);
+  }
+}
+
+async function removeMemeCoin(coin) {
+  try {
+    const resp = await fetch('/api/meme_watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', coin: coin })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeMemeWatchlist = data.watchlist || [];
+      renderMemeWatchlistChips(activeMemeWatchlist);
+      updateMemeBasketButtons(activeMemeWatchlist);
+      if (!activeMemeWatchlist || activeMemeWatchlist.length === 0) {
+        renderMemeRadarTable([]);
+      } else {
+        refreshMemeRadar(true);
+      }
+    }
+  } catch (err) {
+    console.warn('Remove meme coin error:', err);
+  }
+}
+
+async function setMemeBasket(size) {
+  try {
+    const resp = await fetch('/api/meme_watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'preset', size: size })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeMemeWatchlist = data.watchlist || [];
+      renderMemeWatchlistChips(activeMemeWatchlist);
+      updateMemeBasketButtons(activeMemeWatchlist);
+      refreshMemeRadar(true);
+    }
+  } catch (err) {
+    console.warn('Set meme preset error:', err);
+  }
+}
+
+async function clearMemeWatchlist() {
+  try {
+    const resp = await fetch('/api/meme_watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clear' })
+    });
+    if (resp.ok) {
+      activeMemeWatchlist = [];
+      renderMemeWatchlistChips([]);
+      updateMemeBasketButtons([]);
+      renderMemeRadarTable([]);
+    }
+  } catch (err) {
+    console.warn('Clear meme watchlist error:', err);
+  }
+}
+
+let isMemeRefreshing = false;
+async function refreshMemeRadar(force = false) {
+  if (isMemeRefreshing && !force) return;
+  isMemeRefreshing = true;
+  const spinner = document.getElementById('memeRefreshSpinner');
+  const badge = document.getElementById('memeRadarStatusBadge');
+  if (spinner) spinner.classList.add('animate-spin');
+  if (badge) {
+    badge.innerText = 'SCANNING...';
+    badge.className = 'px-2 py-0.5 rounded bg-amber-950/60 text-amber-400 border border-amber-800 font-bold';
+  }
+
+  try {
+    const url = force ? '/api/meme_squeeze_radar?refresh=1' : '/api/meme_squeeze_radar';
+    const resp = await fetch(url);
+    if (resp.ok) {
+      const data = await resp.json();
+      const list = Array.isArray(data) ? data : (data.meme_radar || []);
+      renderMemeRadarTable(list);
+      if (badge) {
+        badge.innerText = '10s CACHED';
+        badge.className = 'px-2 py-0.5 rounded bg-[#121216] text-[#00e5ff] border border-cyan-800 font-bold';
+      }
+    }
   } catch (err) {
     console.warn('Meme radar fetch error:', err);
+    if (badge) {
+      badge.innerText = 'RADAR RETRY';
+      badge.className = 'px-2 py-0.5 rounded bg-rose-950/60 text-rose-400 border border-rose-800 font-bold';
+    }
+  } finally {
+    isMemeRefreshing = false;
+    if (spinner) spinner.classList.remove('animate-spin');
   }
+}
+
+async function pollMemeRadar() {
+  await refreshMemeRadar(false);
 }
 
 function renderMemeRadarTable(items) {
@@ -2603,7 +2815,7 @@ function renderMemeRadarTable(items) {
     const floatMultipleClass = rFloat >= 0.10 
       ? 'text-[#00e5ff] font-bold' 
       : (rFloat >= 0.03 ? 'text-gray-300' : 'text-gray-500');
-    const floatStr = `${rFloat.toFixed(3)}x Float`;
+    const floatStr = rFloat > 0.001 ? `${rFloat.toFixed(3)}x Float` : `<0.001x Float`;
     
     // Dynamic 1h velocity representation
     const velClass = fr < -0.01 ? 'text-[#00e676] font-bold' : (fr > 0.02 ? 'text-[#ff1744]' : 'text-gray-400');
@@ -3049,11 +3261,13 @@ switchCoin = function(val) {
 document.addEventListener('DOMContentLoaded', () => {
   pollMagnetZones(currentCoin);
   pollWatchlist();
+  pollMemeWatchlist();
   pollQuietnessScreener();
   pollMemeRadar();
   setInterval(() => { pollMagnetZones(currentCoin); }, 3000);
   setInterval(pollQuietnessScreener, 3000);
   setInterval(pollWatchlist, 5000);
+  setInterval(pollMemeWatchlist, 5000);
   setInterval(pollMemeRadar, 10000);
 
   renderGameplan(null);
