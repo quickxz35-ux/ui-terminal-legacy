@@ -2311,6 +2311,7 @@ class SymbolRegimeState:
     provisional_reason: str = ""
     emergency_entered_at: float = 0.0
     sub_trigger_history: List[Tuple[float, float]] = field(default_factory=list)
+    is_starved: bool = False
 
 
 class AsymmetricRegimeEngine:
@@ -2331,6 +2332,7 @@ class AsymmetricRegimeEngine:
     TH_KNIFE = (0.70, 0.35)
 
     KNIFE_HARD_LOCK_SEC = 2.5
+    DWELL_MIN_SEC = 5.0
     COLLISION_BAND_BPS = 3.0
     BROKEN_SPONGE_BPS = 2.0
 
@@ -2356,7 +2358,8 @@ class AsymmetricRegimeEngine:
         skew: float = 1.0,
         spread_bps: float = 0.0,
         taker_delta: float = 0.0,
-        buy_pct: float = 50.0
+        buy_pct: float = 50.0,
+        trades_count_10s: int = 10
     ) -> dict:
         now = time.monotonic()
         with self._lock:
@@ -2478,7 +2481,11 @@ class AsymmetricRegimeEngine:
                 st.emergency_entered_at = 0.0
                 st.provisional_go = False
 
-            # (c) 0s Instantaneous Cross-Emergency Flip
+            # (c) Tape Starvation Guard: < 2 trades in trailing 10s (= < 12 trades/min equivalent)
+            is_starved = (trades_count_10s < 2)
+            st.is_starved = is_starved
+
+            # (d) 0s Instantaneous Cross-Emergency Flip
             if prev_mode == "FALLING_KNIFE" and (st.s_rocket >= self.TH_ROCKET[0] or (rel_buy >= 2.5 and mid_chg_bps >= 8.0)):
                 st.mode = "ROCKET"
                 st.s_knife = 0.0
@@ -2491,6 +2498,11 @@ class AsymmetricRegimeEngine:
                 st.knife_breakdown_price = st.prev_mid
                 st.knife_low_price = mid
                 st.provisional_go = False
+            elif prev_mode in ("FALLING_KNIFE", "ROCKET") and is_starved:
+                # Starvation lockout: feed freeze or dropped tape freezes exit timer below 5s/12s
+                st.entered_at = now - min(dwell_sec, 4.0)
+                st.provisional_go = False
+                # Exit evaluation strictly skipped while tape is blind
             elif prev_mode == "FALLING_KNIFE":
                 st.knife_low_price = min(st.knife_low_price, mid) if st.knife_low_price > 0 else mid
                 drop_range = max(st.knife_breakdown_price - st.knife_low_price, mid * 5e-4)
@@ -2577,16 +2589,30 @@ class AsymmetricRegimeEngine:
         mode = st.mode
 
         if mode == "FALLING_KNIFE":
-            action_str = "[⚠️ PROVISIONAL GO: Absorption Refill — Reduced Size Only]" if st.provisional_go else "[🚫 DO NOT CATCH — Await Absorption Wick]"
-            full_lbl = f"🚨 FALLING KNIFE (Provisional Refill • {dwell_sec}s)" if st.provisional_go else f"🚨 FALLING KNIFE (Liquidation Cascade • {dwell_sec}s)"
+            if st.is_starved:
+                action_str = "[🚫 DO NOT CATCH — Tape Starved / No Flow]"
+                full_lbl = f"🚨 FALLING KNIFE (FEED STARVED • {dwell_sec}s Outage Lockout)"
+                mode_lbl = "🚨 FALLING KNIFE (STARVED)"
+                act_desc = "Stand Aside / Feed Starved"
+            elif st.provisional_go:
+                action_str = "[⚠️ PROVISIONAL GO: Absorption Refill — Reduced Size Only]"
+                full_lbl = f"🚨 FALLING KNIFE (Provisional Refill • {dwell_sec}s)"
+                mode_lbl = "🚨 FALLING KNIFE (PROVISIONAL)"
+                act_desc = "Provisional Scalp Allowed (Reduced Size)"
+            else:
+                action_str = "[🚫 DO NOT CATCH — Await Absorption Wick]"
+                full_lbl = f"🚨 FALLING KNIFE (Liquidation Cascade • {dwell_sec}s)"
+                mode_lbl = "🚨 FALLING KNIFE"
+                act_desc = "Stand Aside / Do Not Catch"
             return {
                 "mode": "FALLING_KNIFE",
-                "label": "🚨 FALLING KNIFE",
+                "label": mode_lbl,
                 "full_label": full_lbl,
-                "action": "Provisional Scalp Allowed (Reduced Size)" if st.provisional_go else "Stand Aside / Do Not Catch",
+                "action": act_desc,
                 "trader_action": action_str,
                 "provisional_go": st.provisional_go,
                 "provisional_reason": st.provisional_reason,
+                "starved": st.is_starved,
                 "color": "rose",
                 "bg_color": "bg-rose-950/80",
                 "border_color": "border-[#ff1744]",
@@ -2681,7 +2707,8 @@ def calculate_market_mode(
     asks: list = None,
     buy_vol_usd: float = 0.0,
     sell_vol_usd: float = 0.0,
-    mid_price: float = 0.0
+    mid_price: float = 0.0,
+    trades_count_10s: int = 10
 ) -> dict:
     """
     Computes the 4 Plain-English Market Modes with Asymmetric Dual-Speed State Machine:
@@ -2704,7 +2731,8 @@ def calculate_market_mode(
         skew=skew,
         spread_bps=spread_bps,
         taker_delta=taker_delta,
-        buy_pct=buy_pct
+        buy_pct=buy_pct,
+        trades_count_10s=trades_count_10s
     )
 
 def round_px(val: float, mid_val: float) -> float:
@@ -3249,7 +3277,12 @@ def load_positioning_history():
             now_ts = time.time()
             cutoff = now_ts - (72 * 3600)  # 72 hours max
             restored_count = 0
-            for sym, samples in data.items():
+
+            # Support both keyed dict and flat dict formats
+            pos_data = data.get("positioning", data) if isinstance(data, dict) else {}
+            for sym, samples in pos_data.items():
+                if sym == "de_buffers":
+                    continue
                 dq = deque(maxlen=864)
                 for s in samples:
                     if len(s) >= 3 and s[0] >= cutoff:
@@ -3260,7 +3293,17 @@ def load_positioning_history():
                     restored_count += 1
                 else:
                     _POSITIONING_PROVENANCE[sym] = "[PARTIAL_WARMUP]"
-            print(f"[POSITIONING] Restored history for {restored_count}/{len(data)} coins from disk.")
+            print(f"[POSITIONING] Restored history for {restored_count}/{len(pos_data)} coins from disk.")
+
+            # Restore DE buffers for restart parity
+            if isinstance(data, dict) and "de_buffers" in data:
+                try:
+                    from engine.metrics_engine import _COIN_DE_BUFFER
+                    for sym, samples in data["de_buffers"].items():
+                        _COIN_DE_BUFFER[sym] = deque(samples, maxlen=288)
+                    print(f"[DE_BUFFERS] Restored DE buffers for {len(data['de_buffers'])} coins from disk.")
+                except Exception as de_err:
+                    print(f"[DE_BUFFERS] Warning restoring DE buffers: {de_err}")
     except Exception as e:
         print(f"[POSITIONING] Error loading disk history: {e}")
 
@@ -3269,9 +3312,17 @@ def save_positioning_history_atomic():
     try:
         os.makedirs(os.path.dirname(POSITIONING_HISTORY_PATH), exist_ok=True)
         tmp_path = POSITIONING_HISTORY_PATH + ".tmp"
-        data = {}
-        for sym, dq in _POSITIONING_BUFFERS.items():
-            data[sym] = list(dq)
+        de_dict = {}
+        try:
+            from engine.metrics_engine import _COIN_DE_BUFFER
+            de_dict = {sym: list(dq) for sym, dq in _COIN_DE_BUFFER.items()}
+        except Exception:
+            pass
+
+        data = {
+            "positioning": {sym: list(dq) for sym, dq in _POSITIONING_BUFFERS.items()},
+            "de_buffers": de_dict
+        }
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp_path, POSITIONING_HISTORY_PATH)
@@ -3460,7 +3511,16 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         combined_metrics = {
             "mid_price": mid, "skew_top10": 1.0, "bid_depth_usd": mid * 10, "ask_depth_usd": mid * 10,
             "net_delta": 0.0, "major_bid_wall": {"price": mid * 0.998, "size": 10.0},
-            "major_ask_wall": {"price": mid * 1.002, "size": 10.0}
+            "major_ask_wall": {"price": mid * 1.002, "size": 10.0},
+            "displacement_efficiency": 0.0,
+            "displacement_regime": "DE_DATA_MISSING",
+            "displacement_label": "⚠️ DE DATA MISSING (NO TAPE PRINTS)",
+            "de_norm": 0.0,
+            "disp_bps": 0.0,
+            "range_bps": 0.0,
+            "tot_usd_vol": 0.0,
+            "rvol": 0.0,
+            "de_components": "DE: N/A | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (FEED MISSING)"
         }
 
     try:
@@ -3778,6 +3838,10 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
     # 1-Click Post-Fill Adverse Selection Status (with adaptive volatility threshold)
     adv_status = compute_adverse_selection_status(current_price=mid, symbol=coin_clean, spread_bps=spread_bps)
 
+    # Tape Starvation Gate: Count trades in trailing 10 seconds (10,000ms)
+    now_ms = time.time() * 1000.0
+    trades_10s_cnt = sum(1 for t in trades if (now_ms - t.get("time", 0)) <= 10000.0) if trades else 0
+
     # Plain-English 4 Market Modes Calculation (Asymmetric Dual-Speed Engine)
     market_mode_data = calculate_market_mode(
         coin=coin_clean,
@@ -3793,7 +3857,8 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         absorption_index=float(combined_metrics.get("absorption_index", 0.0)),
         vpin_status=str(vol_pressure.get("vpin_status", "BENIGN_FLOW")),
         toxic_alarm=bool(adv_status.get("toxic_alarm", False)),
-        is_toxic=bool(vol_pressure.get("is_toxic", False))
+        is_toxic=bool(vol_pressure.get("is_toxic", False)),
+        trades_count_10s=trades_10s_cnt
     )
 
     # Live Alert Processing (Chicago 12-hour AM/PM format)
@@ -4078,15 +4143,15 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
             "iceberg_side": combined_metrics.get("iceberg_side", "NONE"),
             "iceberg_ratio": combined_metrics.get("reload_ratio", 1.0),
             "tape_absorption_index": combined_metrics.get("absorption_index", 0.0),
-            "displacement_efficiency": combined_metrics.get("displacement_efficiency", 0.5),
-            "displacement_regime": combined_metrics.get("displacement_regime", "BALANCED"),
-            "disp_label": combined_metrics.get("displacement_label", "⚖️ BALANCED"),
-            "de_norm": combined_metrics.get("de_norm", combined_metrics.get("displacement_efficiency", 0.5)),
+            "displacement_efficiency": combined_metrics.get("displacement_efficiency", 0.0),
+            "displacement_regime": combined_metrics.get("displacement_regime", "DE_DATA_MISSING"),
+            "disp_label": combined_metrics.get("displacement_label", "⚠️ DE DATA MISSING (NO TAPE PRINTS)"),
+            "de_norm": combined_metrics.get("de_norm", 0.0),
             "disp_bps": combined_metrics.get("disp_bps", 0.0),
             "range_bps": combined_metrics.get("range_bps", 0.0),
             "tot_usd_vol": combined_metrics.get("tot_usd_vol", 0.0),
-            "rvol": combined_metrics.get("rvol", 1.0),
-            "de_components": combined_metrics.get("de_components", "DE: 0.50x | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (1.0x RVOL)"),
+            "rvol": combined_metrics.get("rvol", 0.0),
+            "de_components": combined_metrics.get("de_components", "DE: N/A | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (FEED MISSING)"),
             "delta_state": combined_metrics.get("delta_state", "NEUTRAL")
         },
         "volume_pressure": {

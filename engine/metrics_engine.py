@@ -720,7 +720,16 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]], sym: str = "BTC") -> Di
             "delta_state": "NEUTRAL",
             "bubble_clustering": "NORMAL",
             "trades_per_second": 0.0,
-            "recent_trades_count": 0
+            "recent_trades_count": 0,
+            "displacement_efficiency": 0.0,
+            "displacement_regime": "DE_DATA_MISSING",
+            "displacement_label": "⚠️ DE DATA MISSING (NO TAPE PRINTS)",
+            "de_norm": 0.0,
+            "disp_bps": 0.0,
+            "range_bps": 0.0,
+            "tot_usd_vol": 0.0,
+            "rvol": 0.0,
+            "de_components": "DE: N/A | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (FEED MISSING)"
         }
 
     # Ensure chronological order (oldest to newest) for robust delta acceleration & flip detection
@@ -840,7 +849,13 @@ def analyze_tape_and_delta(trades: List[Dict[str, Any]], sym: str = "BTC") -> Di
     turnover_floor = max(coin_floor, 0.05 * rolling_avg_vol)
 
     # 3. Handle data missing / low liquidity idle below turnover floor
-    if tot_usd_vol < turnover_floor:
+    if tot_usd_vol <= 0.0:
+        disp_efficiency = 0.0
+        disp_regime = "DE_DATA_MISSING"
+        disp_label = "⚠️ DE DATA MISSING (ZERO VOLUME)"
+        rvol = 0.0
+        de_comp = "DE: N/A | ΔP: 0.0 bps | Range: 0.0 bps | Vol: $0.00M (FEED MISSING)"
+    elif tot_usd_vol < turnover_floor:
         disp_efficiency = 0.0
         disp_regime = "LOW_LIQUIDITY_IDLE"
         disp_label = "💤 LOW LIQUIDITY IDLE (BELOW TURNOVER FLOOR)"
