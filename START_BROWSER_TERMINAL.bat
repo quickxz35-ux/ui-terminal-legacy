@@ -11,7 +11,7 @@ echo  • Streaming: Orderbook Walls, Order Blocks, Asia Range, VWAP
 echo  • Local Port: http://localhost:8765
 echo.
 
-start http://localhost:8765
+start http://localhost:8765/?v=2
 set PORT=8765
 python "%~dp0\web_server.py"
 
