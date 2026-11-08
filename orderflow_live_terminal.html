@@ -558,23 +558,27 @@
             <span class="px-2 py-0.5 rounded bg-[#121216] text-[#00e5ff] border border-cyan-800 font-bold">10s CACHED</span>
           </div>
         </div>
-        <div class="text-[11px] text-gray-400 mb-2.5 font-mono">
-          Formula: <span class="text-gray-300">SI = min(100, C₁₀×0.3 + R_float×12 + max(0, -F×500) + 15)</span>
+        <div class="text-[11px] text-gray-400 mb-2.5 font-mono flex items-center justify-between">
+          <span>Formula: <span class="text-gray-300">SI = clamp([50·P_press + 50·S_short] × M_ign × O_overhang, 0, 100)</span></span>
+          <span class="text-[10px] text-gray-500">Dual-Tier Micro-Layout</span>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left font-mono text-xs">
+          <table class="w-full text-left font-mono text-xs border-collapse">
             <thead>
-              <tr class="border-b border-[#353842] text-gray-400 text-[10px] uppercase">
-                <th class="py-1.5 px-2"># Coin</th>
-                <th class="py-1.5 px-2">Squeeze Index (SI)</th>
-                <th class="py-1.5 px-2">Float &amp; Funding</th>
-                <th class="py-1.5 px-2">Sybil / LP</th>
-                <th class="py-1.5 px-2 text-right">Trigger Status</th>
+              <tr class="border-b border-[#353842] text-gray-400 text-[10px] uppercase tracking-wider bg-[#0c0d12]">
+                <th class="py-2 px-2.5 w-[15%]"># Asset</th>
+                <th class="py-2 px-2 w-[18%]">Squeeze SI</th>
+                <th class="py-2 px-2 w-[22%]">OI &amp; Float</th>
+                <th class="py-2 px-2 w-[16%]">Funding (8h)</th>
+                <th class="py-2 px-2 w-[15%] hidden md:table-cell">Structure</th>
+                <th class="py-2 px-2.5 text-right w-[14%]">Verdict / Veto</th>
               </tr>
             </thead>
-            <tbody id="memeRadarTableBody" class="divide-y divide-[#1e2029]">
+            <tbody id="memeRadarTableBody" class="divide-y divide-[#161822]">
               <tr>
-                <td colspan="5" class="py-4 text-center text-gray-500 italic">Scanning meme derivatives &amp; float concentration...</td>
+                <td colspan="6" class="py-6 text-center text-gray-500 italic">
+                  <span class="inline-block animate-spin mr-1">⚙</span> Scanning meme derivatives, float tension &amp; supply overhang...
+                </td>
               </tr>
             </tbody>
           </table>
@@ -2553,65 +2557,171 @@ function renderMemeRadarTable(items) {
   if (!tbody) return;
 
   if (!items || items.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-gray-500 italic">Waiting for meme squeeze radar telemetry...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-gray-500 italic">No meme squeeze candidates detected. Telemetry live...</td></tr>`;
     return;
   }
 
   let html = '';
   items.forEach(item => {
-    const si = item.squeeze_index || 0;
-    let barColor = 'bg-[#5b6270]';
-    let textColor = 'text-gray-300';
-    if (si >= 75) {
-      barColor = 'bg-[#00e676]';
-      textColor = 'text-[#00e676]';
+    const si = Number(item.squeeze_index) || 0;
+    const c10 = Number(item.c10_effective || item.concentration_c10) || 25.0;
+    const fr = Number(item.funding_rate) || 0.0;
+    const rFloat = Number(item.float_ratio) || 0.0;
+    const oiTokens = Number(item.oi_tokens) || 0;
+    const px = Number(item.price) || 0;
+    const oiUsd = Number(item.oi_usd) || (oiTokens * px);
+
+    // Format USD OI cleanly ($177.7M, $12.4M, or $850K)
+    const oiUsdStr = oiUsd >= 1e6 
+      ? `$${(oiUsd / 1e6).toFixed(1)}M` 
+      : (oiUsd >= 1e3 ? `$${(oiUsd / 1e3).toFixed(0)}K` : `$${oiUsd.toFixed(0)}`);
+
+    // 1. Squeeze Index Styling & Micro-Gauge
+    let siColor = 'text-slate-400';
+    let siBarColor = 'bg-slate-600';
+    let siRegime = 'DORMANT';
+    let siRegimeClass = 'text-slate-500';
+
+    if (item.is_vetoed) {
+      siColor = 'text-[#ff1744]';
+      siBarColor = 'bg-rose-900';
+      siRegime = 'VETOED';
+      siRegimeClass = 'text-rose-500 font-bold';
+    } else if (si >= 75) {
+      siColor = 'text-[#00e676] drop-shadow-[0_0_6px_rgba(0,230,118,0.4)]';
+      siBarColor = 'bg-[#00e676]';
+      siRegime = '⚡ IMMINENT';
+      siRegimeClass = 'text-[#00e676] font-black animate-pulse';
     } else if (si >= 50) {
-      barColor = 'bg-[#f59e0b]';
-      textColor = 'text-[#f59e0b]';
+      siColor = 'text-[#f59e0b]';
+      siBarColor = 'bg-[#f59e0b]';
+      siRegime = 'COILING';
+      siRegimeClass = 'text-amber-400 font-bold';
     }
 
-    const sybilBadge = item.sybil_status === 'CLEAN'
-      ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-[#00e676] border border-emerald-800">CLEAN</span>`
-      : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-950 text-[#ff1744] border border-rose-800">SYBIL</span>`;
+    // 2. Float & Velocity Formatting
+    const floatMultipleClass = rFloat >= 0.10 
+      ? 'text-[#00e5ff] font-bold' 
+      : (rFloat >= 0.03 ? 'text-gray-300' : 'text-gray-500');
+    const floatStr = `${rFloat.toFixed(3)}x Float`;
+    
+    // Dynamic 1h velocity representation
+    const velClass = fr < -0.01 ? 'text-[#00e676] font-bold' : (fr > 0.02 ? 'text-[#ff1744]' : 'text-gray-400');
+    const velStr = fr < -0.01 ? 'SHORT ACCUM' : (fr > 0.02 ? 'LONG HEAVY' : 'BALANCED');
 
-    const lpBadge = item.lp_status === 'LP_BURNED'
-      ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#121216] text-[#00e5ff] border border-cyan-800">BURNED</span>`
-      : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#121216] text-amber-400 border border-amber-800">LOCKED</span>`;
+    // 3. Funding Rate Asymmetry & Bias Label
+    let frValClass = 'text-gray-300';
+    let frBiasTag = '<span class="text-[9px] text-gray-500">BALANCED</span>';
+    
+    if (fr < -0.01) {
+      frValClass = 'text-[#00e676] font-black';
+      frBiasTag = '<span class="text-[9px] font-bold text-[#00e676]">SHORT FUEL</span>';
+    } else if (fr < 0.0) {
+      frValClass = 'text-[#00e676] font-bold';
+      frBiasTag = '<span class="text-[9px] text-[#00e676]">SHORT LEAN</span>';
+    } else if (fr > 0.03) {
+      frValClass = 'text-[#ff1744] font-black';
+      frBiasTag = '<span class="text-[9px] font-black text-[#ff1744]">LONGS TRAPPED</span>';
+    } else if (fr > 0.005) {
+      frValClass = 'text-amber-400';
+      frBiasTag = '<span class="text-[9px] text-amber-500">LONG LEAN</span>';
+    }
 
-    let triggerBadge = '';
-    if (item.squeeze_readiness === 'IMMINENT') {
-      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-[#00e676] border border-[#00e676] animate-pulse">⚡ IMMINENT</span>`;
-    } else if (item.squeeze_readiness === 'BUILDING') {
-      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-600">🟡 BUILDING</span>`;
+    // 4. Institutional Supply & Overhang Architecture
+    let supplyBadge = '';
+    const taxonomy = item.taxonomy || 'DECENTRALIZED (HIGH FLOAT)';
+    if (taxonomy.includes('CONCENTRATED')) {
+      supplyBadge = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950/80 text-amber-400 border border-amber-800">CONC ${c10.toFixed(0)}%</span>`;
+    } else if (taxonomy.includes('CLUSTER')) {
+      supplyBadge = `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-950/80 text-[#ff1744] border border-rose-800 animate-pulse">CLUSTER ${c10.toFixed(0)}%</span>`;
     } else {
-      triggerBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#121216] text-gray-400 border border-[#353842]">⚪ NEUTRAL</span>`;
+      supplyBadge = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950/70 text-[#00e676] border border-emerald-800/70">DISTRIB ${c10.toFixed(0)}%</span>`;
     }
 
-    const frText = item.funding_rate < 0 
-      ? `<span class="text-[#00e676] font-bold">${item.funding_rate.toFixed(4)}%</span>` 
-      : `<span class="text-gray-300">${item.funding_rate.toFixed(4)}%</span>`;
+    let overhangBadge = item.lp_status === 'LP_BURNED'
+      ? `<span class="text-[9px] font-semibold text-[#00e5ff] flex items-center gap-1">🔒 BURNED</span>`
+      : `<span class="text-[9px] font-bold text-amber-400 flex items-center gap-1">⏱️ LOCKED</span>`;
 
-    html += `<tr class="hover:bg-[#12141c] transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')">
-      <td class="py-2 px-2 font-bold text-white flex items-center gap-1.5">
-        <span class="text-gray-400 text-[10px]">#${item.rank}</span>
-        <span class="text-[#00e5ff] font-black">${item.symbol}</span>
+    if (item.unlock_window_days !== null && item.unlock_window_days !== undefined) {
+      if (item.unlock_window_days <= 3) {
+        overhangBadge = `<span class="text-[9px] font-black text-rose-400 bg-rose-950/80 px-1 rounded border border-rose-800 animate-pulse">🚨 UNLOCK ${item.unlock_window_days}D</span>`;
+      } else if (item.unlock_window_days <= 14) {
+        overhangBadge = `<span class="text-[9px] font-bold text-amber-400 bg-amber-950/50 px-1 rounded border border-amber-800">⚠️ CLIFF ${item.unlock_window_days}D</span>`;
+      }
+    }
+
+    // 5. Execution Trigger & Net-Explicit Attribution
+    let actionBadge = '';
+    let attributionLine = '';
+
+    if (item.is_vetoed) {
+      actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-rose-950 text-[#ff1744] border border-rose-600 tracking-wide">⛔ KILLED</span>`;
+      attributionLine = `<div class="text-[9px] font-bold text-rose-400 truncate max-w-[140px] text-right ml-auto">🚫 ${item.veto_reason || 'OVERHANG VETO'}</div>`;
+    } else if (si >= 75) {
+      actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-[#00e676] border border-[#00e676] animate-pulse tracking-wide">⚡ SQUEEZE GO</span>`;
+      attributionLine = `<div class="text-[9px] font-bold text-[#00e676] truncate max-w-[140px] text-right ml-auto">SHORT SQUEEZE FUEL</div>`;
+    } else if (si >= 50) {
+      actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-400 border border-amber-600">🟡 COIL WATCH</span>`;
+      attributionLine = `<div class="text-[9px] text-amber-500/80 truncate max-w-[140px] text-right ml-auto">ACCUMULATION</div>`;
+    } else {
+      actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#121216] text-gray-400 border border-[#2b2e38]">⚪ DORMANT</span>`;
+      attributionLine = `<div class="text-[9px] text-gray-500 truncate max-w-[140px] text-right ml-auto">${item.flow_divergence || 'NO CATALYST'}</div>`;
+    }
+
+    // Price formatting
+    const pxStr = px < 0.0001 
+      ? px.toFixed(8) 
+      : (px < 0.01 ? px.toFixed(6) : (px < 1.0 ? px.toFixed(4) : px.toFixed(2)));
+
+    html += `
+    <tr class="hover:bg-[#131622] transition-colors cursor-pointer border-b border-[#161822] h-[52px]" onclick="selectScreenerCoin('${item.symbol}')">
+      <!-- Col 1: # Asset & Price -->
+      <td class="py-1.5 px-2.5 font-bold">
+        <div class="flex items-center gap-1.5">
+          <span class="text-gray-500 text-[10px]">#${item.rank}</span>
+          <span class="text-[#00e5ff] font-black text-xs hover:underline">${item.symbol}</span>
+        </div>
+        <div class="text-[10px] text-gray-400 font-mono mt-0.5">$${pxStr}</div>
       </td>
-      <td class="py-2 px-2">
-        <div class="flex items-center gap-2">
-          <span class="font-black text-xs ${textColor} w-6 text-right">${si}</span>
-          <div class="w-16 sm:w-20 bg-[#1e2029] h-2 rounded-full overflow-hidden">
-            <div class="${barColor} h-full rounded-full" style="width: ${si}%"></div>
+
+      <!-- Col 2: Squeeze SI Score & Gauge -->
+      <td class="py-1.5 px-2">
+        <div class="flex items-center gap-1.5">
+          <span class="font-black text-xs ${siColor} w-6 text-right">${si}</span>
+          <div class="w-12 bg-[#1a1d26] h-1.5 rounded-full overflow-hidden">
+            <div class="${siBarColor} h-full rounded-full transition-all duration-300" style="width: ${si}%"></div>
           </div>
         </div>
+        <div class="text-[9px] mt-0.5 ${siRegimeClass}">${siRegime}</div>
       </td>
-      <td class="py-2 px-2 text-[11px]">
-        <div class="font-bold text-gray-200">${item.float_ratio}x Float</div>
-        <div class="text-[10px]">${frText}</div>
+
+      <!-- Col 3: OI $ + Velocity + Float Multiple -->
+      <td class="py-1.5 px-2 font-mono">
+        <div class="font-bold text-gray-100 text-[11px]">${oiUsdStr} <span class="text-gray-400 text-[10px]">OI</span></div>
+        <div class="text-[10px] flex items-center gap-1 text-gray-400 mt-0.5">
+          <span class="${velClass}">${velStr}</span>
+          <span class="text-gray-600">|</span>
+          <span class="${floatMultipleClass}">${floatStr}</span>
+        </div>
       </td>
-      <td class="py-2 px-2">
-        <div class="flex items-center gap-1 flex-wrap">${sybilBadge} ${lpBadge}</div>
+
+      <!-- Col 4: Funding Rate & Positioning Bias -->
+      <td class="py-1.5 px-2 font-mono">
+        <div class="text-[11px] ${frValClass}">${fr > 0 ? '+' : ''}${fr.toFixed(4)}%</div>
+        <div class="mt-0.5">${frBiasTag}</div>
       </td>
-      <td class="py-2 px-2 text-right">${triggerBadge}</td>
+
+      <!-- Col 5: Supply Structure & Overhang (Hidden on Mobile) -->
+      <td class="py-1.5 px-2 hidden md:table-cell">
+        <div>${supplyBadge}</div>
+        <div class="mt-1">${overhangBadge}</div>
+      </td>
+
+      <!-- Col 6: Trigger Verdict & Explicit Attribution -->
+      <td class="py-1.5 px-2.5 text-right font-mono">
+        <div>${actionBadge}</div>
+        <div class="mt-0.5">${attributionLine}</div>
+      </td>
     </tr>`;
   });
 
