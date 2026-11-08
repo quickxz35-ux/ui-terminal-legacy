@@ -3153,6 +3153,56 @@ def fetch_high_frequency_data(coin: str, pair: str, timeout: float = 2.5) -> tup
 
     return multibook, trades, trade_venue, klines, kline_venue
 
+
+def compute_crowd_trap_state(top_pos_l: float, top_pos_s: float, ret_acc_l: float, ret_acc_s: float) -> tuple:
+    """
+    Evaluates institutional positioning vs retail herd (Section 2C):
+    Returns (crowd_trap, trap_status, divergence, bottom_line).
+    Consistent basis: TopTraderPosition % vs RetailAccount %.
+    """
+    # 1. Retail Longs Trapped: Retail heavily long while Whales are short
+    if ret_acc_l >= 72.0 and top_pos_l <= 55.0:
+        crowd_trap = "⚠️ RETAIL LONGS TRAPPED (Whales Short / Dump Hazard)"
+        trap_status = "RETAIL_LONGS_TRAPPED"
+        divergence = "BEARISH_DIVERGENCE"
+        bottom_line = f"RETAIL TRAPPED LONG • Retail is heavily long ({ret_acc_l:.1f}%) while whales hold {top_pos_s:.1f}% short positions; high risk of long flush."
+    # 2. Retail Shorts Trapped: Retail heavily short while Whales are long
+    elif ret_acc_s >= 65.0 and top_pos_l >= 65.0:
+        crowd_trap = "🚀 RETAIL SHORTS TRAPPED (Whales Long / Squeeze Fuel)"
+        trap_status = "RETAIL_SHORTS_TRAPPED"
+        divergence = "BULLISH_DIVERGENCE"
+        bottom_line = f"RETAIL TRAPPED SHORT • Retail is heavily short ({ret_acc_s:.1f}%) while whales hold {top_pos_l:.1f}% long positions; prime squeeze fuel."
+    # 3. Crowded Longs: Both Retail AND Whales heavily long (Extreme Overhang)
+    elif ret_acc_l >= 72.0 and top_pos_l >= 65.0:
+        crowd_trap = "⚠️ CROWDED LONGS (Margin Overhang / Flush Hazard)"
+        trap_status = "CROWDED_LONGS"
+        divergence = "CROWDED_LONGS_HAZARD"
+        bottom_line = f"CROWDED LONG OVERHANG • Both Whales ({top_pos_l:.1f}%) and Retail ({ret_acc_l:.1f}%) heavily long; vulnerable to cascading liquidation flush."
+    # 4. Crowded Shorts: Both Retail AND Whales heavily short
+    elif ret_acc_s >= 65.0 and top_pos_s >= 60.0:
+        crowd_trap = "🔥 CROWDED SHORTS (Short Squeeze Fuel)"
+        trap_status = "CROWDED_SHORTS"
+        divergence = "CROWDED_SHORTS_FUEL"
+        bottom_line = f"CROWDED SHORT CLUSTER • Both Whales ({top_pos_s:.1f}%) and Retail ({ret_acc_s:.1f}%) heavily short; vulnerable to upward short squeeze."
+    # 5. Whale Leaning Dominant
+    elif top_pos_l >= 65.0:
+        crowd_trap = "⚖️ BALANCED HERD"
+        trap_status = "BALANCED"
+        divergence = "BULLISH_WHALE_LEAN"
+        bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size) against balanced retail."
+    elif top_pos_s >= 60.0:
+        crowd_trap = "⚖️ BALANCED HERD"
+        trap_status = "BALANCED"
+        divergence = "BEARISH_WHALE_LEAN"
+        bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size) against balanced retail."
+    else:
+        crowd_trap = "⚖️ BALANCED HERD"
+        trap_status = "BALANCED"
+        divergence = "BALANCED"
+        bottom_line = f"BALANCED CONVICTION • Whale ({top_pos_l:.1f}%) and retail ({ret_acc_l:.1f}%) positions evenly matched."
+
+    return crowd_trap, trap_status, divergence, bottom_line
+
 def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi_tf: str = "5m", timeout: float = 2.5) -> dict:
     """
     Assembles complete quantitative microstructure telemetry payload.
@@ -3753,26 +3803,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         flow_badge = "[⚖️ ROUTINE FLOW]"
         flow_desc = "Balanced institutional repositioning"
 
-    if ret_acc_s >= 58.0:
-        crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
-        trap_status = "TRAPPED_SHORT"
-    elif ret_acc_l >= 58.0:
-        crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
-        trap_status = "TRAPPED_LONG"
-    else:
-        crowd_trap = "⚖️ BALANCED HERD"
-        trap_status = "BALANCED"
-
-    if top_pos_l >= 65.0 and ret_acc_s >= 52.0:
-        bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
-    elif top_pos_s >= 65.0 and ret_acc_l >= 52.0:
-        bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
-    elif top_pos_l >= 58.0:
-        bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
-    elif top_pos_s >= 58.0:
-        bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
-    else:
-        bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
+    crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_acc_l, ret_acc_s)
 
     whales_payload = {
         "feed_source": "BINANCE FUTURES",
@@ -3788,11 +3819,16 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "crowd_trap": crowd_trap,
         "trap_status": trap_status,
         "bottom_line": bottom_line,
-        "divergence": sm_mtf.get("bias", "BALANCED"),
+        "divergence": divergence_code,
         "top_whales_long_pct": top_acc_l,
         "retail_long_pct": ret_acc_l,
         "summary": bottom_line
     }
+
+    # Canonicalize P_mid and spread_deviation_bps across entire payload (Finding 1 Resolution)
+    canonical_mid = round(float(combined_metrics.get("mid_price", mid)), 2)
+    canonical_micro = round(float(combined_metrics.get("microprice", canonical_mid)), 2)
+    canonical_spread_dev = round(((canonical_micro - canonical_mid) / canonical_mid) * 10000.0, 2) if canonical_mid > 0 else 0.0
 
     # Assemble complete response object matching frontend expectations
     resp = {
@@ -3801,17 +3837,20 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         "vol_timeframe": vol_tf,
         "ls_timeframe": ls_tf,
         "oi_timeframe": oi_tf,
-        "price": mid,
-        "microprice": combined_metrics.get("microprice", mid),
-        "microprice_fair_value": combined_metrics.get("microprice", mid),
+        "price": canonical_mid,
+        "mid_price": canonical_mid,
+        "microprice": canonical_micro,
+        "microprice_fair_value": canonical_micro,
+        "spread_deviation_bps": canonical_spread_dev,
         "status_tag": scalp_decision.get("signal_tag", "[⚠️ CAUTION]"),
         "status_title": scalp_decision.get("plain_status", "AWAITING LIQUIDITY"),
         "decision": scalp_decision.get("verdict", "STAND_BY"),
         "rationale": scalp_decision.get("rationale", []),
         "orderbook_pressure": {
-            "microprice": combined_metrics.get("microprice", mid),
-            "microprice_fair_value": combined_metrics.get("microprice", mid),
-            "spread_deviation_bps": combined_metrics.get("spread_deviation_bps", 0.0),
+            "microprice": canonical_micro,
+            "microprice_fair_value": canonical_micro,
+            "mid_price": canonical_mid,
+            "spread_deviation_bps": canonical_spread_dev,
             "buy_pct": round((skew / (skew + 1.0)) * 100.0, 1) if (skew + 1.0) > 0 else 50.0,
             "skew_ratio": round(skew, 2),
             "summary": "Buyers aggressively absorbing" if skew > 1.2 else ("Sellers dominating" if skew < 0.8 else "Balanced orderbook depth"),
@@ -3992,26 +4031,7 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str, oi_tf: str = 
                 flow_badge = "[⚖️ ROUTINE FLOW]"
                 flow_desc = "Balanced institutional repositioning"
 
-            if ret_short >= 58.0:
-                crowd_trap = "🔥 TRAPPED SHORT (Squeeze Fuel)"
-                trap_status = "TRAPPED_SHORT"
-            elif ret_long >= 58.0:
-                crowd_trap = "⚠️ TRAPPED LONG (Flush Hazard)"
-                trap_status = "TRAPPED_LONG"
-            else:
-                crowd_trap = "⚖️ BALANCED HERD"
-                trap_status = "BALANCED"
-
-            if top_pos_l >= 65.0 and ret_short >= 52.0:
-                bottom_line = f"STRONG LONG BIAS • Whales holding {top_pos_l:.1f}% of margin while retail is short."
-            elif top_pos_s >= 65.0 and ret_long >= 52.0:
-                bottom_line = f"STRONG SHORT BIAS • Whales holding {top_pos_s:.1f}% short margin while retail is long."
-            elif top_pos_l >= 58.0:
-                bottom_line = f"MODERATE LONG BIAS • Whales leaning long ({top_pos_l:.1f}% position size)."
-            elif top_pos_s >= 58.0:
-                bottom_line = f"MODERATE SHORT BIAS • Whales leaning short ({top_pos_s:.1f}% position size)."
-            else:
-                bottom_line = f"BALANCED CONVICTION • Whale and retail positions evenly matched across books."
+            crowd_trap, trap_status, divergence_code, bottom_line = compute_crowd_trap_state(top_pos_l, top_pos_s, ret_long, ret_short)
 
             p["whales_vs_retail"] = {
                 "feed_source": "BINANCE FUTURES",
@@ -4027,7 +4047,7 @@ def adjust_timeframe_views(payload: dict, vol_tf: str, ls_tf: str, oi_tf: str = 
                 "crowd_trap": crowd_trap,
                 "trap_status": trap_status,
                 "bottom_line": bottom_line,
-                "divergence": sm.get("bias", "BALANCED"),
+                "divergence": divergence_code,
                 "top_whales_long_pct": top_long,
                 "top_whales_short_pct": top_short,
                 "retail_long_pct": ret_long,
