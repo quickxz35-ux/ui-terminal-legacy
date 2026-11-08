@@ -4652,7 +4652,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
 
         # 3. High-Speed Telemetry Endpoint
         elif path == "/api/telemetry":
-            sym = query.get("symbol", ["BTC"])[0].upper()
+            sym = query.get("symbol", query.get("coin", ["BTC"]))[0].upper()
             vol_tf = query.get("vol_tf", query.get("timeframe", ["1m"]))[0].lower()
             if vol_tf not in ["1m", "5m", "15m", "1h"]:
                 vol_tf = "1m"
