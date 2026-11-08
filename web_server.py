@@ -701,21 +701,46 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
 
     # 3. Ticker & Base Price Resolution
     px_quote = 0.0
-    quote_vol_24h = 5e7
+    vol_coins_24h = 0.0
     try:
         t_data = fetch_binance_24h_ticker(query_c) if fetch_binance_24h_ticker else {}
         px_quote = float(t_data.get("last_price", 0.0))
-        quote_vol_24h = float(t_data.get("quote_volume", 5e7))
+        vol_coins_24h = float(t_data.get("volume_24h", 0.0))
     except Exception:
         px_quote = 0.0
 
     # Base coin price normalized: P_base = P_quote / M
     px_base = px_quote / mult if mult > 1.0 else px_quote
 
+    # Rolling 24h Quote Volume in USD (nominal base coins * price)
+    quote_vol_24h = vol_coins_24h * px_quote
+    if quote_vol_24h <= 0.0:
+        quote_vol_24h = 10000000.0
+
     # Notional USD Open Interest: OI_USD = OI_contracts * P_quote == OI_tokens * P_base
     oi_usd = oi_tokens * px_base
 
-    # 4. Funding Rate & Missing Check
+    # 4. Live L2 Ask Depth (+1% Horizon) for Squeeze Air-Pocket (Finding 1 Resolution)
+    ask_depth_usd = 0.0
+    depth_missing = False
+    try:
+        if fetch_binance_depth:
+            _, asks, _ = fetch_binance_depth(query_c, limit=50)
+            if asks and len(asks) > 0:
+                best_ask = asks[0][0]
+                max_ask_p = best_ask * 1.01
+                ask_depth_usd = float(sum(p * q for p, q in asks if p <= max_ask_p))
+            else:
+                depth_missing = True
+                ask_depth_usd = 50000.0
+        else:
+            depth_missing = True
+            ask_depth_usd = 50000.0
+    except Exception:
+        depth_missing = True
+        ask_depth_usd = 50000.0
+
+    # 5. Funding Rate & Missing Check
     fr = 0.0001
     funding_missing = False
     try:
@@ -732,11 +757,11 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
 
     f_pct = fr * 100.0
 
-    # 5. Liquid Float and Float Ratio Invariant
+    # 6. Liquid Float and Float Ratio Invariant
     liquid_float = float(meta.get("float_coins", 1e9))
     r_float = round((oi_tokens / liquid_float), 4) if liquid_float > 0 else 0.0
 
-    # 6. Hybrid Multi-Stage Squeeze Components (Hermes 2A/2B/2C Adopted)
+    # 7. Hybrid Multi-Stage Squeeze Components (Hermes 2A/2B/2C Adopted)
     
     # Component A: Funding Pressure Carry P_pressure in [0.0, 1.0]
     # Benchmark: 0.0001 (+1bp/8h) is neutral. -0.05% (-5bp) is extreme carry strain.
@@ -758,10 +783,9 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
     z_oi = max(-1.0, min(2.0, delta_oi_1h_pct / 5.0))
     v_accel = max(0.10, min(1.0, 0.50 + 0.50 * z_oi * g_dir))
 
-    # Component E: Volume-Normalized Ask Thinness T_thin in [0.20, 1.0] (Hermes 2C)
+    # Component E: Volume-Normalized Ask Thinness T_thin in [0.20, 1.0] (Hermes 2C Verified)
     # Ref capacity is 28-min absorption volume: quote_vol_24h * 0.002
     ref_capacity_usd = max(50000.0, quote_vol_24h * 0.002)
-    ask_depth_usd = 200000.0
     t_thin = max(0.20, min(1.0, 1.0 - (ask_depth_usd / ref_capacity_usd)))
 
     # Ignition Multiplier M_ignition with widened ±0.30 bounds -> [0.70, 1.30] (Hermes 2A)
@@ -840,6 +864,9 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
         "base_fuel": round(base_fuel, 2),
         "v_accel": round(v_accel, 4),
         "t_thin": round(t_thin, 4),
+        "ask_depth_usd": round(ask_depth_usd, 2),
+        "quote_vol_24h": round(quote_vol_24h, 2),
+        "depth_missing": depth_missing,
         "m_ignition": round(m_ignition, 4),
         "o_overhang": round(o_overhang, 4),
         "c10_raw": meta.get("c10_raw", c10_eff),
