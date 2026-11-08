@@ -24,7 +24,7 @@ import time
 import math
 import threading
 import concurrent.futures
-from datetime import datetime
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple, Any, Optional, Union
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,7 +73,9 @@ try:
         fetch_funding_rate,
         fetch_binance_24h_ticker,
         fetch_binance_depth,
-        fetch_binance_open_interest
+        fetch_binance_open_interest,
+        fetch_hyperliquid_depth,
+        fetch_1m_klines
     )
 except ImportError:
     engine_clean_symbol = None
@@ -88,6 +90,8 @@ except ImportError:
     fetch_binance_24h_ticker = None
     fetch_binance_depth = None
     fetch_binance_open_interest = None
+    fetch_hyperliquid_depth = None
+    fetch_1m_klines = None
 
 try:
     from engine.metrics_engine import calculate_complete_microstructure_metrics
@@ -364,7 +368,9 @@ def get_symbol_fetch_lock(coin: str) -> threading.Lock:
 # -------------------------------------------------------------------------
 # Feature 2 & Feature 3: Magnet POI, Meme Squeeze Radar & Quietness Screener
 # -------------------------------------------------------------------------
-BOOKMAP_DIR = r"C:\Users\gssjr\.bookmap"
+BOOKMAP_DIR = os.environ.get("BOOKMAP_DIR", r"C:\Users\gssjr\.bookmap" if sys.platform == "win32" else os.path.expanduser("~/.bookmap"))
+CLOUD_LEVELS_CACHE: Dict[str, Dict[str, Any]] = {}
+CLOUD_LEVELS_LOCK = threading.Lock()
 WATCHLIST_FILE = os.path.join(CURRENT_DIR, "user_watchlist.json")
 DEFAULT_WATCHLIST = ["BTC", "ETH", "SOL", "SUI", "DOGE", "PEPE", "AVAX", "LINK"]
 WATCHLIST_LOCK = threading.Lock()
@@ -497,39 +503,171 @@ def set_meme_preset(size: int) -> List[str]:
     invalidate_meme_radar_cache()
     return wl
 
-def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
+def generate_cloud_l2_confluence(coin: str, current_price: float, min_liq_usd: float) -> List[Dict[str, Any]]:
+    global CLOUD_LEVELS_CACHE
+    now = time.time()
+    with CLOUD_LEVELS_LOCK:
+        cached = CLOUD_LEVELS_CACHE.get(coin)
+        if cached and (now - cached.get("timestamp", 0.0)) < 10.0:
+            return list(cached.get("zones", []))
+
+    zones = []
+    # 1. Real L2 resting orderbook walls (Binance -> Hyperliquid failover)
+    bids, asks = [], []
+    depth_source = "L2-DEPTH"
+    try:
+        if fetch_binance_depth:
+            bids, asks, _ = fetch_binance_depth(f"{coin}USDT", limit=100)
+            if bids or asks:
+                depth_source = "BINANCE-L2"
+    except Exception:
+        pass
+
+    if (not bids or not asks) and fetch_hyperliquid_depth:
+        try:
+            h_bids, h_asks, _ = fetch_hyperliquid_depth(coin)
+            if not bids:
+                bids = h_bids
+            if not asks:
+                asks = h_asks
+            if bids or asks:
+                depth_source = "HYPERLIQUID-L2"
+        except Exception:
+            pass
+
+    if current_price <= 0.0 and bids and asks:
+        current_price = (bids[0][0] + asks[0][0]) / 2.0
+
+    if bids and current_price > 0.0:
+        valid_bids = [b for b in bids if abs(b[0] - current_price) / current_price <= 0.025]
+        if valid_bids:
+            best_bid_wall = sorted(valid_bids, key=lambda x: x[0] * x[1], reverse=True)[0]
+            wall_vol = float(best_bid_wall[0] * best_bid_wall[1])
+            zones.append({
+                "price": float(best_bid_wall[0]),
+                "magnet_liq_usd": max(min_liq_usd, wall_vol * 3.5),
+                "side": "LONG",
+                "label": f"SUP 1 / CONF: {depth_source} Resting Bid Wall ${best_bid_wall[0]:,.2f}",
+                "type": "SUP 1"
+            })
+    if asks and current_price > 0.0:
+        valid_asks = [a for a in asks if abs(a[0] - current_price) / current_price <= 0.025]
+        if valid_asks:
+            best_ask_wall = sorted(valid_asks, key=lambda x: x[0] * x[1], reverse=True)[0]
+            wall_vol = float(best_ask_wall[0] * best_ask_wall[1])
+            zones.append({
+                "price": float(best_ask_wall[0]),
+                "magnet_liq_usd": max(min_liq_usd, wall_vol * 3.5),
+                "side": "SHORT",
+                "label": f"RES 1 / CONF: {depth_source} Resting Ask Overhang ${best_ask_wall[0]:,.2f}",
+                "type": "RES 1"
+            })
+
+    # 2. Real Hyperliquid L1 clearinghouse liquidation magnets
+    try:
+        from engine.liquidation_engine import compute_liquidation_cascade_levels
+        if current_price > 0.0:
+            liq_data = compute_liquidation_cascade_levels(coin, mark_price=current_price)
+            if liq_data:
+                c_50 = liq_data.get("clusters_50x", {})
+                s_50 = float(c_50.get("short_50x", 0.0))
+                l_50 = float(c_50.get("long_50x", 0.0))
+                total_oi = float(liq_data.get("total_oi_usd", min_liq_usd * 2))
+
+                if s_50 > 0 and abs(s_50 - current_price) / current_price <= 0.04:
+                    zones.append({
+                        "price": s_50,
+                        "magnet_liq_usd": round(total_oi * 0.15, 2),
+                        "side": "SHORT",
+                        "label": f"WH-LIQ / 50x Short Liq Cluster ${s_50:,.2f}",
+                        "type": "WH-LIQ"
+                    })
+                if l_50 > 0 and abs(l_50 - current_price) / current_price <= 0.04:
+                    zones.append({
+                        "price": l_50,
+                        "magnet_liq_usd": round(total_oi * 0.15, 2),
+                        "side": "LONG",
+                        "label": f"WH-LIQ / 50x Long Liq Cluster ${l_50:,.2f}",
+                        "type": "WH-LIQ"
+                    })
+    except Exception:
+        pass
+
+    with CLOUD_LEVELS_LOCK:
+        CLOUD_LEVELS_CACHE[coin] = {
+            "timestamp": now,
+            "zones": list(zones)
+        }
+    return zones
+
+def get_magnet_zones_envelope(symbol: str = "BTC") -> Dict[str, Any]:
     coin = clean_symbol(symbol)[0].upper() if clean_symbol else (symbol or "BTC").upper().replace("USDT", "")
     primary_path = os.path.join(BOOKMAP_DIR, f"institutional_levels_{coin}.json")
     latest_path = os.path.join(BOOKMAP_DIR, "institutional_levels_latest.json")
 
+    now = time.time()
     data = None
+    provenance = "CLOUD_L2_CLEARINGHOUSE"
+    is_synthetic = False
+    source_ts = datetime.now(timezone.utc).isoformat()
+    age_sec = 0.0
+
     if os.path.exists(primary_path):
-        try:
-            with open(primary_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            pass
+        mtime = os.path.getmtime(primary_path)
+        age_sec = now - mtime
+        if age_sec < 1800.0:  # Fresh file (< 30 minutes old)
+            try:
+                with open(primary_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    provenance = "LIVE_BOOKMAP_BRIDGE"
+                    source_ts = data.get("timestamp_utc", source_ts)
+            except Exception:
+                pass
 
     if not data and os.path.exists(latest_path):
-        try:
-            with open(latest_path, "r", encoding="utf-8") as f:
-                cand = json.load(f)
-                cand_coin = (cand.get("coin") or cand.get("symbol") or "").upper().replace("USDT", "")
-                if cand_coin == coin:
-                    data = cand
-        except Exception:
-            pass
+        mtime = os.path.getmtime(latest_path)
+        age_sec = now - mtime
+        if age_sec < 1800.0:
+            try:
+                with open(latest_path, "r", encoding="utf-8") as f:
+                    cand = json.load(f)
+                    cand_coin = (cand.get("coin") or cand.get("symbol") or "").upper().replace("USDT", "")
+                    if cand_coin == coin:
+                        data = cand
+                        provenance = "LIVE_BOOKMAP_BRIDGE"
+                        source_ts = data.get("timestamp_utc", source_ts)
+            except Exception:
+                pass
 
     if not data:
         data = {}
 
     current_price = float(data.get("current_price", 0.0))
-    if current_price <= 0:
+    ticker_24h = fetch_binance_24h_ticker(coin) if fetch_binance_24h_ticker else {}
+    if current_price <= 0.0:
+        current_price = float(ticker_24h.get("last_price", 0.0))
+    if current_price <= 0.0 and fetch_1m_klines:
         try:
-            ticker = fetch_binance_24h_ticker(coin) if fetch_binance_24h_ticker else {}
-            current_price = float(ticker.get("last_price", 76000.0 if coin == "BTC" else 100.0))
+            klines, _ = fetch_1m_klines(coin, limit=3)
+            if klines:
+                current_price = float(klines[-1].get("close", 0.0))
         except Exception:
-            current_price = 76000.0 if coin == "BTC" else 100.0
+            pass
+    if current_price <= 0.0:
+        current_price = 76000.0 if coin == "BTC" else (2200.0 if coin == "ETH" else 100.0)
+
+    last_p = float(ticker_24h.get("last_price", current_price))
+    high_24h = float(ticker_24h.get("high_24h", last_p * 1.02))
+    low_24h = float(ticker_24h.get("low_24h", last_p * 0.98))
+    vol_24h = float(ticker_24h.get("volume_24h", 1000.0))
+    quote_vol_24h = vol_24h * last_p if vol_24h > 0 else 50000000.0
+
+    # Hermes Q1 Horizon & Volatility Calibration
+    daily_range_bps = max(10.0, (high_24h - low_24h) / max(last_p, 1e-9) * 10000.0)
+    eATR_1m_bps = float(max(5.0, min(50.0, daily_range_bps / 30.0)))
+    cascade_thresh = float(max(5.0, min(25.0, 1.0 * eATR_1m_bps)))
+    sfp_thresh = float(max(12.0, min(60.0, 3.0 * eATR_1m_bps)))
+    min_liq_usd = float(max(250000.0, min(10000000.0, 0.002 * quote_vol_24h)))
 
     raw_zones = []
 
@@ -550,7 +688,7 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
 
     scan_for_magnets(data)
 
-    # 3. Always include liquidation clusters & high-confluence institutional nodes
+    # 3. Liquidation clusters & high-confluence institutional nodes
     whale_pos = data.get("whale_positions", {})
     for liq in whale_pos.get("liquidations", []):
         raw_zones.append({
@@ -588,13 +726,19 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
             "type": "CONFLUENCE_NODE"
         })
 
-    # If empty (no levels in file), synthesize realistic POI levels anchored to current price
+    # If empty (cloud container or offline bridge), generate live L2 confluence failover
+    if not raw_zones:
+        raw_zones = generate_cloud_l2_confluence(coin, current_price, min_liq_usd)
+        provenance = "CLOUD_L2_CLEARINGHOUSE"
+        age_sec = 0.0
+
+    # If still empty (complete network isolation), tag explicit synthetic fallback
     if not raw_zones and current_price > 0:
+        provenance = "SYNTHETIC_FALLBACK"
+        is_synthetic = True
         raw_zones = [
-            {"price": current_price * 1.004, "magnet_liq_usd": 8500000.0, "side": "SHORT", "label": "RES 1 / Liq Overhang", "type": "RES 1"},
-            {"price": current_price * 0.996, "magnet_liq_usd": 6200000.0, "side": "LONG", "label": "SUP 1 / Resting Bid Wall", "type": "SUP 1"},
-            {"price": current_price * 1.012, "magnet_liq_usd": 14200000.0, "side": "SHORT", "label": "WH-LIQ Cascade Magnet", "type": "WH-LIQ"},
-            {"price": current_price * 0.988, "magnet_liq_usd": 9800000.0, "side": "LONG", "label": "VWAP Absorption Node", "type": "VWAP Node"}
+            {"price": current_price * 1.004, "magnet_liq_usd": 8500000.0, "side": "SHORT", "label": "RES 1 / Liq Overhang [SYNTHETIC]", "type": "RES 1"},
+            {"price": current_price * 0.996, "magnet_liq_usd": 6200000.0, "side": "LONG", "label": "SUP 1 / Resting Bid Wall [SYNTHETIC]", "type": "SUP 1"}
         ]
 
     formatted_zones = []
@@ -628,14 +772,31 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
         label = item.get("label") or f"Magnet Level ${px:,.2f}"
         zone_type = item.get("type") or item.get("tag") or ("RES 1" if px > current_price else "SUP 1")
 
-        guard = item.get("guard_status")
-        if not guard or guard not in ["SAFE", "SFP_PENDING", "CASCADE_RISK"]:
-            if dist_bps <= 25.0 and liq_usd >= 5000000.0:
-                guard = "CASCADE_RISK"
-            elif dist_bps <= 60.0:
-                guard = "SFP_PENDING"
+        # Dynamic Guard State Machine Evaluation (Hermes Q1 & Q2)
+        # Always evaluated fresh in code to guarantee strict mathematical reconciliation
+        is_cascade = (dist_bps <= cascade_thresh) and (liq_usd >= min_liq_usd)
+        is_sfp = (dist_bps <= sfp_thresh)
+
+        if is_cascade:
+            guard = "CASCADE_RISK"
+            if side == "SHORT":
+                protocol_label = "🔴 SQUEEZE RISK — Do NOT Blind Short!"
+                guard_code = "SQUEEZE_CASCADE_RISK"
             else:
-                guard = "SAFE"
+                protocol_label = "🔴 CASCADE FLUSH — Do NOT Blind Bid!"
+                guard_code = "LONG_CASCADE_RISK"
+        elif is_sfp:
+            guard = "SFP_PENDING"
+            if side == "SHORT":
+                protocol_label = "🟡 SFP PENDING (Ceiling Sweep — Favors Short Reclaim)"
+                guard_code = "SFP_CEILING_SWEEP"
+            else:
+                protocol_label = "🟡 SFP PENDING (Floor Sweep — Favors Long Reclaim)"
+                guard_code = "SFP_FLOOR_SWEEP"
+        else:
+            guard = "SAFE"
+            protocol_label = "🟢 SAFE BUFFER"
+            guard_code = "SAFE_BUFFER"
 
         formatted_zones.append({
             "price": px,
@@ -643,12 +804,30 @@ def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
             "magnet_side": side,
             "dist_bps": dist_bps,
             "guard_status": guard,
+            "guard_protocol": protocol_label,
+            "guard_code": guard_code,
             "label": label,
             "type": zone_type
         })
 
     formatted_zones.sort(key=lambda z: z["dist_bps"])
-    return formatted_zones
+
+    return {
+        "symbol": coin,
+        "current_price": current_price,
+        "provenance": provenance,
+        "is_synthetic": is_synthetic,
+        "source_timestamp": source_ts,
+        "age_seconds": round(age_sec, 1),
+        "volatility_1m_bps": round(eATR_1m_bps, 1),
+        "cascade_thresh_bps": round(cascade_thresh, 1),
+        "sfp_thresh_bps": round(sfp_thresh, 1),
+        "min_liq_usd": round(min_liq_usd, 2),
+        "zones": formatted_zones
+    }
+
+def get_magnet_zones_for_symbol(symbol: str = "BTC") -> List[Dict[str, Any]]:
+    return get_magnet_zones_envelope(symbol).get("zones", [])
 
 # Meme Squeeze Radar Cache & Metadata (Hermes v2 Specification)
 MEME_SYMBOLS = [
@@ -4307,8 +4486,8 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             sym = query.get("symbol", [None])[0]
             if not sym:
                 sym = "BTC"
-            zones = get_magnet_zones_for_symbol(sym)
-            self.send_json_response(200, zones)
+            envelope = get_magnet_zones_envelope(sym)
+            self.send_json_response(200, envelope)
 
         # 7. Meme Float x OI Squeeze Radar API
         elif path == "/api/meme_squeeze_radar":

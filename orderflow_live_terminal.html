@@ -516,12 +516,22 @@
         <span class="text-[#f4f4f5] font-black">MAGNET POI CONFLUENCE CARD</span>
         <span class="text-xs text-gray-400 font-semibold">• Institutional Level Engine Bridge</span>
         <span id="magnetCoinBadge" class="px-2 py-0.5 rounded text-[10px] font-black bg-[#121216] text-[#00e5ff] border border-cyan-800">BTC / USDT</span>
+        <span id="magnetProvenanceBadge" class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950/90 text-[#00e676] border border-emerald-600">● LIVE BRIDGE</span>
       </div>
       <div class="flex items-center gap-3 text-xs font-mono">
         <span class="flex items-center gap-1.5 text-[#00e676] font-bold"><span class="w-2 h-2 rounded-full bg-[#00e676]"></span> 🟢 SAFE BUFFER</span>
         <span class="flex items-center gap-1.5 text-[#ffab00] font-bold"><span class="w-2 h-2 rounded-full bg-[#ffab00]"></span> 🟡 SFP PENDING (Sweep Target)</span>
         <span class="flex items-center gap-1.5 text-[#ff1744] font-bold"><span class="w-2 h-2 rounded-full bg-[#ff1744] animate-pulse"></span> 🔴 CASCADE RISK (Do NOT Blind Bid)</span>
       </div>
+    </div>
+
+    <!-- Persistent Synthetic Warning Banner (Hermes Requirement) -->
+    <div id="magnetSyntheticBanner" class="hidden mb-2.5 px-3 py-2 rounded-lg bg-amber-950/90 border border-amber-500/80 text-amber-200 text-xs font-mono font-bold flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="text-base animate-pulse">⚠️</span>
+        <span>SYNTHETIC SIMULATION (BOOKMAP BRIDGE OFFLINE) — Displaying synthetic failover levels. Start institutional_levels.py locally or rely on cloud orderbook feed.</span>
+      </div>
+      <span class="text-[10px] uppercase tracking-wider text-amber-400 font-black">SIMULATION MODE</span>
     </div>
 
     <!-- Magnet Zones Grid / Table -->
@@ -2519,10 +2529,41 @@ async function pollMagnetZones(coin) {
     const resp = await fetch('/api/magnet_zones?symbol=' + encodeURIComponent(sym));
     if (!resp.ok) return;
     const data = await resp.json();
-    const zones = Array.isArray(data) ? data : (data.magnet_zones || data.zones || []);
+    const envelope = Array.isArray(data) ? { zones: data, provenance: 'LIVE_BOOKMAP_BRIDGE' } : data;
+    const zones = envelope.zones || envelope.magnet_zones || [];
+    renderMagnetProvenance(envelope);
     renderMagnetZonesTable(zones);
   } catch (err) {
     console.warn('Magnet zones fetch error:', err);
+  }
+}
+
+function renderMagnetProvenance(env) {
+  const provBadge = document.getElementById('magnetProvenanceBadge');
+  const banner = document.getElementById('magnetSyntheticBanner');
+  if (!env) return;
+  const prov = (env.provenance || 'LIVE_BOOKMAP_BRIDGE').toUpperCase();
+  const age = env.age_seconds !== undefined ? ` (${env.age_seconds}s ago)` : '';
+
+  if (provBadge) {
+    if (prov === 'LIVE_BOOKMAP_BRIDGE') {
+      provBadge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950/90 text-[#00e676] border border-emerald-600';
+      provBadge.textContent = '● LIVE BOOKMAP BRIDGE' + age;
+    } else if (prov === 'CLOUD_L2_CLEARINGHOUSE') {
+      provBadge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950/90 text-[#00e5ff] border border-cyan-600';
+      provBadge.textContent = '🔷 CLOUD L2 + HYPERLIQUID' + age;
+    } else {
+      provBadge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-amber-950/90 text-[#ffab00] border border-amber-600 animate-pulse';
+      provBadge.textContent = '⚠️ SYNTHETIC SIMULATION' + age;
+    }
+  }
+
+  if (banner) {
+    if (env.is_synthetic || prov === 'SYNTHETIC_FALLBACK') {
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
   }
 }
 
@@ -2538,6 +2579,7 @@ function renderMagnetZonesTable(zones) {
   let html = '';
   zones.forEach(z => {
     const isLong = (z.magnet_side || '').toUpperCase() === 'LONG';
+    const isShort = !isLong;
     const sideBadge = isLong 
       ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/80 text-[#00e676] border border-emerald-700">LONG</span>`
       : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-950/80 text-[#ff1744] border border-rose-700">SHORT</span>`;
@@ -2545,13 +2587,25 @@ function renderMagnetZonesTable(zones) {
     let guardHtml = '';
     const status = (z.guard_status || 'SAFE').toUpperCase();
     if (status === 'CASCADE_RISK') {
-      guardHtml = `<span class="px-2.5 py-1 rounded text-[10px] font-black flash-crimson border border-[#ff1744] inline-flex items-center gap-1">
-        <span>🔴</span> CASCADE RISK — Do NOT Blind Bid!
-      </span>`;
+      if (isShort) {
+        guardHtml = `<span class="px-2.5 py-1 rounded text-[10px] font-black flash-crimson border border-[#ff1744] inline-flex items-center gap-1">
+          <span>🔴</span> SQUEEZE RISK — Do NOT Blind Short!
+        </span>`;
+      } else {
+        guardHtml = `<span class="px-2.5 py-1 rounded text-[10px] font-black flash-crimson border border-[#ff1744] inline-flex items-center gap-1">
+          <span>🔴</span> CASCADE FLUSH — Do NOT Blind Bid!
+        </span>`;
+      }
     } else if (status === 'SFP_PENDING') {
-      guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-[#ffab00] border border-amber-600 amber-glow inline-flex items-center gap-1">
-        <span>🟡</span> SFP PENDING (Sweep Target)
-      </span>`;
+      if (isShort) {
+        guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-[#ffab00] border border-amber-600 amber-glow inline-flex items-center gap-1" title="Ceiling Sweep — Favors Short Reclaim">
+          <span>🟡</span> SFP PENDING (Ceiling Sweep)
+        </span>`;
+      } else {
+        guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-[#ffab00] border border-amber-600 amber-glow inline-flex items-center gap-1" title="Floor Sweep — Favors Long Reclaim">
+          <span>🟡</span> SFP PENDING (Floor Sweep)
+        </span>`;
+      }
     } else {
       guardHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/80 text-[#00e676] border border-emerald-800 inline-flex items-center gap-1">
         <span>🟢</span> SAFE BUFFER
