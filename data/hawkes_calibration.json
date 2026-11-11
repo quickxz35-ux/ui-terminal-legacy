@@ -1,0 +1,24 @@
+{
+  "BTC": {
+    "mu": 1.0707,
+    "alpha": 17.5,
+    "beta": 25.0,
+    "branching_ratio": 0.7,
+    "log_likelihood": 229.892,
+    "sample_count": 100,
+    "span_sec": 30.3,
+    "method": "OGATA_MLE",
+    "calibrated_at": 1794429167.0189657
+  },
+  "SOL": {
+    "mu": 1.8805,
+    "alpha": 7.5,
+    "beta": 25.0,
+    "branching_ratio": 0.3,
+    "log_likelihood": 35.271,
+    "sample_count": 100,
+    "span_sec": 37.6,
+    "method": "OGATA_MLE",
+    "calibrated_at": 1794429176.1978633
+  }
+}

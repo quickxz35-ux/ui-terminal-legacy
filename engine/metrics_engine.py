@@ -14,10 +14,13 @@ Synthesizes the Bookmap 63-Lesson Knowledge Base:
   * 1m Local High & Local Low (over last 15 candles)
 - Microprice Divergence Trap (WALL_BREAK_HAZARD)
 - Sweep Velocity & Flow Toxicity Filter (TOXIC_SWEEP_IN_PROGRESS: >= 4 ticks in < 150ms)
+- Hawkes Self-Excitation Point Process (MLE-calibrated per instrument + 1m realized vol scaling)
 - Persistent Rolling Memory Buffer (60-snapshot log, wall cancel protection, burst rhythm)
 """
 
+import json
 import math
+import os
 import time
 from collections import deque
 from typing import Dict, List, Tuple, Any, Optional
@@ -25,9 +28,32 @@ from typing import Dict, List, Tuple, Any, Optional
 # Persistent wall cache to measure wall age (seconds) and cancellation velocity
 _WALL_CACHE: Dict[str, Dict[str, Any]] = {}
 
-# Rolling turnover & DE buffers per coin for calibrated RVOL & percentile bands
+# Rolling turnover, DE, and 1m realized-volatility buffers per coin for Calibration Ledger percentile bands
 _COIN_ROLLING_VOL: Dict[str, float] = {}
 _COIN_DE_BUFFER: Dict[str, deque] = {}
+_COIN_VOL_1M_BUFFER: Dict[str, deque] = {}
+
+# Per-instrument Hawkes calibration cache & Schmitt hysteresis state
+_HAWKES_CALIBRATION_CACHE: Dict[str, Dict[str, Any]] = {}
+_HAWKES_STATE_CACHE: Dict[str, str] = {}
+_HAWKES_DISK_LOADED: bool = False
+_HAWKES_WEEKLY_TTL_SEC: float = 7.0 * 24.0 * 3600.0
+_HAWKES_CAL_FILE: str = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data",
+    "hawkes_calibration.json",
+)
+
+# Instrument-specific Hawkes priors capturing ~10x arrival-rate differential across majors vs alts
+_HAWKES_INSTRUMENT_PRIORS: Dict[str, Dict[str, float]] = {
+    "BTC": {"mu": 12.0, "alpha": 1.08, "beta": 6.0},
+    "ETH": {"mu": 8.0, "alpha": 0.99, "beta": 5.5},
+    "SOL": {"mu": 4.5, "alpha": 0.90, "beta": 5.0},
+    "BNB": {"mu": 2.5, "alpha": 0.81, "beta": 4.5},
+    "XRP": {"mu": 2.5, "alpha": 0.81, "beta": 4.5},
+    "DOGE": {"mu": 2.5, "alpha": 0.81, "beta": 4.5},
+    "_DEFAULT": {"mu": 1.2, "alpha": 0.72, "beta": 4.0},
+}
 
 # -------------------------------------------------------------------------
 # Persistent Rolling Memory Buffer (60 Snapshots per Symbol)
@@ -1115,6 +1141,374 @@ def calculate_directional_vpin(
     }
 
 # -------------------------------------------------------------------------
+# Hawkes Self-Excitation Point Process (HERMES-Audited Microstructure Engine)
+# -------------------------------------------------------------------------
+
+def _normalize_hawkes_symbol(symbol: str) -> str:
+    s = (symbol or "BTC").upper()
+    for tok in ("USDT", "USDC", "PERP", "-", "/"):
+        s = s.replace(tok, "")
+    return s or "BTC"
+
+
+def _to_epoch_seconds(ts_raw: float) -> float:
+    return (float(ts_raw) / 1000.0) if abs(float(ts_raw)) > 1e11 else float(ts_raw)
+
+
+def _ensure_hawkes_disk_loaded() -> None:
+    global _HAWKES_DISK_LOADED
+    if _HAWKES_DISK_LOADED:
+        return
+    _HAWKES_DISK_LOADED = True
+    try:
+        if os.path.exists(_HAWKES_CAL_FILE):
+            with open(_HAWKES_CAL_FILE, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                _HAWKES_CALIBRATION_CACHE.update(loaded)
+    except Exception:
+        pass
+
+
+def _persist_hawkes_calibration() -> None:
+    try:
+        os.makedirs(os.path.dirname(_HAWKES_CAL_FILE), exist_ok=True)
+        with open(_HAWKES_CAL_FILE, "w", encoding="utf-8") as fh:
+            json.dump(_HAWKES_CALIBRATION_CACHE, fh, indent=2)
+    except Exception:
+        pass
+
+
+def _ogata_log_likelihood(
+    rel_times: List[float],
+    horizon: float,
+    mu: float,
+    alpha: float,
+    beta: float,
+) -> float:
+    """
+    Exact O(N) Ogata recursive log-likelihood for a univariate exponential Hawkes process:
+      lambda(t) = mu + sum_{t_i < t} alpha * exp(-beta * (t - t_i))
+    """
+    if mu <= 0.0 or beta <= 0.0 or alpha < 0.0 or alpha >= beta or horizon <= 0.0:
+        return -1e18
+
+    n_events = len(rel_times)
+    if n_events == 0:
+        return -mu * horizon
+
+    log_sum = 0.0
+    comp_sum = 0.0
+    a_prev = 0.0
+    prev_t = rel_times[0]
+
+    for idx, t_cur in enumerate(rel_times):
+        if idx > 0:
+            dt = max(0.0, t_cur - prev_t)
+            a_prev = math.exp(-beta * dt) * (1.0 + a_prev)
+        lam = mu + alpha * a_prev
+        if lam <= 1e-12:
+            return -1e18
+        log_sum += math.log(lam)
+        comp_sum += 1.0 - math.exp(-beta * max(0.0, horizon - t_cur))
+        prev_t = t_cur
+
+    return log_sum - (mu * horizon) - ((alpha / beta) * comp_sum)
+
+
+def calibrate_hawkes_mle(timestamps_sec: List[float]) -> Optional[Dict[str, Any]]:
+    """
+    Calibrate instrument-specific Hawkes parameters (mu, alpha, beta) via Maximum
+    Likelihood Estimation on historical trade arrival timestamps (in seconds).
+    Requires >= 40 trades spanning >= 3.0s and enforces stationarity (alpha < beta).
+    """
+    if not timestamps_sec or len(timestamps_sec) < 40:
+        return None
+
+    sorted_ts = sorted(float(t) for t in timestamps_sec)
+    t0 = sorted_ts[0]
+    rel_times = [t - t0 for t in sorted_ts]
+    horizon = rel_times[-1]
+    if horizon < 3.0:
+        return None
+
+    mean_rate = len(rel_times) / horizon
+    best_ll = -1e18
+    best_params = (max(0.2, mean_rate * 0.8), 0.9, 5.0)
+
+    # Coarse grid search anchored on stationary identity E[lambda] = mu / (1 - n)
+    beta_grid = (1.5, 3.0, 4.5, 6.0, 8.5, 12.0, 16.0)
+    n_grid = (0.08, 0.16, 0.25, 0.35, 0.50, 0.65, 0.78)
+
+    for beta_cand in beta_grid:
+        for n_cand in n_grid:
+            alpha_cand = n_cand * beta_cand
+            mu_cand = max(0.1, min(200.0, mean_rate * (1.0 - n_cand)))
+            ll = _ogata_log_likelihood(rel_times, horizon, mu_cand, alpha_cand, beta_cand)
+            if ll > best_ll:
+                best_ll = ll
+                best_params = (mu_cand, alpha_cand, beta_cand)
+
+    # Local coordinate refinement around best coarse point
+    mu_cur, alpha_cur, beta_cur = best_params
+    n_cur = min(0.85, max(0.05, alpha_cur / max(1e-6, beta_cur)))
+    for step_scale in (0.25, 0.10):
+        improved = True
+        while improved:
+            improved = False
+            for d_mu in (-step_scale, 0.0, step_scale):
+                for d_beta in (-step_scale, 0.0, step_scale):
+                    for d_n in (-step_scale * 0.5, 0.0, step_scale * 0.5):
+                        if d_mu == 0.0 and d_beta == 0.0 and d_n == 0.0:
+                            continue
+                        mu_try = max(0.1, min(200.0, mu_cur * (1.0 + d_mu)))
+                        beta_try = max(0.5, min(25.0, beta_cur * (1.0 + d_beta)))
+                        n_try = max(0.05, min(0.85, n_cur + d_n))
+                        alpha_try = n_try * beta_try
+                        ll_try = _ogata_log_likelihood(rel_times, horizon, mu_try, alpha_try, beta_try)
+                        if ll_try > best_ll + 1e-6:
+                            best_ll = ll_try
+                            mu_cur, alpha_cur, beta_cur, n_cur = mu_try, alpha_try, beta_try, n_try
+                            improved = True
+
+    return {
+        "mu": round(mu_cur, 4),
+        "alpha": round(alpha_cur, 4),
+        "beta": round(beta_cur, 4),
+        "branching_ratio": round(alpha_cur / beta_cur, 4),
+        "log_likelihood": round(best_ll, 3),
+        "sample_count": len(rel_times),
+        "span_sec": round(horizon, 2),
+        "method": "OGATA_MLE",
+        "calibrated_at": time.time(),
+    }
+
+
+def _estimate_1m_realized_vol_bps(
+    klines: Optional[List[Dict[str, Any]]],
+    trades: List[Dict[str, Any]],
+) -> float:
+    """Estimate trailing 1-minute realized volatility (bps) from 1m klines or trade range fallback."""
+    if klines and len(klines) >= 3:
+        sorted_k = sorted(klines, key=lambda x: x.get("open_time", 0))[-21:]
+        closes = [float(k.get("close", 0.0)) for k in sorted_k if float(k.get("close", 0.0)) > 0.0]
+        if len(closes) >= 3:
+            rets_sq = []
+            for i in range(1, len(closes)):
+                ret_bps = math.log(closes[i] / closes[i - 1]) * 10000.0
+                rets_sq.append(ret_bps * ret_bps)
+            if rets_sq:
+                return max(1.0, math.sqrt(sum(rets_sq) / len(rets_sq)))
+
+    # Fallback estimate from recent trade range scaled toward 1-minute variance
+    if trades and len(trades) >= 2:
+        prices = [float(t.get("price", 0.0)) for t in trades if float(t.get("price", 0.0)) > 0.0]
+        if len(prices) >= 2:
+            p_min, p_max = min(prices), max(prices)
+            mid_p = 0.5 * (p_min + p_max)
+            if mid_p > 0.0:
+                range_bps = ((p_max - p_min) / mid_p) * 10000.0
+                t_start = _to_epoch_seconds(trades[0].get("time", 0.0))
+                t_end = _to_epoch_seconds(trades[-1].get("time", 0.0))
+                span_sec = max(1.0, abs(t_end - t_start))
+                scale_to_1m = math.sqrt(min(60.0, 60.0 / span_sec))
+                # Parkinson range-to-std factor (~1.67 for Gaussian increments)
+                return max(1.0, (range_bps / 1.67) * scale_to_1m)
+
+    return 10.0
+
+
+def _scale_beta_with_vol(clean_sym: str, beta_base: float, vol_1m_bps: float) -> Tuple[float, float, str]:
+    """
+    Scale Hawkes decay rate beta using 1m realized volatility percentile bands
+    (mirroring Calibration Ledger): high vol slows decay (smaller beta) so cascade lock holds longer.
+    """
+    vol_buf = _COIN_VOL_1M_BUFFER.setdefault(clean_sym, deque(maxlen=288))
+    if vol_1m_bps > 0.0:
+        vol_buf.append(vol_1m_bps)
+
+    if len(vol_buf) >= 20:
+        s_vol = sorted(vol_buf)
+        n = len(s_vol)
+        p25 = s_vol[int(0.25 * n)]
+        p50 = s_vol[int(0.50 * n)]
+        p75 = s_vol[int(0.75 * n)]
+        p95 = s_vol[int(0.95 * n)]
+
+        vol_ratio = p50 / max(vol_1m_bps, 1e-6)
+        vol_scale = max(0.50, min(1.75, vol_ratio))
+        if vol_1m_bps > p95:
+            vol_regime = "EXTREME_VOL"
+        elif vol_1m_bps > p75:
+            vol_regime = "HIGH_VOL"
+        elif vol_1m_bps >= p25:
+            vol_regime = "NORMAL_VOL"
+        else:
+            vol_regime = "LOW_VOL"
+    else:
+        vol_scale = 1.0
+        vol_regime = "WARMUP"
+
+    return max(0.5, beta_base * vol_scale), vol_scale, vol_regime
+
+
+def _update_hawkes_hysteresis_state(clean_sym: str, n_eff: float) -> str:
+    """
+    Non-overlapping Schmitt-trigger hysteresis bands for Hawkes cascade decay:
+      - CASCADE_ACTIVE: enter >= 0.80, exit < 0.65 (direct jump to CASCADE_DECAYED if < 0.30)
+      - CASCADE_DECAYED: enter < 0.30, exit >= 0.42
+      - AVALANCHE_COILING: transitional band
+    """
+    prev = _HAWKES_STATE_CACHE.get(clean_sym)
+    if prev is None:
+        if n_eff >= 0.80:
+            nxt = "CASCADE_ACTIVE"
+        elif n_eff < 0.30:
+            nxt = "CASCADE_DECAYED"
+        else:
+            nxt = "AVALANCHE_COILING"
+    elif prev == "CASCADE_ACTIVE":
+        if n_eff < 0.30:
+            nxt = "CASCADE_DECAYED"
+        elif n_eff < 0.65:
+            nxt = "AVALANCHE_COILING"
+        else:
+            nxt = "CASCADE_ACTIVE"
+    elif prev == "CASCADE_DECAYED":
+        if n_eff >= 0.80:
+            nxt = "CASCADE_ACTIVE"
+        elif n_eff >= 0.42:
+            nxt = "AVALANCHE_COILING"
+        else:
+            nxt = "CASCADE_DECAYED"
+    else:
+        # AVALANCHE_COILING
+        if n_eff >= 0.80:
+            nxt = "CASCADE_ACTIVE"
+        elif n_eff < 0.30:
+            nxt = "CASCADE_DECAYED"
+        else:
+            nxt = "AVALANCHE_COILING"
+
+    _HAWKES_STATE_CACHE[clean_sym] = nxt
+    return nxt
+
+
+def calculate_hawkes_flow_intensity(
+    trades: List[Dict[str, Any]],
+    klines: Optional[List[Dict[str, Any]]] = None,
+    symbol: str = "BTC",
+    now_ms: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Computes VisualHFT-grade Hawkes Flow Intensity & Cascade Decay State.
+    - Instrument-specific baseline/MLE calibration (rolling weekly re-estimation).
+    - Dynamic beta scaling via 1-minute realized volatility percentile bands.
+    - Non-overlapping Schmitt-trigger hysteresis state output (no UI meter bloat).
+    Note: Multiplicative safety only — CASCADE_DECAYED never triggers trade GO alone.
+    """
+    _ensure_hawkes_disk_loaded()
+    clean_sym = _normalize_hawkes_symbol(symbol)
+
+    # Resolve calibrated baseline parameters (prior -> cached weekly MLE -> fresh MLE when eligible)
+    prior = _HAWKES_INSTRUMENT_PRIORS.get(clean_sym, _HAWKES_INSTRUMENT_PRIORS["_DEFAULT"])
+    cal = _HAWKES_CALIBRATION_CACHE.get(clean_sym)
+    cal_source = "INSTRUMENT_PRIOR"
+    wall_now = time.time()
+
+    if not trades:
+        mu_base = float(cal["mu"]) if cal else prior["mu"]
+        alpha_base = float(cal["alpha"]) if cal else prior["alpha"]
+        beta_base = float(cal["beta"]) if cal else prior["beta"]
+        if cal:
+            cal_source = str(cal.get("method", "CACHED_MLE"))
+        state = _update_hawkes_hysteresis_state(clean_sym, 0.0)
+        return {
+            "branching_n": 0.0,
+            "intensity_lambda": round(mu_base, 3),
+            "mu_baseline": round(mu_base, 3),
+            "alpha_jump": round(alpha_base, 3),
+            "beta_decay": round(beta_base, 3),
+            "half_life_ms": round((math.log(2.0) / max(0.1, beta_base)) * 1000.0, 1),
+            "vol_1m_bps": 0.0,
+            "vol_scale": 1.0,
+            "vol_regime": "NO_TAPE",
+            "hawkes_state": state,
+            "is_cascade_active": False,
+            "is_cascade_decayed": True,
+            "calibration_source": cal_source,
+        }
+
+    times_sec = sorted(_to_epoch_seconds(t.get("time", 0.0)) for t in trades if t.get("time") is not None)
+    if not times_sec:
+        times_sec = [wall_now]
+
+    span_sec = times_sec[-1] - times_sec[0]
+    needs_weekly_cal = (cal is None) or ((wall_now - float(cal.get("calibrated_at", 0.0))) >= _HAWKES_WEEKLY_TTL_SEC)
+    if needs_weekly_cal and len(times_sec) >= 40 and span_sec >= 30.0:
+        mle_fit = calibrate_hawkes_mle(times_sec)
+        if mle_fit is not None:
+            _HAWKES_CALIBRATION_CACHE[clean_sym] = mle_fit
+            _persist_hawkes_calibration()
+            cal = mle_fit
+
+    if cal is not None:
+        mu_base = float(cal["mu"])
+        alpha_base = float(cal["alpha"])
+        beta_base = float(cal["beta"])
+        cal_source = str(cal.get("method", "OGATA_MLE"))
+    else:
+        mu_base = prior["mu"]
+        alpha_base = prior["alpha"]
+        beta_base = prior["beta"]
+
+    # Volatility-scaled decay parameter beta_eff
+    vol_1m_bps = _estimate_1m_realized_vol_bps(klines, trades)
+    beta_eff, vol_scale, vol_regime = _scale_beta_with_vol(clean_sym, beta_base, vol_1m_bps)
+    alpha_eff = min(alpha_base, 0.92 * beta_eff)
+
+    # Determine evaluation timestamp (honor explicit now_ms; else wall clock if aligned within 60s)
+    t_last = times_sec[-1]
+    if now_ms is not None:
+        t_eval = max(t_last, _to_epoch_seconds(now_ms))
+    elif abs(wall_now - t_last) <= 60.0:
+        t_eval = max(t_last, wall_now)
+    else:
+        t_eval = t_last
+
+    # Recursive self-excitation accumulation E(t) = sum alpha * exp(-beta * (t - t_i))
+    excitation = 0.0
+    prev_t = times_sec[0]
+    for t_cur in times_sec:
+        dt = max(0.0, t_cur - prev_t)
+        excitation = excitation * math.exp(-beta_eff * dt) + alpha_eff
+        prev_t = t_cur
+
+    dt_tail = max(0.0, t_eval - prev_t)
+    excitation_now = excitation * math.exp(-beta_eff * dt_tail)
+    lam_now = mu_base + excitation_now
+    n_eff = max(0.0, min(0.999, excitation_now / max(1e-9, lam_now)))
+
+    state = _update_hawkes_hysteresis_state(clean_sym, n_eff)
+
+    return {
+        "branching_n": round(n_eff, 3),
+        "intensity_lambda": round(lam_now, 3),
+        "mu_baseline": round(mu_base, 3),
+        "alpha_jump": round(alpha_eff, 3),
+        "beta_decay": round(beta_eff, 3),
+        "half_life_ms": round((math.log(2.0) / max(0.1, beta_eff)) * 1000.0, 1),
+        "vol_1m_bps": round(vol_1m_bps, 2),
+        "vol_scale": round(vol_scale, 3),
+        "vol_regime": vol_regime,
+        "hawkes_state": state,
+        "is_cascade_active": (state == "CASCADE_ACTIVE"),
+        "is_cascade_decayed": (state == "CASCADE_DECAYED"),
+        "calibration_source": cal_source,
+    }
+
+
+# -------------------------------------------------------------------------
 # Complete Microstructure Master Aggregator
 # -------------------------------------------------------------------------
 
@@ -1127,7 +1521,7 @@ def calculate_complete_microstructure_metrics(
 ) -> Dict[str, Any]:
     """
     Unified entrypoint: Computes all Orderbook, Tape, 1m Microstructure,
-    Microprice Divergence Traps, Sweep Toxicity, and updates Rolling Memory Buffer.
+    Microprice Divergence Traps, Sweep Toxicity, Hawkes Flow Intensity, and updates Rolling Memory Buffer.
     """
     sym = symbol.upper()
 
@@ -1151,6 +1545,9 @@ def calculate_complete_microstructure_metrics(
     tick_sz = wall_metrics.get("estimated_tick_size", 0.01)
     sweep_metrics = detect_sweep_velocity_and_toxicity(trades, tick_size=tick_sz)
 
+    # 6. Hawkes Flow Intensity & Cascade Decay State (HERMES Q1 Audited Engine)
+    hawkes_metrics = calculate_hawkes_flow_intensity(trades, klines=klines, symbol=sym)
+
     # Combine metrics
     merged = {
         **skew_metrics,
@@ -1160,12 +1557,15 @@ def calculate_complete_microstructure_metrics(
         **iceberg_metrics,
         "vpin_metrics": vpin_metrics,
         **vpin_metrics,
+        "hawkes_metrics": hawkes_metrics,
+        "hawkes_branching_n": hawkes_metrics["branching_n"],
+        "hawkes_state": hawkes_metrics["hawkes_state"],
         **matrix_1m,
         **trap_metrics,
         **sweep_metrics
     }
 
-    # 6. Update Persistent Rolling Memory Buffer
+    # 7. Update Persistent Rolling Memory Buffer
     buffer_stats = update_rolling_memory(sym, merged)
     merged["rolling_buffer"] = buffer_stats
 

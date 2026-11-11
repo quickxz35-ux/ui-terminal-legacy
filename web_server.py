@@ -2331,6 +2331,10 @@ class SymbolRegimeState:
     sub_trigger_history: List[Tuple[float, float]] = field(default_factory=list)
     is_starved: bool = False
 
+    # Hawkes Microstructure Decay State (replaces fixed 5s timer under multiplicative safety)
+    hawkes_n: float = 0.0
+    hawkes_state: str = "CASCADE_DECAYED"
+
 
 class AsymmetricRegimeEngine:
     """
@@ -2350,7 +2354,9 @@ class AsymmetricRegimeEngine:
     TH_KNIFE = (0.70, 0.35)
 
     KNIFE_HARD_LOCK_SEC = 2.5
+    HAWKES_MIN_DWELL_SEC = 1.5
     DWELL_MIN_SEC = 5.0
+    FULL_CALM_DWELL_SEC = 12.0
     COLLISION_BAND_BPS = 3.0
     BROKEN_SPONGE_BPS = 2.0
 
@@ -2361,6 +2367,31 @@ class AsymmetricRegimeEngine:
     @staticmethod
     def _clip(val: float, lo: float, hi: float) -> float:
         return max(lo, min(hi, val))
+
+    def _evaluate_hawkes_exit_gate(
+        self,
+        st: SymbolRegimeState,
+        dwell_sec: float,
+        hawkes_branching_n: Optional[float],
+        hawkes_state: Optional[str],
+    ) -> Tuple[bool, bool]:
+        """
+        Replaces the arbitrary 5s dwell timer with Hawkes self-excitation decay.
+        Multiplicative safety: never triggers GO by itself; only opens the timing gate
+        so existing absorption (taker_delta + bid/ask refill) can clear.
+        """
+        if hawkes_state is None:
+            return (dwell_sec >= self.DWELL_MIN_SEC), False
+
+        st.hawkes_state = hawkes_state
+        st.hawkes_n = float(hawkes_branching_n or 0.0)
+        cascade_active = (hawkes_state == "CASCADE_ACTIVE")
+        cascade_decayed = (hawkes_state == "CASCADE_DECAYED") and (st.hawkes_n < 0.30)
+        timing_open = (
+            (cascade_decayed and dwell_sec >= self.HAWKES_MIN_DWELL_SEC)
+            or (dwell_sec >= self.FULL_CALM_DWELL_SEC and not cascade_active)
+        )
+        return timing_open, cascade_active
 
     def evaluate_poll(
         self,
@@ -2377,7 +2408,9 @@ class AsymmetricRegimeEngine:
         spread_bps: float = 0.0,
         taker_delta: float = 0.0,
         buy_pct: float = 50.0,
-        trades_count_10s: int = 10
+        trades_count_10s: int = 10,
+        hawkes_branching_n: Optional[float] = None,
+        hawkes_state: Optional[str] = None,
     ) -> dict:
         now = time.monotonic()
         with self._lock:
@@ -2489,15 +2522,21 @@ class AsymmetricRegimeEngine:
                     st.entered_at = now  # Reset exit timer on toxic sub-trigger drips
 
             # (b) 45s hard emergency cap: prevents micro-ticks from trapping state indefinitely
+            hard_emergency_hit = False
             if st.mode in ("FALLING_KNIFE", "ROCKET"):
                 if st.emergency_entered_at <= 0.0:
                     st.emergency_entered_at = now
                 elif now - st.emergency_entered_at >= 45.0:
                     st.emergency_entered_at = now
                     dwell_sec = max(dwell_sec, 12.5)  # Force exit re-evaluation if tape is calm
+                    hard_emergency_hit = True
             else:
                 st.emergency_entered_at = 0.0
                 st.provisional_go = False
+
+            if hawkes_state is not None:
+                st.hawkes_state = hawkes_state
+                st.hawkes_n = float(hawkes_branching_n or 0.0)
 
             # (c) Tape Starvation Guard: < 2 trades in trailing 10s (= < 12 trades/min equivalent)
             is_starved = (trades_count_10s < 2)
@@ -2526,15 +2565,29 @@ class AsymmetricRegimeEngine:
                 drop_range = max(st.knife_breakdown_price - st.knife_low_price, mid * 5e-4)
                 v_reclaim = (mid >= st.knife_low_price + 0.50 * drop_range) and (calc_buy_ratio >= 0.60)
 
-                # Two-Speed Recovery: PROVISIONAL_GO at 5s on polarity-aware absorption & >= 70% depth replenishment
+                # Two-Speed Recovery (HERMES Q1 Audit):
+                # Replace arbitrary 5.0s clock with Hawkes cascade exhaustion while keeping GO gated on absorption refill.
                 pre_depth = max(1000.0, st.defended_peak_usd, st.prev_touch_bid_depth)
                 bid_refill = (touch_bid_usd / pre_depth) >= 0.70
-                if dwell_sec >= 5.0 and taker_delta > 0 and bid_refill:
-                    st.provisional_go = True
-                    st.provisional_reason = "Absorption Refill (Bid Depth ≥ 70%, Delta > 0)"
+                timing_open, hawkes_active = self._evaluate_hawkes_exit_gate(
+                    st, dwell_sec, hawkes_branching_n, hawkes_state
+                )
 
-                # Full unconstrained exit at 12s sustained calm
-                if dwell_sec >= 12.0:
+                if hawkes_active or not (taker_delta > 0 and bid_refill):
+                    st.provisional_go = False
+                    if hawkes_active:
+                        st.provisional_reason = f"Cascade Active Lockout (Hawkes n={st.hawkes_n:.2f})"
+                elif timing_open and taker_delta > 0 and bid_refill:
+                    st.provisional_go = True
+                    if hawkes_state is not None:
+                        st.provisional_reason = (
+                            f"Absorption Refill (Hawkes Decayed n={st.hawkes_n:.2f}, Bid Depth ≥ 70%, Delta > 0)"
+                        )
+                    else:
+                        st.provisional_reason = "Absorption Refill (Bid Depth ≥ 70%, Delta > 0)"
+
+                # Full unconstrained exit at 12s sustained calm (held if Hawkes cascade still firing unless 45s cap hit)
+                if dwell_sec >= self.FULL_CALM_DWELL_SEC and (not hawkes_active or hard_emergency_hit):
                     if st.s_sponge >= self.TH_SPONGE[0]:
                         st.s_knife = 0.0
                         st.mode = "WHALE_SPONGE"
@@ -2550,12 +2603,25 @@ class AsymmetricRegimeEngine:
                 # Polarity-aware PROVISIONAL_GO for exiting ROCKET (sellers absorbing rally)
                 pre_depth_ask = max(1000.0, st.prev_touch_ask_depth)
                 ask_refill = (touch_ask_usd / pre_depth_ask) >= 0.70 if pre_depth_ask > 0 else True
-                if dwell_sec >= 5.0 and taker_delta < 0 and ask_refill:
+                timing_open, hawkes_active = self._evaluate_hawkes_exit_gate(
+                    st, dwell_sec, hawkes_branching_n, hawkes_state
+                )
+
+                if hawkes_active or not (taker_delta < 0 and ask_refill):
+                    st.provisional_go = False
+                    if hawkes_active:
+                        st.provisional_reason = f"Buy Cascade Active (Hawkes n={st.hawkes_n:.2f})"
+                elif timing_open and taker_delta < 0 and ask_refill:
                     st.provisional_go = True
-                    st.provisional_reason = "Distribution Exhaustion (Ask Depth ≥ 70%, Delta < 0)"
+                    if hawkes_state is not None:
+                        st.provisional_reason = (
+                            f"Distribution Exhaustion (Hawkes Decayed n={st.hawkes_n:.2f}, Ask Depth ≥ 70%, Delta < 0)"
+                        )
+                    else:
+                        st.provisional_reason = "Distribution Exhaustion (Ask Depth ≥ 70%, Delta < 0)"
 
                 # Full unconstrained exit at 12s sustained calm
-                if dwell_sec >= 12.0:
+                if dwell_sec >= self.FULL_CALM_DWELL_SEC and (not hawkes_active or hard_emergency_hit):
                     if st.s_knife >= self.TH_KNIFE[0]:
                         st.mode = "FALLING_KNIFE"
                         st.provisional_go = False
@@ -2643,7 +2709,11 @@ class AsymmetricRegimeEngine:
                     "rocket": round(st.s_rocket, 3),
                     "falling_knife": round(st.s_knife, 3)
                 },
-                "details": f"Liquidation cascade active ({dwell_sec}s). Score {st.s_knife:.2f}, spread {spread_bps:.1f} bps."
+                "hawkes": {
+                    "n": round(st.hawkes_n, 3),
+                    "state": st.hawkes_state
+                },
+                "details": f"Liquidation cascade active ({dwell_sec}s, Hawkes n={st.hawkes_n:.2f}). Score {st.s_knife:.2f}, spread {spread_bps:.1f} bps."
             }
         elif mode == "WHALE_SPONGE":
             return {
@@ -2666,6 +2736,10 @@ class AsymmetricRegimeEngine:
                     "whale_sponge": round(st.s_sponge, 3),
                     "rocket": round(st.s_rocket, 3),
                     "falling_knife": round(st.s_knife, 3)
+                },
+                "hawkes": {
+                    "n": round(st.hawkes_n, 3),
+                    "state": st.hawkes_state
                 },
                 "details": f"Resting bid absorption confirmed ({dwell_sec}s). Score {st.s_sponge:.2f}, OFI skew {skew:.2f}x."
             }
@@ -2706,7 +2780,11 @@ class AsymmetricRegimeEngine:
                     "rocket": round(st.s_rocket, 3),
                     "falling_knife": round(st.s_knife, 3)
                 },
-                "details": f"Aggressive breakout momentum ({dwell_sec}s). Score {st.s_rocket:.2f}."
+                "hawkes": {
+                    "n": round(st.hawkes_n, 3),
+                    "state": st.hawkes_state
+                },
+                "details": f"Aggressive breakout momentum ({dwell_sec}s, Hawkes n={st.hawkes_n:.2f}). Score {st.s_rocket:.2f}."
             }
         else:
             return {
@@ -2730,6 +2808,10 @@ class AsymmetricRegimeEngine:
                     "rocket": round(st.s_rocket, 3),
                     "falling_knife": round(st.s_knife, 3)
                 },
+                "hawkes": {
+                    "n": round(st.hawkes_n, 3),
+                    "state": st.hawkes_state
+                },
                 "details": f"Balanced rangebound auction ({dwell_sec}s). Spread {spread_bps:.1f} bps."
             }
 
@@ -2750,7 +2832,9 @@ def calculate_market_mode(
     buy_vol_usd: float = 0.0,
     sell_vol_usd: float = 0.0,
     mid_price: float = 0.0,
-    trades_count_10s: int = 10
+    trades_count_10s: int = 10,
+    hawkes_branching_n: Optional[float] = None,
+    hawkes_state: Optional[str] = None,
 ) -> dict:
     """
     Computes the 4 Plain-English Market Modes with Asymmetric Dual-Speed State Machine:
@@ -2774,7 +2858,9 @@ def calculate_market_mode(
         spread_bps=spread_bps,
         taker_delta=taker_delta,
         buy_pct=buy_pct,
-        trades_count_10s=trades_count_10s
+        trades_count_10s=trades_count_10s,
+        hawkes_branching_n=hawkes_branching_n,
+        hawkes_state=hawkes_state,
     )
 
 def round_px(val: float, mid_val: float) -> float:
@@ -3910,7 +3996,7 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
     now_ms = time.time() * 1000.0
     trades_10s_cnt = sum(1 for t in trades if (now_ms - t.get("time", 0)) <= 10000.0) if trades else 0
 
-    # Plain-English 4 Market Modes Calculation (Asymmetric Dual-Speed Engine)
+    # Plain-English 4 Market Modes Calculation (Asymmetric Dual-Speed Engine + Hawkes Decay Gate)
     market_mode_data = calculate_market_mode(
         coin=coin_clean,
         bids=bids,
@@ -3926,7 +4012,9 @@ def build_telemetry_payload(coin: str, vol_tf: str = "1m", ls_tf: str = "5m", oi
         vpin_status=str(vol_pressure.get("vpin_status", "BENIGN_FLOW")),
         toxic_alarm=bool(adv_status.get("toxic_alarm", False)),
         is_toxic=bool(vol_pressure.get("is_toxic", False)),
-        trades_count_10s=trades_10s_cnt
+        trades_count_10s=trades_10s_cnt,
+        hawkes_branching_n=combined_metrics.get("hawkes_branching_n"),
+        hawkes_state=combined_metrics.get("hawkes_state"),
     )
 
     # Live Alert Processing (Chicago 12-hour AM/PM format)
