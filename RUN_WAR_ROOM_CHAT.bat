@@ -7,6 +7,6 @@ echo   STARTING 4-AGENT WAR ROOM CHAT & POSITION ENTRY COUNCIL
 echo ================================================================
 echo.
 
-python "%~dp0\scripts\war_room_chat.py"
+python "%~dp0war_room_chat.py"
 
 pause

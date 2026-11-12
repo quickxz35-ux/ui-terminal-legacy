@@ -851,8 +851,10 @@ function switchCoin(val) {
   if (feed) {
     feed.innerHTML = `<div class="text-[#00e5ff] italic text-xs py-2 flex items-center gap-2">
       <span class="w-2 h-2 rounded-full bg-[#00e5ff] live-pulse"></span>
-      <span>Switching live alert feed to ${val}...</span>
+      <span></span>
     </div>`;
+    const msgEl = feed.querySelector('span:last-child');
+    if (msgEl) msgEl.textContent = `Switching live alert feed to ${val}...`;
   }
   const alertCount = document.getElementById('alertCount');
   if (alertCount) alertCount.textContent = 'Filtering...';
@@ -1628,13 +1630,28 @@ function renderOiCard(oi, tf) {
 
 <script>
 // ============================================================
+// HTML ESCAPE HELPER (XSS HARDENING)
+// ============================================================
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/\//g, '&#47;')
+    .replace(/\\/g, '&#92;');
+}
+
+// ============================================================
 // ALERT FEED RENDERER
 // ============================================================
 function renderAlerts(alerts) {
   const feed = document.getElementById('alertFeed');
   if (!feed) return;
+  const safeCoin = escapeHtml(currentCoin || 'BTC');
   if (!alerts || alerts.length === 0) {
-    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">Monitoring live orderbook & tape feeds for ${currentCoin}...</div>`;
+    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">Monitoring live orderbook & tape feeds for ${safeCoin}...</div>`;
     const countEl = document.getElementById('alertCount');
     if (countEl) countEl.textContent = '0 events';
     return;
@@ -1648,7 +1665,7 @@ function renderAlerts(alerts) {
   });
 
   if (filtered.length === 0) {
-    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">No active hazard alerts for ${currentCoin}. Orderbook intact.</div>`;
+    feed.innerHTML = `<div class="text-gray-500 italic text-xs py-2">No active hazard alerts for ${safeCoin}. Orderbook intact.</div>`;
     const countEl = document.getElementById('alertCount');
     if (countEl) countEl.textContent = '0 events';
     return;
@@ -1672,9 +1689,9 @@ function renderAlerts(alerts) {
       CHAT: '#d8b4fe' 
     };
     const col = typeColMap[a.type] || '#ffffff';
-    row.innerHTML = '<span style="color:' + col + ';min-width:18px;font-size:16px;text-shadow:0 0 6px ' + col + '88;" class="shrink-0 leading-none mt-0.5">' + (a.icon || '⚡') + '</span>'
-      + '<span class="text-xs font-mono font-black text-white shrink-0 min-w-[76px] tracking-wide">' + (a.time || '') + '</span>'
-      + '<span class="flex-1 text-xs sm:text-[13.5px] leading-snug font-black tracking-wide" style="color:' + col + '; text-shadow: 0 0 4px ' + col + '77;">' + a.text + '</span>';
+    row.innerHTML = '<span style="color:' + col + ';min-width:18px;font-size:16px;text-shadow:0 0 6px ' + col + '88;" class="shrink-0 leading-none mt-0.5">' + escapeHtml(a.icon || '⚡') + '</span>'
+      + '<span class="text-xs font-mono font-black text-white shrink-0 min-w-[76px] tracking-wide">' + escapeHtml(a.time || '') + '</span>'
+      + '<span class="flex-1 text-xs sm:text-[13.5px] leading-snug font-black tracking-wide" style="color:' + col + '; text-shadow: 0 0 4px ' + col + '77;">' + escapeHtml(a.text || '') + '</span>';
     if (a.type === 'HAZARD' || a.type === 'ALARM' || a.type === 'EMERGENCY') row.classList.add('alarm-pulse');
     feed.appendChild(row);
   });
@@ -1694,7 +1711,7 @@ function renderRadar(matrix) {
   const el = document.getElementById('radarMatrix');
   if (!el) return;
 
-  const coin = currentCoin || 'BTC';
+  const coin = escapeHtml(currentCoin || 'BTC');
   if (!matrix && (!latestPrice || latestPrice <= 0)) {
     el.innerHTML = `<div class="col-span-full py-8 text-center text-xs font-mono text-gray-500 animate-pulse flex items-center justify-center gap-2">
       <span class="w-2 h-2 rounded-full bg-cyan-500 animate-ping"></span>
@@ -1827,17 +1844,17 @@ function renderGameplan(gp) {
   const el = document.getElementById('tacticalGameplan');
   if (!el) return;
 
-  const coin = currentCoin || 'BTC';
+  const safeCoin = escapeHtml(currentCoin || 'BTC');
   if (!gp && (!latestPrice || latestPrice <= 0)) {
     el.innerHTML = `<div class="py-6 text-center text-xs font-mono text-gray-500 animate-pulse flex items-center justify-center gap-2">
       <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-      Calculating institutional tactical gameplan for ${coin}...
+      Calculating institutional tactical gameplan for ${safeCoin}...
     </div>`;
     return;
   }
   const px = latestPrice || prevPrice || (gp?.bid_floor_price ? gp.bid_floor_price / 0.998 : 0);
   if (!px || px <= 0) {
-    el.innerHTML = `<div class="py-6 text-center text-xs font-mono text-gray-500 animate-pulse">Awaiting market data for ${coin}...</div>`;
+    el.innerHTML = `<div class="py-6 text-center text-xs font-mono text-gray-500 animate-pulse">Awaiting market data for ${safeCoin}...</div>`;
     return;
   }
   
@@ -2627,12 +2644,14 @@ function renderMagnetZonesTable(zones) {
       </span>`;
     }
 
-    const typeBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#18181f] text-gray-300 border border-[#353842]">${z.type || 'POI'}</span>`;
+    const safeType = escapeHtml(z.type || 'POI');
+    const safeLabel = escapeHtml(z.label || '');
+    const typeBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#18181f] text-gray-300 border border-[#353842]">${safeType}</span>`;
 
     html += `<tr class="hover:bg-[#12141c] transition-colors">
       <td class="py-2.5 px-3 flex items-center gap-2">
         ${typeBadge}
-        <span class="font-bold text-gray-200 truncate max-w-[280px]" title="${z.label}">${z.label}</span>
+        <span class="font-bold text-gray-200 truncate max-w-[280px]" title="${safeLabel}">${safeLabel}</span>
       </td>
       <td class="py-2.5 px-3 font-bold text-white">${formatPrice(z.price)}</td>
       <td class="py-2.5 px-3">${sideBadge}</td>
@@ -2697,11 +2716,12 @@ function renderMemeWatchlistChips(list) {
 
   let html = '';
   list.forEach(c => {
+    const safeCoin = escapeHtml(c);
     const isCurrent = c === currentCoin;
     const activeClass = isCurrent ? 'bg-[#00e5ff]/20 text-[#00e5ff] border-[#00e5ff]' : 'bg-[#121216] text-gray-300 border-[#353842] hover:border-gray-500';
     html += `<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-bold border transition ${activeClass}">
-      <span class="cursor-pointer" onclick="selectScreenerCoin('${c}')" title="Click to inspect ${c} on main cockpit">${c}</span>
-      <button onclick="removeMemeCoin('${c}')" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${c}">×</button>
+      <span class="cursor-pointer" data-action="select" data-coin="${safeCoin}" title="Click to inspect ${safeCoin} on main cockpit">${safeCoin}</span>
+      <button type="button" data-action="remove-meme" data-coin="${safeCoin}" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${safeCoin}">×</button>
     </div>`;
   });
 
@@ -2935,9 +2955,13 @@ function renderMemeRadarTable(items) {
     let actionBadge = '';
     let attributionLine = '';
 
+    const safeSym = escapeHtml(item.symbol || '');
+    const safeVeto = escapeHtml(item.veto_reason || 'OVERHANG VETO');
+    const safeDiv = escapeHtml(item.flow_divergence || 'NO CATALYST');
+
     if (item.is_vetoed) {
       actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-rose-950 text-[#ff1744] border border-rose-600 tracking-wide">⛔ KILLED</span>`;
-      attributionLine = `<div class="text-[9px] font-bold text-rose-400 truncate max-w-[140px] text-right ml-auto">🚫 ${item.veto_reason || 'OVERHANG VETO'}</div>`;
+      attributionLine = `<div class="text-[9px] font-bold text-rose-400 truncate max-w-[140px] text-right ml-auto">🚫 ${safeVeto}</div>`;
     } else if (si >= 75) {
       actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-950 text-[#00e676] border border-[#00e676] animate-pulse tracking-wide">⚡ SQUEEZE GO</span>`;
       attributionLine = `<div class="text-[9px] font-bold text-[#00e676] truncate max-w-[140px] text-right ml-auto">SHORT SQUEEZE FUEL</div>`;
@@ -2946,7 +2970,7 @@ function renderMemeRadarTable(items) {
       attributionLine = `<div class="text-[9px] text-amber-500/80 truncate max-w-[140px] text-right ml-auto">ACCUMULATION</div>`;
     } else {
       actionBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#121216] text-gray-400 border border-[#2b2e38]">⚪ DORMANT</span>`;
-      attributionLine = `<div class="text-[9px] text-gray-500 truncate max-w-[140px] text-right ml-auto">${item.flow_divergence || 'NO CATALYST'}</div>`;
+      attributionLine = `<div class="text-[9px] text-gray-500 truncate max-w-[140px] text-right ml-auto">${safeDiv}</div>`;
     }
 
     // Price formatting
@@ -2955,12 +2979,12 @@ function renderMemeRadarTable(items) {
       : (px < 0.01 ? px.toFixed(6) : (px < 1.0 ? px.toFixed(4) : px.toFixed(2)));
 
     html += `
-    <tr class="hover:bg-[#131622] transition-colors cursor-pointer border-b border-[#161822] h-[52px]" onclick="selectScreenerCoin('${item.symbol}')">
+    <tr class="hover:bg-[#131622] transition-colors cursor-pointer border-b border-[#161822] h-[52px]" data-action="select" data-coin="${safeSym}">
       <!-- Col 1: # Asset & Price -->
       <td class="py-1.5 px-2.5 font-bold">
         <div class="flex items-center gap-1.5">
           <span class="text-gray-500 text-[10px]">#${item.rank}</span>
-          <span class="text-[#00e5ff] font-black text-xs hover:underline">${item.symbol}</span>
+          <span class="text-[#00e5ff] font-black text-xs hover:underline">${safeSym}</span>
         </div>
         <div class="text-[10px] text-gray-400 font-mono mt-0.5">$${pxStr}</div>
       </td>
@@ -3033,11 +3057,12 @@ function renderWatchlistChips(list) {
 
   let html = '';
   list.forEach(c => {
+    const safeCoin = escapeHtml(c);
     const isCurrent = c === currentCoin;
     const activeClass = isCurrent ? 'bg-[#00e5ff]/20 text-[#00e5ff] border-[#00e5ff]' : 'bg-[#121216] text-gray-300 border-[#353842] hover:border-gray-500';
     html += `<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-bold border transition ${activeClass}">
-      <span class="cursor-pointer" onclick="selectScreenerCoin('${c}')">${c}</span>
-      <button onclick="removeWatchlistCoin('${c}')" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${c}">×</button>
+      <span class="cursor-pointer" data-action="select" data-coin="${safeCoin}">${safeCoin}</span>
+      <button type="button" data-action="remove-watchlist" data-coin="${safeCoin}" class="text-gray-400 hover:text-[#ff1744] transition font-bold text-sm leading-none ml-1" title="Remove ${safeCoin}">×</button>
     </div>`;
   });
 
@@ -3263,15 +3288,21 @@ function renderQuietnessTable(items) {
     const targetSign = isCeiling ? '+' : '-';
     const targetColor = isCeiling ? 'text-[#ff5252]' : 'text-[#00e676]';
 
+    const safeSym = escapeHtml(item.symbol || '');
+    const safeGrade = escapeHtml(grade);
+    const safeRegime = escapeHtml(regimeLabel);
+    const safeVeto = escapeHtml(String(vetoReason || '').replace('_', ' '));
+    const safeTargetLabel = escapeHtml(targetLabel);
     const fadeStatus = item.fade_viable ? 'Viable' : 'UNVIABLE';
     const rowTooltip = `Score: ${score.toFixed(0)}/100 (${grade}) | QCR: ${qcr.toFixed(3)} | D: ${item.d_eatr_exp || item.d_eatr || 1.5} eATR (exp) / ${item.d_eatr_curr || 12} eATR (1m) [P_mag=${item.p_mag || 1.0}] | Breakout: Drag ${item.drag_bps || 13.2} / ${targetDistBps.toFixed(1)} bps (ρ=${Math.round((item.rho_breakout || 0.33) * 100)}%) | Fade SFP: ρ=${Math.round((item.rho_reversal || 0.78) * 100)}% (${fadeStatus}) | Gates: G_saf=${item.g_safety} F_fuel=${item.f_fuel} G_fric=${item.g_fric} S_core=${item.s_core}`;
-    html += `<tr class="${rowGlow} transition-colors cursor-pointer" onclick="selectScreenerCoin('${item.symbol}')"
-      title="${rowTooltip}"
-      data-symbol="${item.symbol}"
+    const safeTooltip = escapeHtml(rowTooltip);
+    html += `<tr class="${rowGlow} transition-colors cursor-pointer" data-action="select" data-coin="${safeSym}"
+      title="${safeTooltip}"
+      data-symbol="${safeSym}"
       data-price="${mid}"
       data-setup-score="${score.toFixed(1)}"
-      data-grade="${grade}"
-      data-status="${regimeLabel}"
+      data-grade="${safeGrade}"
+      data-status="${safeRegime}"
       data-qcr="${qcr.toFixed(3)}"
       data-t-coil="${tCoil}"
       data-fuel="${fuelScore}"
@@ -3281,7 +3312,7 @@ function renderQuietnessTable(items) {
       data-spread="${spreadBps.toFixed(2)}"
       data-vol="${item.vol_24h_usd || 0}">
       <td class="py-2 px-2 font-bold flex items-center gap-1.5">
-        <span class="text-white text-xs">${item.symbol}</span>
+        <span class="text-white text-xs">${safeSym}</span>
         <span class="text-[10px] text-gray-400">${formatPrice(mid)}</span>
       </td>
       <td class="py-2 px-2">
@@ -3290,9 +3321,9 @@ function renderQuietnessTable(items) {
           <div class="w-16 sm:w-24 bg-[#1e2029] h-2 rounded-full overflow-hidden">
             <div class="${barColor} h-full rounded-full transition-all" style="width: ${Math.min(100, Math.max(0, score))}%"></div>
           </div>
-          <span class="text-[10px] ${gradeColor} whitespace-nowrap">${grade}</span>
+          <span class="text-[10px] ${gradeColor} whitespace-nowrap">${safeGrade}</span>
         </div>
-        ${vetoReason ? `<div class="text-[9px] text-red-400/90 font-mono mt-0.5 ml-11">Veto: ${vetoReason.replace('_', ' ')}</div>` : (item.g_fric === 0.65 ? `<div class="text-[9px] text-amber-400/80 font-mono mt-0.5 ml-11">Haircut: 35% Fee Drag</div>` : '')}
+        ${vetoReason ? `<div class="text-[9px] text-red-400/90 font-mono mt-0.5 ml-11">Veto: ${safeVeto}</div>` : (item.g_fric === 0.65 ? `<div class="text-[9px] text-amber-400/80 font-mono mt-0.5 ml-11">Haircut: 35% Fee Drag</div>` : '')}
       </td>
       <td class="py-2 px-2">
         <div>${statusBadge}</div>
@@ -3311,7 +3342,7 @@ function renderQuietnessTable(items) {
         <div class="text-[9px] mt-0.5 flex items-center justify-end gap-1.5 font-mono">
           <span class="${item.fade_viable ? 'text-emerald-400 font-bold' : 'text-red-400/90'} text-[9px]">${item.fade_viable ? '⚡ Fade Viable' : '🚫 Fade Unviable'}</span>
           <span class="text-gray-500">•</span>
-          <span class="text-gray-400 truncate max-w-[110px]" title="${targetLabel}">${targetLabel}</span>
+          <span class="text-gray-400 truncate max-w-[110px]" title="${safeTargetLabel}">${safeTargetLabel}</span>
         </div>
       </td>
     </tr>`;
@@ -3328,6 +3359,32 @@ switchCoin = function(val) {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+  const bindCoinDelegation = (containerId) => {
+    const el = document.getElementById(containerId);
+    if (!el || el.dataset.boundDelegated) return;
+    el.dataset.boundDelegated = '1';
+    el.addEventListener('click', (ev) => {
+      const target = ev.target.closest('[data-action]');
+      if (!target || !el.contains(target)) return;
+      const action = target.getAttribute('data-action');
+      const coin = target.getAttribute('data-coin');
+      if (!coin) return;
+      if (action === 'select') {
+        selectScreenerCoin(coin);
+      } else if (action === 'remove-meme') {
+        ev.stopPropagation();
+        removeMemeCoin(coin);
+      } else if (action === 'remove-watchlist') {
+        ev.stopPropagation();
+        removeWatchlistCoin(coin);
+      }
+    });
+  };
+  bindCoinDelegation('memeWatchlistChipsContainer');
+  bindCoinDelegation('memeRadarTableBody');
+  bindCoinDelegation('watchlistChipsContainer');
+  bindCoinDelegation('quietnessTableBody');
+
   pollMagnetZones(currentCoin);
   pollWatchlist();
   pollMemeWatchlist();

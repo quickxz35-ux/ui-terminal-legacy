@@ -48,7 +48,22 @@ def fetch_htf_klines(symbol: str = "SOLUSDT", interval: str = "1h", limit: int =
         pass
 
     # 2. Bybit fallback
-    url_bybit = f"https://api.bybit.com/v5/market/kline?category=linear&symbol={clean_sym}&interval={interval.replace('h', '60').replace('m', '')}&limit={limit}"
+    bybit_iv_map = {
+        "1m": "1",
+        "3m": "3",
+        "5m": "5",
+        "15m": "15",
+        "30m": "30",
+        "1h": "60",
+        "2h": "120",
+        "4h": "240",
+        "6h": "360",
+        "12h": "720",
+        "1d": "D",
+        "1w": "W",
+    }
+    bybit_interval = bybit_iv_map.get(str(interval or "1h").lower().strip(), "60")
+    url_bybit = f"https://api.bybit.com/v5/market/kline?category=linear&symbol={clean_sym}&interval={bybit_interval}&limit={limit}"
     try:
         req = urllib.request.Request(url_bybit, headers=HEADERS)
         with urllib.request.urlopen(req, timeout=5) as resp:

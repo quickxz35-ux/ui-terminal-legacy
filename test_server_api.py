@@ -12,27 +12,57 @@ Verifies:
 import threading
 import time
 import urllib.request
+import urllib.error
 import json
 import sys
 import os
+import tempfile
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
-from web_server import HTTPServer, LiveTerminalHandler, PORT
+import web_server
+from web_server import HTTPServer, LiveTerminalHandler
+from engine import metrics_engine
 
 def run_tests():
-    server = HTTPServer(("127.0.0.1", PORT), LiveTerminalHandler)
+    tmpdir_obj = tempfile.TemporaryDirectory()
+    tmpdir = tmpdir_obj.name
+    orig_pos_path = web_server.POSITIONING_HISTORY_PATH
+    orig_wl_path = web_server.WATCHLIST_FILE
+    orig_mwl_path = web_server.MEME_WATCHLIST_FILE
+    orig_pos_buffers = {k: list(v) for k, v in web_server._POSITIONING_BUFFERS.items()}
+    orig_de_buffers = {k: list(v) for k, v in metrics_engine._COIN_DE_BUFFER.items()}
+
+    web_server.POSITIONING_HISTORY_PATH = os.path.join(tmpdir, "positioning_history.json")
+    web_server.WATCHLIST_FILE = os.path.join(tmpdir, "user_watchlist.json")
+    web_server.MEME_WATCHLIST_FILE = os.path.join(tmpdir, "user_meme_watchlist.json")
+    with open(web_server.WATCHLIST_FILE, "w", encoding="utf-8") as f:
+        json.dump(["BTC", "ETH", "SOL"], f)
+    with open(web_server.MEME_WATCHLIST_FILE, "w", encoding="utf-8") as f:
+        json.dump(["DOGE", "PEPE"], f)
+
+    server = HTTPServer(("127.0.0.1", 0), LiveTerminalHandler)
+    port = server.server_address[1]
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
-    print(f"[TEST] Web server started on port {PORT}")
-    time.sleep(1.0)
+    print(f"[TEST] Web server started on isolated ephemeral port {port}")
+    time.sleep(0.2)
 
     try:
+        # Test 0: GET /health reports memory_mb cleanly
+        print("\n--- TEST 0: GET /health ---")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=10) as resp:
+            health_data = json.loads(resp.read().decode("utf-8"))
+        assert resp.status == 200
+        assert health_data.get("status") == "ok"
+        assert float(health_data.get("memory_mb", 0.0)) > 0.0, f"Expected positive memory_mb, got {health_data}"
+        print(f"Health OK: memory_mb={health_data['memory_mb']}")
+
         # Test 1: GET /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m
         print("\n--- TEST 1: GET /api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m ---")
-        url_telem = f"http://127.0.0.1:{PORT}/api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m"
+        url_telem = f"http://127.0.0.1:{port}/api/telemetry?symbol=BTC&vol_tf=1m&ls_tf=5m"
         req = urllib.request.Request(url_telem)
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
@@ -94,7 +124,7 @@ def run_tests():
 
         # Test 2: Multi-Timeframe Parameter Switching & Decoupling
         print("\n--- TEST 2: GET /api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m&oi_tf=1h ---")
-        url_telem_mtf = f"http://127.0.0.1:{PORT}/api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m&oi_tf=1h"
+        url_telem_mtf = f"http://127.0.0.1:{port}/api/telemetry?symbol=BTC&vol_tf=5m&ls_tf=15m&oi_tf=1h"
         req_mtf = urllib.request.Request(url_telem_mtf)
         with urllib.request.urlopen(req_mtf, timeout=10) as resp:
             data_mtf = json.loads(resp.read().decode("utf-8"))
@@ -108,7 +138,7 @@ def run_tests():
 
         # Test 3: POST /api/chat - Intent: debate
         print("\n--- TEST 3: POST /api/chat (Intent: debate) ---")
-        url_chat = f"http://127.0.0.1:{PORT}/api/chat"
+        url_chat = f"http://127.0.0.1:{port}/api/chat"
         payload = json.dumps({"message": "Debate BTC setup with stop loss and liquidation defense", "symbol": "BTC"}).encode("utf-8")
         req_post = urllib.request.Request(url_chat, data=payload, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req_post, timeout=15) as resp:
@@ -116,6 +146,7 @@ def run_tests():
 
         assert chat_data.get("intent") == "debate"
         assert len(chat_data["dialogue"]) == 4, f"Expected 4 dialogue bubbles, got {len(chat_data['dialogue'])}"
+        assert all(b.get("text", "").strip() for b in chat_data["dialogue"]), f"Empty bubble detected: {chat_data['dialogue']}"
         reply = chat_data["reply"]
         assert "[🏛️ SMC KEY LEVELS]" in reply
         assert "[🧱 BOOKMAP MICROSTRUCTURE]" in reply
@@ -171,7 +202,7 @@ def run_tests():
 
         # Test 8: POST /api/trade_fill - Action: enter (LONG fill)
         print("\n--- TEST 8: POST /api/trade_fill (Action: enter) ---")
-        url_fill = f"http://127.0.0.1:{PORT}/api/trade_fill"
+        url_fill = f"http://127.0.0.1:{port}/api/trade_fill"
         fill_payload = json.dumps({
             "action": "enter",
             "side": "long",
@@ -196,7 +227,7 @@ def run_tests():
 
         # Test 9: GET /api/adverse_status
         print("\n--- TEST 9: GET /api/adverse_status ---")
-        url_adv_status = f"http://127.0.0.1:{PORT}/api/adverse_status?symbol=BTC"
+        url_adv_status = f"http://127.0.0.1:{port}/api/adverse_status?symbol=BTC"
         req_status = urllib.request.Request(url_adv_status)
         with urllib.request.urlopen(req_status, timeout=10) as resp:
             adv_status = json.loads(resp.read().decode("utf-8"))
@@ -232,14 +263,62 @@ def run_tests():
         print("Adverse tracker successfully reset to Standby.")
         print(">>> TEST 10 (POST /api/trade_fill Clear / Scratch) PASSED! <<<")
 
+        # Test 11: Watchlist GET rejects mutations (405) & POST sanitizes symbols
+        print("\n--- TEST 11: Watchlist POST-Only Mutations & XSS Sanitization ---")
+        for bad_get in (
+            f"http://127.0.0.1:{port}/api/watchlist?action=add&coin=XSS",
+            f"http://127.0.0.1:{port}/api/meme_watchlist?action=add&coin=XSS",
+        ):
+            try:
+                urllib.request.urlopen(bad_get, timeout=5)
+                raise AssertionError(f"Expected 405 on mutating GET {bad_get}")
+            except urllib.error.HTTPError as e:
+                code = e.code
+                e.close()
+                assert code == 405, f"Expected 405, got {code}"
+
+        req_bad_post = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/watchlist",
+            data=json.dumps({"action": "add", "coin": "<>'\"&/\\;"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(req_bad_post, timeout=5)
+            raise AssertionError("Expected 400 for symbol containing only unsafe characters")
+        except urllib.error.HTTPError as e:
+            code = e.code
+            e.close()
+            assert code == 400, f"Expected 400, got {code}"
+
+        req_good_post = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/meme_watchlist",
+            data=json.dumps({"action": "add", "coin": "WIF"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req_good_post, timeout=5) as resp:
+            mwl_resp = json.loads(resp.read().decode("utf-8"))
+        assert mwl_resp["watchlist"] == ["DOGE", "PEPE", "WIF"]
+        print(">>> TEST 11 (Watchlist POST-Only & XSS Sanitization) PASSED! <<<")
+
         print("\n==========================================================================")
-        print("🎉 ALL SERVER ENDPOINTS, MTF, 1-CLICK ADVERSE TRACKER TESTED CLEANLY!")
+        print("🎉 ALL SERVER ENDPOINTS, MTF, WATCHLIST SECURITY & ADVERSE TRACKER PASSED!")
         print("==========================================================================")
 
     finally:
         server.shutdown()
         server.server_close()
-        print("[TEST] Server stopped cleanly.")
+        web_server.POSITIONING_HISTORY_PATH = orig_pos_path
+        web_server.WATCHLIST_FILE = orig_wl_path
+        web_server.MEME_WATCHLIST_FILE = orig_mwl_path
+        from collections import deque
+        web_server._POSITIONING_BUFFERS.clear()
+        for k, v in orig_pos_buffers.items():
+            web_server._POSITIONING_BUFFERS[k] = deque(v, maxlen=864)
+        metrics_engine._COIN_DE_BUFFER.clear()
+        for k, v in orig_de_buffers.items():
+            metrics_engine._COIN_DE_BUFFER[k] = deque(v, maxlen=288)
+        tmpdir_obj.cleanup()
+        print("[TEST] Server stopped cleanly and isolated temp state discarded.")
 
 if __name__ == "__main__":
     run_tests()

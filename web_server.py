@@ -17,6 +17,7 @@ Features:
 """
 
 from __future__ import annotations
+import re
 import sys
 import os
 import json
@@ -137,24 +138,36 @@ try:
 except ImportError:
     generate_telemetry = None
 
+def _sanitize_symbol_token(symbol: Any) -> str:
+    """Strips unsafe HTML/XSS/shell delimiters and extracts clean uppercase [A-Z0-9] ticker token."""
+    s = str(symbol or "").upper().strip()
+    for ch in ("/", "-", "_", ":", " "):
+        s = s.replace(ch, "")
+    s = re.sub(r"[^A-Z0-9]", "", s)
+    if s.endswith("PERP") and len(s) > 4:
+        s = s[:-4]
+    if s.endswith("USDT") and len(s) > 4:
+        s = s[:-4]
+    elif s.endswith("USD") and len(s) > 3:
+        s = s[:-3]
+    return s[:20]
+
+
 def clean_symbol(symbol: str) -> tuple[str, str]:
     """Robust symbol resolution returning (coin, pair), e.g. ('BTC', 'BTCUSDT')."""
+    raw_clean = _sanitize_symbol_token(symbol)
     try:
         if engine_clean_symbol:
             c, p = engine_clean_symbol(symbol)
-            if c:
-                return c.upper(), p.upper()
+            c_clean = re.sub(r"[^A-Z0-9]", "", str(c or "").upper())
+            p_clean = re.sub(r"[^A-Z0-9]", "", str(p or "").upper())
+            if c_clean:
+                if not p_clean:
+                    p_clean = f"{c_clean}USDT"
+                return c_clean, p_clean
     except Exception:
         pass
-    s = str(symbol or "BTC").upper().strip().replace("/", "").replace("-", "").replace("PERP", "")
-    if s.endswith("USDT"):
-        coin = s[:-4]
-    elif s.endswith("USD"):
-        coin = s[:-3]
-    else:
-        coin = s
-    if not coin:
-        coin = "BTC"
+    coin = raw_clean or "BTC"
 
     multiplier_map = {
         "PEPE": ("1000PEPE", "1000PEPEUSDT"),
@@ -401,9 +414,9 @@ def get_watchlist() -> List[str]:
                 with open(WATCHLIST_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list):
-                        return [str(c).upper().strip() for c in data if str(c).strip()]
+                        return [_sanitize_symbol_token(c) for c in data if _sanitize_symbol_token(c)]
                     elif isinstance(data, dict) and "watchlist" in data and isinstance(data["watchlist"], list):
-                        return [str(c).upper().strip() for c in data["watchlist"] if str(c).strip()]
+                        return [_sanitize_symbol_token(c) for c in data["watchlist"] if _sanitize_symbol_token(c)]
             except Exception:
                 pass
         return list(DEFAULT_WATCHLIST)
@@ -413,7 +426,10 @@ def save_watchlist(wl: List[str]):
         try:
             cleaned = []
             for c in wl:
-                sym = clean_symbol(c)[0].upper() if clean_symbol else str(c).upper().strip()
+                tok = _sanitize_symbol_token(c)
+                if not tok:
+                    continue
+                sym = clean_symbol(tok)[0].upper() if clean_symbol else tok
                 if sym and sym not in cleaned:
                     cleaned.append(sym)
             with open(WATCHLIST_FILE, "w", encoding="utf-8") as f:
@@ -423,7 +439,10 @@ def save_watchlist(wl: List[str]):
     invalidate_quietness_cache()
 
 def add_to_watchlist(coin: str) -> List[str]:
-    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    tok = _sanitize_symbol_token(coin)
+    if not tok:
+        return get_watchlist()
+    c = clean_symbol(tok)[0].upper() if clean_symbol else tok
     wl = get_watchlist()
     if c and c not in wl:
         wl.append(c)
@@ -432,7 +451,10 @@ def add_to_watchlist(coin: str) -> List[str]:
     return wl
 
 def remove_from_watchlist(coin: str) -> List[str]:
-    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    tok = _sanitize_symbol_token(coin)
+    if not tok:
+        return get_watchlist()
+    c = clean_symbol(tok)[0].upper() if clean_symbol else tok
     wl = get_watchlist()
     if c in wl:
         wl.remove(c)
@@ -468,11 +490,11 @@ def get_meme_watchlist() -> List[str]:
                 with open(MEME_WATCHLIST_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list):
-                        res = [str(c).upper().strip() for c in data if str(c).strip()]
+                        res = [_sanitize_symbol_token(c) for c in data if _sanitize_symbol_token(c)]
                         if res:
                             return res
                     elif isinstance(data, dict) and "watchlist" in data and isinstance(data["watchlist"], list):
-                        res = [str(c).upper().strip() for c in data["watchlist"] if str(c).strip()]
+                        res = [_sanitize_symbol_token(c) for c in data["watchlist"] if _sanitize_symbol_token(c)]
                         if res:
                             return res
             except Exception:
@@ -484,7 +506,10 @@ def save_meme_watchlist(wl: List[str]):
         try:
             cleaned = []
             for c in wl:
-                sym = clean_symbol(c)[0].upper() if clean_symbol else str(c).upper().strip()
+                tok = _sanitize_symbol_token(c)
+                if not tok:
+                    continue
+                sym = clean_symbol(tok)[0].upper() if clean_symbol else tok
                 if sym and sym not in cleaned:
                     cleaned.append(sym)
             with open(MEME_WATCHLIST_FILE, "w", encoding="utf-8") as f:
@@ -494,7 +519,10 @@ def save_meme_watchlist(wl: List[str]):
     invalidate_meme_radar_cache()
 
 def add_to_meme_watchlist(coin: str) -> List[str]:
-    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    tok = _sanitize_symbol_token(coin)
+    if not tok:
+        return get_meme_watchlist()
+    c = clean_symbol(tok)[0].upper() if clean_symbol else tok
     wl = get_meme_watchlist()
     if c and c not in wl:
         wl.append(c)
@@ -503,7 +531,10 @@ def add_to_meme_watchlist(coin: str) -> List[str]:
     return wl
 
 def remove_from_meme_watchlist(coin: str) -> List[str]:
-    c = clean_symbol(coin)[0].upper() if clean_symbol else str(coin).upper().strip()
+    tok = _sanitize_symbol_token(coin)
+    if not tok:
+        return get_meme_watchlist()
+    c = clean_symbol(tok)[0].upper() if clean_symbol else tok
     wl = get_meme_watchlist()
     if c in wl:
         wl.remove(c)
@@ -1379,8 +1410,8 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
     g_dir = max(0.0, min(1.0, (0.0002 - fr) / 0.0003))
 
     # Component D: Directional OI Velocity V_accel in [0.10, 1.0]
-    delta_oi_1h_pct = 0.0
-    z_oi = max(-1.0, min(2.0, delta_oi_1h_pct / 5.0))
+    delta_oi_1h_pct = get_meme_delta_oi_1h(query_c)
+    z_oi = max(-1.0, min(2.0, (delta_oi_1h_pct if delta_oi_1h_pct is not None else 0.0) / 5.0))
     v_accel = max(0.10, min(1.0, 0.50 + 0.50 * z_oi * g_dir))
 
     # Component E: Volume-Normalized Ask Thinness T_thin in [0.20, 1.0] (Hermes 2C Verified)
@@ -1464,6 +1495,7 @@ def compute_single_meme(coin: str) -> Dict[str, Any]:
         "p_pressure": round(p_pressure, 4),
         "s_short": round(s_short, 4),
         "base_fuel": round(base_fuel, 2),
+        "delta_oi_1h_pct": round(delta_oi_1h_pct, 2) if delta_oi_1h_pct is not None else None,
         "v_accel": round(v_accel, 4),
         "t_thin": round(t_thin, 4),
         "ask_depth_usd": round(ask_depth_usd, 2),
@@ -1629,8 +1661,8 @@ def fetch_live_l1_spread(coin: str, query_c: str, mid: float) -> Tuple[float, fl
     fallback_sp = 0.8 if coin == "BTC" else (1.5 if coin == "ETH" else 2.2)
     return 0.0, 0.0, fallback_sp
 
-def get_screener_delta_oi_1h(query_c: str) -> float:
-    """Cached multi-timeframe 1h Open Interest delta % with 45s TTL."""
+def get_meme_delta_oi_1h(query_c: str) -> Optional[float]:
+    """Cached multi-timeframe 1h Open Interest delta % with 45s TTL; returns None when unavailable."""
     now = time.time()
     with SCREENER_OI_LOCK:
         if query_c in SCREENER_OI_CACHE:
@@ -1638,12 +1670,18 @@ def get_screener_delta_oi_1h(query_c: str) -> float:
             if now - ts < 45.0:
                 return val
 
-    delta_oi = 0.0
+    delta_oi: Optional[float] = None
     try:
         if fetch_multi_timeframe_open_interest:
             oi_res = fetch_multi_timeframe_open_interest(query_c)
-            if isinstance(oi_res, dict) and "1h" in oi_res:
-                delta_oi = float(oi_res["1h"].get("oi_delta_pct", 0.0))
+            if isinstance(oi_res, dict) and isinstance(oi_res.get("1h"), dict):
+                oi_1h = oi_res["1h"]
+                current_oi = float(oi_1h.get("current_oi", 0.0) or 0.0)
+                is_unavail = (oi_1h.get("available") is False) or (
+                    oi_1h.get("status") == "INSUFFICIENT" and current_oi <= 0.0
+                )
+                if not is_unavail or oi_1h.get("available") is True or current_oi > 0.0:
+                    delta_oi = float(oi_1h.get("oi_delta_pct", 0.0))
     except Exception:
         pass
 
@@ -1651,10 +1689,13 @@ def get_screener_delta_oi_1h(query_c: str) -> float:
         SCREENER_OI_CACHE[query_c] = (now, delta_oi)
     return delta_oi
 
+def get_screener_delta_oi_1h(query_c: str) -> float:
+    """Cached multi-timeframe 1h Open Interest delta % with 45s TTL (numeric fallback 0.0)."""
+    val = get_meme_delta_oi_1h(query_c)
+    return float(val) if val is not None else 0.0
+
 def process_screener_coin(coin: str) -> Dict[str, Any]:
-    query_c = coin
-    if coin in ["PEPE", "SHIB", "BONK", "FLOKI"]:
-        query_c = "1000" + coin
+    query_c, _ = resolve_binance_symbol_and_multiplier(coin)
 
     ticker = fetch_binance_24h_ticker(query_c) if fetch_binance_24h_ticker else {}
     last_price = float(ticker.get("last_price", 0.0))
@@ -2864,11 +2905,24 @@ def calculate_market_mode(
     )
 
 def round_px(val: float, mid_val: float) -> float:
-    if mid_val >= 1000.0: return round(val, 2)
-    if mid_val >= 1.0: return round(val, 4)
-    if mid_val >= 0.01: return round(val, 5)
-    if mid_val >= 0.0001: return round(val, 7)
-    return round(val, 8)
+    m = abs(float(mid_val or val or 0.0))
+    if m >= 1000.0: return round(float(val), 2)
+    if m >= 1.0: return round(float(val), 4)
+    if m >= 0.01: return round(float(val), 5)
+    if m >= 0.0001: return round(float(val), 7)
+    if m >= 1e-6: return round(float(val), 9)
+    return round(float(val), 10)
+
+
+def _fmt_px(val: float, mid_val: float = 0.0) -> str:
+    v = float(val or 0.0)
+    m = abs(float(mid_val or v or 0.0))
+    if m >= 1000.0: return f"{v:,.2f}"
+    if m >= 1.0: return f"{v:,.4f}"
+    if m >= 0.01: return f"{v:.5f}"
+    if m >= 0.0001: return f"{v:.7f}"
+    if m > 0.0: return f"{v:.9f}"
+    return "0.00"
 
 def compute_distance_radar_matrix(mid: float, htf_levels: dict, smc: dict, liq_m: dict, base_notional: float, atr_pct: float = 0.0) -> tuple[dict, list]:
     """
@@ -3067,23 +3121,38 @@ def compute_dynamic_tactical_gameplan(
     near_liq = nearest.get("is_near") and ("Liq" in nearest_name or "Cascade" in nearest_name)
     near_struct = bool(nearest.get("is_near"))
 
+    # Execution Triggers: Volatility-anchored stops clearing normal orderbook queue noise (computed before playbook text)
+    tick_sz = 0.5 if mid > 10000 else (0.01 if mid > 50 else (0.001 if mid >= 1.0 else (0.0001 if mid >= 0.01 else max(mid * 0.0001, 1e-10))))
+    stop_dist = max(mid * 0.0008, tick_sz * 5)
+    front_run_dist = max(mid * 0.0002, tick_sz * 2)
+    entry_long = round_px(bid_p + front_run_dist, mid) if bid_p > 0 else round_px(mid * 0.998, mid)
+    hard_stop = round_px(bid_p - stop_dist, mid) if bid_p > 0 else round_px(mid * 0.995, mid)
+    entry_short = round_px(ask_p - front_run_dist, mid) if ask_p > 0 else round_px(mid * 1.002, mid)
+    short_stop = round_px(ask_p + stop_dist, mid) if ask_p > 0 else round_px(mid * 1.005, mid)
+
     # Dynamic Playbook selection & Status Headline
     direction = "STAND_ASIDE"
-    is_short = verdict in ["SHORT_GO", "BEARISH_SETUP"] or (verdict == "GO" and any(k in scalp_decision.get("signal_tag", "") for k in ["BEARISH", "SHORT"]))
+    is_short = verdict in ["SHORT_GO", "BEARISH_SETUP"] or (
+        verdict == "GO"
+        and (
+            any(k in str(dec.get("signal_tag", "")).upper() for k in ["BEARISH", "SHORT"])
+            or "SHORT" in str(dec.get("setup_type", "")).upper()
+        )
+    )
     if is_short:
         direction = "SHORT"
         playbook = "FRONT_RUN_OVERHEAD_ASK_WALL"
-        status_headline = f"[🔴 GO / SHORT ENTRY] FRONT-RUNNING OVERHEAD ASK WALL AT ${ask_p:,.2f} — SELLER PRESSURE CONFIRMED"
-        action = f"EXECUTE LIMIT SHORT FRONT-RUNNING ${ask_p:,.2f} ASK WALL"
-        summary = f"Council execution passport cleared for SHORT. Sellers defending overhead resistance (${ask_p:,.2f}) with aggressive tape distribution ({sell_pct:.0f}% sell flow). Limit short sits ahead of wall with stop above."
-        execution_mandate = f"Execute limit short front-running overhead ask wall at ${ask_p:,.2f}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
+        status_headline = f"[🔴 GO / SHORT ENTRY] FRONT-RUNNING OVERHEAD ASK WALL AT ${_fmt_px(ask_p, mid)} — SELLER PRESSURE CONFIRMED"
+        action = f"EXECUTE LIMIT SHORT FRONT-RUNNING ${_fmt_px(ask_p, mid)} ASK WALL"
+        summary = f"Council execution passport cleared for SHORT. Sellers defending overhead resistance (${_fmt_px(ask_p, mid)}) with aggressive tape distribution ({sell_pct:.0f}% sell flow). Limit short sits ahead of wall with stop above."
+        execution_mandate = f"Execute limit short front-running overhead ask wall at ${_fmt_px(ask_p, mid)}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
     elif verdict in ["GO", "BULLISH_SETUP", "LONG_GO"]:
         direction = "LONG"
         playbook = "FRONT_RUN_DEFENDING_BID_WALL"
-        status_headline = f"[🟢 GO / LONG ENTRY] FRONT-RUNNING DEFENDING BID WALL AT ${bid_p:,.2f} — BUYER ABSORPTION CONFIRMED"
-        action = f"EXECUTE LIMIT LONG FRONT-RUNNING ${bid_p:,.2f} BID WALL"
-        summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${bid_p:,.2f} with hard stop behind it."
-        execution_mandate = f"Execute limit long front-running defending bid wall at ${bid_p:,.2f}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
+        status_headline = f"[🟢 GO / LONG ENTRY] FRONT-RUNNING DEFENDING BID WALL AT ${_fmt_px(bid_p, mid)} — BUYER ABSORPTION CONFIRMED"
+        action = f"EXECUTE LIMIT LONG FRONT-RUNNING ${_fmt_px(bid_p, mid)} BID WALL"
+        summary = f"Council execution passport cleared. Orderbook displays strong buyer absorption ({skew:.1f}x skew). Limit entry front-runs defending bid wall at ${_fmt_px(bid_p, mid)} with hard stop behind it."
+        execution_mandate = f"Execute limit long front-running defending bid wall at ${_fmt_px(bid_p, mid)}. Hard invalidation stop sitting behind wall. Strict 45s scratch rule post-fill."
     elif near_liq:
         # Dual-Mode Liquidation Gate: Distinguish active cascade from SFP absorption bottom
         cvd_lbl = vol_press.get("cvd_label", "")
@@ -3093,98 +3162,89 @@ def compute_dynamic_tactical_gameplan(
         if is_exhausted:
             direction = "LONG"
             playbook = "SFP_LIQUIDATION_EXHAUSTION_ENTRY"
-            status_headline = f"[🟢 GO / SFP ENTRY] LIQUIDATION EXHAUSTION CONFIRMED AT ${nearest_price:,.2f} — BUYER ABSORPTION DETECTED"
-            action = f"EXECUTE SFP LONG — RETAIL CASCADE DRIED UP AT ${nearest_price:,.2f}"
-            summary = f"Forced liquidation sweep into {nearest_name} (${nearest_price:,.2f}) has exhausted. Resting bid wall is absorbing flow ({skew:.1f}x skew) with CVD deceleration. High-probability SFP mean-reversion active."
-            execution_mandate = f"Enter limit long on liquidation exhaustion at ${bid_p:,.2f}. Stop {stop_dist:.2f} behind absorption floor. Strict 45s scratch rule post-fill."
+            status_headline = f"[🟢 GO / SFP ENTRY] LIQUIDATION EXHAUSTION CONFIRMED AT ${_fmt_px(nearest_price, mid)} — BUYER ABSORPTION DETECTED"
+            action = f"EXECUTE SFP LONG — RETAIL CASCADE DRIED UP AT ${_fmt_px(nearest_price, mid)}"
+            summary = f"Forced liquidation sweep into {nearest_name} (${_fmt_px(nearest_price, mid)}) has exhausted. Resting bid wall is absorbing flow ({skew:.1f}x skew) with CVD deceleration. High-probability SFP mean-reversion active."
+            execution_mandate = f"Enter limit long on liquidation exhaustion at ${_fmt_px(bid_p, mid)}. Stop ${_fmt_px(stop_dist, mid)} behind absorption floor. Strict 45s scratch rule post-fill."
         else:
             direction = "STAND_ASIDE"
             playbook = "LIQUIDATION_CASCADE_DEFENSE"
-            status_headline = f"[🚨 STAND ASIDE / HAZARD] LIQUIDATION CASCADE ACCELERATING NEAR {nearest_name.upper()} (${nearest_price:,.2f})"
+            status_headline = f"[🚨 STAND ASIDE / HAZARD] LIQUIDATION CASCADE ACCELERATING NEAR {nearest_name.upper()} (${_fmt_px(nearest_price, mid)})"
             action = "STAND ASIDE — AVOID RETAIL STOP CASCADE VORTEX"
-            summary = f"Price is within {abs(nearest_dist):.2f}% of {nearest_name} (${nearest_price:,.2f}). Retail forced selling is expanding without absorption. Stand aside until liquidation decay confirms."
+            summary = f"Price is within {abs(nearest_dist):.2f}% of {nearest_name} (${_fmt_px(nearest_price, mid)}). Retail forced selling is expanding without absorption. Stand aside until liquidation decay confirms."
             execution_mandate = f"Stand aside. Do not catch falling knife. High probability of violent slippage. Re-evaluate only after post-liquidation absorption wick."
     elif near_struct:
         direction = "STAND_ASIDE"
         playbook = "AWAIT_KEY_LEVEL_SFP_SWEEP"
-        status_headline = f"[⚠️ CAUTION / PROXIMITY] STRUCTURAL BENCHMARK APPROACH: {nearest_name.upper()} (${nearest_price:,.2f}) AT {nearest_dist:+.2f}%"
+        status_headline = f"[⚠️ CAUTION / PROXIMITY] STRUCTURAL BENCHMARK APPROACH: {nearest_name.upper()} (${_fmt_px(nearest_price, mid)}) AT {nearest_dist:+.2f}%"
         action = f"MONITOR {nearest_name.upper()} FOR SFP WICK REVERSAL"
-        summary = f"High proximity trigger active: {nearest_name} is only {nearest_dist:+.2f}% away (${nearest_price:,.2f}). Watch for a liquidity grab sweep followed by absorption delta confirmation."
-        execution_mandate = f"Await confirmed liquidity sweep of {nearest_name} (${nearest_price:,.2f}). Enter only upon high-volume reclaim wick. Mandatory 45s scratch rule if tape momentum stalls."
+        summary = f"High proximity trigger active: {nearest_name} is only {nearest_dist:+.2f}% away (${_fmt_px(nearest_price, mid)}). Watch for a liquidity grab sweep followed by absorption delta confirmation."
+        execution_mandate = f"Await confirmed liquidity sweep of {nearest_name} (${_fmt_px(nearest_price, mid)}). Enter only upon high-volume reclaim wick. Mandatory 45s scratch rule if tape momentum stalls."
     elif has_wall_hazard:
         direction = "STAND_ASIDE"
         playbook = "OVERHEAD_WALL_REJECTION_DEFENSE"
-        status_headline = f"[🚨 STAND ASIDE / HAZARD] OVERHEAD RESISTANCE CAPPING AT ${ask_p:,.2f} ({ask_s:.1f} {coin_clean})"
+        status_headline = f"[🚨 STAND ASIDE / HAZARD] OVERHEAD RESISTANCE CAPPING AT ${_fmt_px(ask_p, mid)} ({ask_s:.1f} {coin_clean})"
         action = "DEFEND AGAINST ASK WALL REJECTION"
-        summary = f"Heavy resting ask wall at ${ask_p:,.2f} ({ask_s:.1f} {coin_clean}) capping upside while sellers dominate tape volume ({sell_pct:.0f}% sell flow). No longs permitted into resistance."
-        execution_mandate = f"No long entries permitted into overhead resistance. Defend against ask wall rejection at ${ask_p:,.2f}. Scratch any existing longs immediately."
+        summary = f"Heavy resting ask wall at ${_fmt_px(ask_p, mid)} ({ask_s:.1f} {coin_clean}) capping upside while sellers dominate tape volume ({sell_pct:.0f}% sell flow). No longs permitted into resistance."
+        execution_mandate = f"No long entries permitted into overhead resistance. Defend against ask wall rejection at ${_fmt_px(ask_p, mid)}. Scratch any existing longs immediately."
     else:
         direction = "STAND_ASIDE"
         playbook = "EQUILIBRIUM_PATIENCE_PROTOCOL"
         status_headline = f"[⚠️ CAUTION / MONITORING] ORDERBOOK INTEGRITY MONITORING — AWAITING STRUCTURAL EDGE ON {coin_clean}"
         action = "STAND ASIDE — AWAIT STRUCTURAL EDGE"
         summary = f"Orderbook depth and volume delta remain in balanced equilibrium. No high-conviction microstructural imbalance detected. Capital preservation protocol strictly enforced."
-        execution_mandate = f"Stand aside — await structural absorption confirmation. Stop must clear nearest defending zone (${(bid_p if bid_p > 0 else mid * 0.995):,.2f}). Strict 45s scratch rule post-fill."
+        execution_mandate = f"Stand aside — await structural absorption confirmation. Stop must clear nearest defending zone (${_fmt_px(bid_p if bid_p > 0 else mid * 0.995, mid)}). Strict 45s scratch rule post-fill."
 
     # Tape detail string
-    orderbook_tape_detail = f"Mid ${mid:,.2f} | OFI Skew {skew:.2f}x | Bid Wall ${bid_p:,.2f} ({bid_s:.1f} {coin_clean}) vs Ask Wall ${ask_p:,.2f} ({ask_s:.1f} {coin_clean}) | {vol_tf} Tape: {buy_pct:.0f}% Buy / {sell_pct:.0f}% Sell | Whales {whales_pct:.0f}%L vs Retail {retail_pct:.0f}%L"
+    orderbook_tape_detail = f"Mid ${_fmt_px(mid, mid)} | OFI Skew {skew:.2f}x | Bid Wall ${_fmt_px(bid_p, mid)} ({bid_s:.1f} {coin_clean}) vs Ask Wall ${_fmt_px(ask_p, mid)} ({ask_s:.1f} {coin_clean}) | {vol_tf} Tape: {buy_pct:.0f}% Buy / {sell_pct:.0f}% Sell | Whales {whales_pct:.0f}%L vs Retail {retail_pct:.0f}%L"
 
     # Nearest target string
-    nearest_proximity_target = f"{nearest_name} (${nearest_price:,.2f}) at {nearest_dist:+.2f}% [{nearest_badge}]"
+    nearest_proximity_target = f"{nearest_name} (${_fmt_px(nearest_price, mid)}) at {nearest_dist:+.2f}% [{nearest_badge}]"
 
     # Wall analysis details
-    wall_hazard = f"Resting Ask Wall: ${ask_p:,.2f} ({ask_s:.1f} {coin_clean}) | Defending Bid Wall: ${bid_p:,.2f} ({bid_s:.1f} {coin_clean})."
+    wall_hazard = f"Resting Ask Wall: ${_fmt_px(ask_p, mid)} ({ask_s:.1f} {coin_clean}) | Defending Bid Wall: ${_fmt_px(bid_p, mid)} ({bid_s:.1f} {coin_clean})."
     if has_wall_hazard:
         wall_hazard += f" ⚠️ HAZARD: Spot/Perp microprice compression into overhead ask wall."
     elif bid_p > 0 and abs((mid - bid_p) / mid * 100) < 0.28:
-        wall_hazard += f" 🛡️ ACTIVE DEFENSE: Bid wall holding floor at ${bid_p:,.2f}."
+        wall_hazard += f" 🛡️ ACTIVE DEFENSE: Bid wall holding floor at ${_fmt_px(bid_p, mid)}."
 
-    proximity_trigger = f"Closest Level: {nearest_name} at ${nearest_price:,.2f} ({nearest_dist:+.2f}%) — {nearest_badge}."
+    proximity_trigger = f"Closest Level: {nearest_name} at ${_fmt_px(nearest_price, mid)} ({nearest_dist:+.2f}%) — {nearest_badge}."
 
     # Liquidation buffer
     long_liq_p = float(liq_data.get("long_liq", mid * 0.98))
     short_liq_p = float(liq_data.get("short_liq", mid * 1.02))
     long_dist = round(((mid - long_liq_p) / mid) * 100, 2)
     short_dist = round(((short_liq_p - mid) / mid) * 100, 2)
-    liq_buffer = f"Downside Long Liq: ${long_liq_p:,.2f} (-{long_dist:.2f}%) | Upside Short Squeeze: ${short_liq_p:,.2f} (+{short_dist:.2f}%). Stops must clear the liquidation cascade threshold."
+    liq_buffer = f"Downside Long Liq: ${_fmt_px(long_liq_p, mid)} (-{long_dist:.2f}%) | Upside Short Squeeze: ${_fmt_px(short_liq_p, mid)} (+{short_dist:.2f}%). Stops must clear the liquidation cascade threshold."
 
     invalidation = f"Mandatory 45s scratch rule: Exit immediately if defending bid wall pulls >40% volume or if {vol_tf} volume delta flips negative."
-
-    # Execution Triggers: Volatility-anchored stops clearing normal orderbook queue noise
-    tick_sz = 0.5 if mid > 10000 else (0.01 if mid > 50 else 0.001)
-    stop_dist = max(mid * 0.0008, tick_sz * 5)
-    front_run_dist = max(mid * 0.0002, tick_sz * 2)
-    entry_long = round_px(bid_p + front_run_dist, mid) if bid_p > 0 else round_px(mid * 0.998, mid)
-    hard_stop = round_px(bid_p - stop_dist, mid) if bid_p > 0 else round_px(mid * 0.995, mid)
-    entry_short = round_px(ask_p - front_run_dist, mid) if ask_p > 0 else round_px(mid * 1.002, mid)
-    short_stop = round_px(ask_p + stop_dist, mid) if ask_p > 0 else round_px(mid * 1.005, mid)
 
     if direction == "LONG":
         active_entry = entry_long
         active_stop = hard_stop
         if nearest_price > mid * 1.0005:
-            active_target_px = round(nearest_price, 2)
+            active_target_px = round_px(nearest_price, mid)
             active_target_name = nearest_name
             active_target_dist = nearest_dist
         else:
-            active_target_px = round(ask_p if ask_p > mid else mid * 1.008, 2)
+            active_target_px = round_px(ask_p if ask_p > mid else mid * 1.008, mid)
             active_target_name = "Overhead Ask Wall / Resistance"
             active_target_dist = round(((active_target_px - mid) / mid) * 100, 2)
     elif direction == "SHORT":
         active_entry = entry_short
         active_stop = short_stop
         if nearest_price < mid * 0.9995:
-            active_target_px = round(nearest_price, 2)
+            active_target_px = round_px(nearest_price, mid)
             active_target_name = nearest_name
             active_target_dist = nearest_dist
         else:
-            active_target_px = round(bid_p if bid_p < mid else mid * 0.992, 2)
+            active_target_px = round_px(bid_p if bid_p < mid else mid * 0.992, mid)
             active_target_name = "Defending Bid Floor / Support"
             active_target_dist = round(((active_target_px - mid) / mid) * 100, 2)
     else:
         active_entry = 0.0
         active_stop = 0.0
-        active_target_px = round(nearest_price, 2) if nearest_price > 0 else round(mid, 2)
+        active_target_px = round_px(nearest_price, mid) if nearest_price > 0 else round_px(mid, mid)
         active_target_name = nearest_name
         active_target_dist = nearest_dist
 
@@ -3220,7 +3280,7 @@ def compute_dynamic_tactical_gameplan(
         "target_price": active_target_px,
         "target_dist_pct": active_target_dist,
         "scratch_rule": "Mandatory 45s scratch rule if tape stalls post-fill",
-        "invalidation_rule": f"Invalidate if defending bid (${bid_p:,.2f}) pulls >40%"
+        "invalidation_rule": f"Invalidate if defending bid (${_fmt_px(bid_p, mid)}) pulls >40%"
     }
 
     # Strict fallback guarantee for string keys
@@ -4562,7 +4622,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
         """Skip reverse DNS lookup for instant responsiveness on local and cloud container networks."""
         return self.client_address[0]
 
-    def send_json_response(self, status_code: int, data: Any):
+    def send_json_response(self, status_code: int, data: Any, extra_headers: Optional[Dict[str, str]] = None):
         try:
             body = json.dumps(data).encode("utf-8")
             self.send_response(status_code)
@@ -4571,6 +4631,9 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(str(hk), str(hv))
             self.send_header("Connection", "close")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -4617,21 +4680,30 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 intent = "debate"
 
             try:
-                from scripts.war_room_debate import run_war_room_debate
-            except ImportError:
                 from war_room_debate import run_war_room_debate
+            except ImportError:
+                from scripts.war_room_debate import run_war_room_debate
 
             debate_res = run_war_room_debate(sym)
-            smc_lines = debate_res.get("smc_analyst", [])
-            tape_lines = debate_res.get("tape_specialist", [])
-            deriv_lines = debate_res.get("deriv_monitor", [])
-            ro = debate_res.get("risk_officer", {})
-            verdict = ro.get("verdict", "CAUTION")
+            debate_inner = debate_res.get("debate") if isinstance(debate_res.get("debate"), dict) else debate_res
+            ro = debate_inner.get("risk_officer") or debate_res.get("risk_officer") or {}
+            smc_lines = debate_inner.get("smc_analyst") or debate_res.get("smc_analyst") or []
+            tape_lines = debate_inner.get("tape_specialist") or debate_res.get("tape_specialist") or []
+            deriv_lines = debate_inner.get("deriv_monitor") or debate_res.get("deriv_monitor") or []
+            verdict = str(ro.get("verdict") or debate_res.get("verdict") or debate_res.get("decision") or "CAUTION").upper()
+
+            risk_notes = []
+            if ro.get("risk_veto_reason"):
+                risk_notes.append(str(ro.get("risk_veto_reason")))
+            for h in (ro.get("hazards_or_catalysts") or []):
+                s_h = str(h)
+                if s_h and s_h not in risk_notes:
+                    risk_notes.append(s_h)
 
             smc_bubble = {"agent": "smc", "role": "🏛️ SMC Analyst", "text": " | ".join(smc_lines[:2])}
             bm_bubble = {"agent": "bookmap", "role": "🧱 Bookmap Specialist", "text": " | ".join(tape_lines[:2])}
             deriv_bubble = {"agent": "deriv", "role": "🌐 Derivatives Quant", "text": " | ".join(deriv_lines[:2])}
-            risk_bubble = {"agent": "risk", "role": "🛡️ Chief Risk Officer", "text": f"Verdict: {verdict}. " + " | ".join(ro.get("hazards_or_catalysts", [])[:2])}
+            risk_bubble = {"agent": "risk", "role": "🛡️ Chief Risk Officer", "text": f"Verdict: {verdict}. " + " | ".join(risk_notes[:2])}
 
             if intent == "check_walls":
                 dialogue = [bm_bubble, smc_bubble, deriv_bubble, risk_bubble]
@@ -4642,7 +4714,16 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             else:
                 dialogue = [smc_bubble, bm_bubble, deriv_bubble, risk_bubble]
 
-            passport_str = "INSTITUTIONAL EXECUTION PASSPORT GRANTED" if ("GO" in verdict or ro.get("entry_plan")) else "RISK VETO ACTIVE: NO-GO"
+            is_approved = (verdict in ("GO", "LONG_GO", "SHORT_GO")) and not ro.get("risk_veto_active", False)
+            passport_str = (
+                "INSTITUTIONAL EXECUTION PASSPORT GRANTED"
+                if is_approved
+                else (
+                    f"RISK VETO ACTIVE: {verdict}"
+                    if verdict in ("NO-GO", "NO_GO")
+                    else f"RISK VETO ACTIVE ({verdict}): AWAITING CONFIRMATION"
+                )
+            )
             reply_text = f"[🏛️ SMC KEY LEVELS]\n{smc_bubble['text']}\n\n[🧱 BOOKMAP MICROSTRUCTURE]\n{bm_bubble['text']}\n\n[🌐 DERIVATIVES & LIQ POOLS]\n{deriv_bubble['text']}\n\n[🛡️ RISK OFFICER]\n{risk_bubble['text']}\n\n{passport_str}"
 
             self.send_json_response(200, {
@@ -4651,6 +4732,7 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 "verdict": verdict,
                 "dialogue": dialogue,
                 "reply": reply_text,
+                "entry_plan": ro.get("entry_plan") or debate_res.get("entry_plan") or {},
                 "raw_debate": debate_res
             })
 
@@ -4773,16 +4855,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 data = json.loads(post_body)
             except Exception:
                 data = {}
-            query = urllib.parse.parse_qs(parsed.query)
-            action = str(data.get("action") or query.get("action", [None])[0] or "").lower()
-            coin = str(data.get("coin") or query.get("coin", [None])[0] or "").strip()
+            action = str(data.get("action") or "").lower().strip()
+            coin = str(data.get("coin") or "").strip()
             if "watchlist" in data and isinstance(data["watchlist"], list):
                 save_watchlist(data["watchlist"])
                 wl = get_watchlist()
-            elif action == "add" and coin:
-                wl = add_to_watchlist(coin)
-            elif action == "remove" and coin:
-                wl = remove_from_watchlist(coin)
+            elif action in ("add", "remove"):
+                tok = _sanitize_symbol_token(coin)
+                if not tok:
+                    self.send_json_response(400, {"status": "error", "message": "Invalid symbol"})
+                    return
+                wl = add_to_watchlist(tok) if action == "add" else remove_from_watchlist(tok)
             elif action == "clear":
                 save_watchlist([])
                 wl = []
@@ -4801,17 +4884,18 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
                 data = json.loads(post_body)
             except Exception:
                 data = {}
-            query = urllib.parse.parse_qs(parsed.query)
-            action = str(data.get("action") or query.get("action", [None])[0] or "").lower()
-            coin = str(data.get("coin") or query.get("coin", [None])[0] or "").strip()
-            size = data.get("size") or data.get("preset") or query.get("size", [None])[0] or query.get("preset", [None])[0]
+            action = str(data.get("action") or "").lower().strip()
+            coin = str(data.get("coin") or "").strip()
+            size = data.get("size") or data.get("preset")
             if "watchlist" in data and isinstance(data["watchlist"], list):
                 save_meme_watchlist(data["watchlist"])
                 wl = get_meme_watchlist()
-            elif action == "add" and coin:
-                wl = add_to_meme_watchlist(coin)
-            elif action == "remove" and coin:
-                wl = remove_from_meme_watchlist(coin)
+            elif action in ("add", "remove"):
+                tok = _sanitize_symbol_token(coin)
+                if not tok:
+                    self.send_json_response(400, {"status": "error", "message": "Invalid symbol"})
+                    return
+                wl = add_to_meme_watchlist(tok) if action == "add" else remove_from_meme_watchlist(tok)
             elif action == "preset" and size:
                 try:
                     s_int = int(size)
@@ -4963,29 +5047,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             radar = get_meme_squeeze_radar(symbols=req_symbols, force_refresh=refresh)
             self.send_json_response(200, radar)
 
-        # Persistent User Meme Watchlist API (GET supports reading & optional query params ?action=add|remove|preset|clear|reset&coin=XYZ&size=10|15|25)
+        # Persistent User Meme Watchlist API (GET is strictly read-only; mutations require POST JSON)
         elif path == "/api/meme_watchlist":
-            action = str(query.get("action", [None])[0] or "").lower()
-            coin = str(query.get("coin", [None])[0] or "").strip()
-            size = query.get("size", [None])[0] or query.get("preset", [None])[0]
-            if action == "add" and coin:
-                wl = add_to_meme_watchlist(coin)
-            elif action == "remove" and coin:
-                wl = remove_from_meme_watchlist(coin)
-            elif action == "preset" and size:
-                try:
-                    s_int = int(size)
-                except ValueError:
-                    s_int = 10
-                wl = set_meme_preset(s_int)
-            elif action == "clear":
-                save_meme_watchlist([])
-                wl = []
-            elif action == "reset":
-                save_meme_watchlist(list(DEFAULT_MEME_WATCHLIST))
-                wl = list(DEFAULT_MEME_WATCHLIST)
-            else:
-                wl = get_meme_watchlist()
+            has_mutation = any(query.get(k, [None])[0] for k in ("action", "coin", "size", "preset"))
+            if has_mutation:
+                self.send_json_response(
+                    405,
+                    {"status": "error", "message": "Method Not Allowed: use POST /api/meme_watchlist for mutations"},
+                    extra_headers={"Allow": "GET, POST, OPTIONS"},
+                )
+                return
+            wl = get_meme_watchlist()
             self.send_json_response(200, {"status": "ok", "watchlist": wl})
 
         # 8. Custom Quietness Compression Screener API
@@ -4993,22 +5065,17 @@ class LiveTerminalHandler(BaseHTTPRequestHandler):
             screener = get_quietness_compression()
             self.send_json_response(200, screener)
 
-        # 9. Dynamic Watchlist API (GET supports reading & optional query params ?action=add|remove&coin=XYZ)
+        # 9. Dynamic Watchlist API (GET is strictly read-only; mutations require POST JSON)
         elif path == "/api/watchlist":
-            action = str(query.get("action", [None])[0] or "").lower()
-            coin = str(query.get("coin", [None])[0] or "").strip()
-            if action == "add" and coin:
-                wl = add_to_watchlist(coin)
-            elif action == "remove" and coin:
-                wl = remove_from_watchlist(coin)
-            elif action == "clear":
-                save_watchlist([])
-                wl = []
-            elif action == "reset":
-                save_watchlist(list(DEFAULT_WATCHLIST))
-                wl = list(DEFAULT_WATCHLIST)
-            else:
-                wl = get_watchlist()
+            has_mutation = any(query.get(k, [None])[0] for k in ("action", "coin", "size", "preset"))
+            if has_mutation:
+                self.send_json_response(
+                    405,
+                    {"status": "error", "message": "Method Not Allowed: use POST /api/watchlist for mutations"},
+                    extra_headers={"Allow": "GET, POST, OPTIONS"},
+                )
+                return
+            wl = get_watchlist()
             self.send_json_response(200, {"status": "ok", "watchlist": wl})
 
         else:

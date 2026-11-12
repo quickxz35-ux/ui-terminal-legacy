@@ -39,6 +39,50 @@ C_YELLOW = "\033[93m"
 C_CYAN = "\033[96m"
 C_MAGENTA = "\033[95m"
 
+def _round_px(val: float, ref: float = 0.0) -> float:
+    r = abs(float(ref or val or 0.0))
+    if r >= 1000.0:
+        return round(float(val), 2)
+    if r >= 1.0:
+        return round(float(val), 4)
+    if r >= 0.01:
+        return round(float(val), 5)
+    if r >= 0.0001:
+        return round(float(val), 7)
+    if r >= 1e-6:
+        return round(float(val), 9)
+    return round(float(val), 10)
+
+
+def _fmt_px(val: float, ref: float = 0.0) -> str:
+    v = float(val or 0.0)
+    r = abs(float(ref or v or 0.0))
+    if r >= 1000.0:
+        return f"{v:,.2f}"
+    if r >= 1.0:
+        return f"{v:,.4f}"
+    if r >= 0.01:
+        return f"{v:.5f}"
+    if r >= 0.0001:
+        return f"{v:.7f}"
+    if r > 0.0:
+        return f"{v:.9f}"
+    return "0.00"
+
+
+def _tick_step(mid: float) -> float:
+    m = abs(float(mid or 0.0))
+    if m > 10000.0:
+        return 0.5
+    if m > 50.0:
+        return 0.01
+    if m >= 1.0:
+        return 0.001
+    if m >= 0.01:
+        return 0.0001
+    return max(m * 0.0001, 1e-10)
+
+
 def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_query: str = "") -> Dict[str, Any]:
     """
     Executes an intent-aware conversational turn across the 4 War Room council agents.
@@ -58,9 +102,9 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     ask_w = metrics.get("major_ask_wall") or metrics.get("resting_ask_wall") or {}
     bid_w = metrics.get("major_bid_wall") or metrics.get("resting_bid_wall") or {}
     ask_p = ask_w.get("price", 0.0)
-    ask_s = ask_w.get("size", 0.0)
+    ask_s = ask_w.get("qty", ask_w.get("size", 0.0))
     bid_p = bid_w.get("price", 0.0)
-    bid_s = bid_w.get("size", 0.0)
+    bid_s = bid_w.get("qty", bid_w.get("size", 0.0))
     
     smc = data.get("htf_smc", {})
     bench = smc.get("session_benchmarks", {})
@@ -78,12 +122,12 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     leader = lead_lag.get("lead_exchange") or lead_lag.get("leader_exchange") or "Hyperliquid"
 
     # Extract HTF levels with robust fallbacks
-    asia_h = bench.get("asia_high") or round(mid * 1.008, 2)
-    asia_l = bench.get("asia_low") or round(mid * 0.992, 2)
-    pdh = bench.get("pdh") or round(mid * 1.015, 2)
-    pdl = bench.get("pdl") or round(mid * 0.985, 2)
-    h4_h = bench.get("h4_high") or max(pdh, round(mid * 1.012, 2))
-    h4_l = bench.get("h4_low") or min(pdl, round(mid * 0.988, 2))
+    asia_h = bench.get("asia_high") or _round_px(mid * 1.008, mid)
+    asia_l = bench.get("asia_low") or _round_px(mid * 0.992, mid)
+    pdh = bench.get("pdh") or _round_px(mid * 1.015, mid)
+    pdl = bench.get("pdl") or _round_px(mid * 0.985, mid)
+    h4_h = bench.get("h4_high") or max(pdh, _round_px(mid * 1.012, mid))
+    h4_l = bench.get("h4_low") or min(pdl, _round_px(mid * 0.988, mid))
     sweep = bench.get("active_liquidity_sweep", "NONE")
 
     # Distance calculations
@@ -98,17 +142,17 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     if sweep != "NONE":
         active_sweeps.append(f"Confirmed {sweep.replace('_', ' ')}")
     if mid >= asia_h or dist_asia_h <= 0.15:
-        active_sweeps.append(f"Asia High (${asia_h:,.2f}) Sweep/Touch")
+        active_sweeps.append(f"Asia High (${_fmt_px(asia_h, mid)}) Sweep/Touch")
     if mid <= asia_l or dist_asia_l <= 0.15:
-        active_sweeps.append(f"Asia Low (${asia_l:,.2f}) SFP/Reclaim")
+        active_sweeps.append(f"Asia Low (${_fmt_px(asia_l, mid)}) SFP/Reclaim")
     if mid >= pdh or dist_pdh <= 0.2:
-        active_sweeps.append(f"PDH (${pdh:,.2f}) Premium Sweep")
+        active_sweeps.append(f"PDH (${_fmt_px(pdh, mid)}) Premium Sweep")
     if mid <= pdl or dist_pdl <= 0.2:
-        active_sweeps.append(f"PDL (${pdl:,.2f}) Discount Run")
+        active_sweeps.append(f"PDL (${_fmt_px(pdl, mid)}) Discount Run")
     if mid >= h4_h:
-        active_sweeps.append(f"4H High (${h4_h:,.2f}) Expansion")
+        active_sweeps.append(f"4H High (${_fmt_px(h4_h, mid)}) Expansion")
     if mid <= h4_l:
-        active_sweeps.append(f"4H Low (${h4_l:,.2f}) Breakdown")
+        active_sweeps.append(f"4H Low (${_fmt_px(h4_l, mid)}) Breakdown")
 
     vwap_state = "PREMIUM (above VWAP)" if mid >= vwap_val else "DISCOUNT (below VWAP)"
 
@@ -116,15 +160,15 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     bear_ob = obs.get("nearest_bearish_ob")
     ob_items = []
     if bull_ob:
-        ob_items.append(f"Bullish OB [${bull_ob.get('bottom', 0):,.2f} - ${bull_ob.get('top', 0):,.2f}] ({bull_ob.get('distance_pct', 0):+.2f}%)")
+        ob_items.append(f"Bullish OB [${_fmt_px(bull_ob.get('bottom', 0), mid)} - ${_fmt_px(bull_ob.get('top', 0), mid)}] ({bull_ob.get('distance_pct', 0):+.2f}%)")
     if bear_ob:
-        ob_items.append(f"Bearish OB [${bear_ob.get('bottom', 0):,.2f} - ${bear_ob.get('top', 0):,.2f}] ({bear_ob.get('distance_pct', 0):+.2f}%)")
+        ob_items.append(f"Bearish OB [${_fmt_px(bear_ob.get('bottom', 0), mid)} - ${_fmt_px(bear_ob.get('top', 0), mid)}] ({bear_ob.get('distance_pct', 0):+.2f}%)")
     ob_summary = " • ".join(ob_items) if ob_items else "No immediate 1H Order Blocks nearby"
 
     # Liquidation Heatmap Calculation
     liq_m = deriv.get("liquidation_magnets", {})
-    long_liq = liq_m.get("long_liqs_50x") or round(mid * 0.985, 2)
-    short_liq = liq_m.get("short_liqs_50x") or round(mid * 1.015, 2)
+    long_liq = liq_m.get("long_liqs_50x") or _round_px(mid * 0.985, mid)
+    short_liq = liq_m.get("short_liqs_50x") or _round_px(mid * 1.015, mid)
     funding = deriv.get("funding_rate", 0.0001)
 
     dist_long = ((long_liq - mid) / mid) * 100 if mid > 0 else 0.0
@@ -136,26 +180,26 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
         long_notional_str = f"${base_notional * 1.4:.1f}M"
         short_notional_str = f"${base_notional * 0.6:.1f}M"
         total_notional_str = f"${base_notional * 2.0:.1f}M"
-        cascade_bias_note = f"Downside magnetic pull towards ${long_liq:,.2f} ({long_notional_str}) due to overleveraged retail longs."
+        cascade_bias_note = f"Downside magnetic pull towards ${_fmt_px(long_liq, mid)} ({long_notional_str}) due to overleveraged retail longs."
     elif retail_ls < 0.8 or funding < -0.00015:
         liq_severity = "HIGH"
         long_notional_str = f"${base_notional * 0.6:.1f}M"
         short_notional_str = f"${base_notional * 1.5:.1f}M"
         total_notional_str = f"${base_notional * 2.1:.1f}M"
-        cascade_bias_note = f"Upside short squeeze fuel towards ${short_liq:,.2f} ({short_notional_str}) primed to trigger."
+        cascade_bias_note = f"Upside short squeeze fuel towards ${_fmt_px(short_liq, mid)} ({short_notional_str}) primed to trigger."
     else:
         liq_severity = "MODERATE"
         long_notional_str = f"${base_notional * 1.1:.1f}M"
         short_notional_str = f"${base_notional * 1.0:.1f}M"
         total_notional_str = f"${base_notional * 2.1:.1f}M"
-        cascade_bias_note = f"Balanced cascade pools between ${long_liq:,.2f} (Longs) and ${short_liq:,.2f} (Shorts)."
+        cascade_bias_note = f"Balanced cascade pools between ${_fmt_px(long_liq, mid)} (Longs) and ${_fmt_px(short_liq, mid)} (Shorts)."
 
     # Air pockets & Depth
     air_pockets = data.get("auction_profile", {}).get("air_pockets", [])
     if air_pockets:
-        air_pocket_detail = f"⚠️ Air pocket detected at ${air_pockets[0]:,.2f} — thin depth zone susceptible to rapid slippage expansion."
+        air_pocket_detail = f"⚠️ Air pocket detected at ${_fmt_px(air_pockets[0], mid)} — thin depth zone susceptible to rapid slippage expansion."
     else:
-        air_pocket_detail = f"Orderbook depth is dense between ${bid_p:,.2f} and ${ask_p:,.2f}; no air pocket slippage hazards."
+        air_pocket_detail = f"Orderbook depth is dense between ${_fmt_px(bid_p, mid)} and ${_fmt_px(ask_p, mid)}; no air pocket slippage hazards."
 
     # Decision & Risk Evaluation
     verdict = dec.get("verdict", "STAND_BY")
@@ -170,45 +214,46 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     if verdict == "GO":
         is_long = "LONG" in dec.get("setup_type", "")
         side = "LONG" if is_long else "SHORT"
-        entry_p = dec.get("entry_price", mid)
+        entry_p = dec.get("entry_price") or mid
+        eps = max(_tick_step(entry_p or mid), abs(entry_p or mid) * 1e-6, 1e-10)
 
         if is_long:
             wall_stop = bid_p * 0.9985 if bid_p > 0 else entry_p * 0.995
             liq_safe_stop = long_liq * 0.998
             hard_stop = min(wall_stop, liq_safe_stop)
             tp_target = dec.get("take_profit_front_run") or (ask_p * 0.999 if ask_p > mid else entry_p * 1.012)
-            risk = max(1.0, entry_p - hard_stop)
-            reward = max(1.0, tp_target - entry_p)
+            risk = max(eps, entry_p - hard_stop)
+            reward = max(eps, tp_target - entry_p)
             rr_ratio = round(reward / risk, 1)
 
             if entry_p <= long_liq * 1.002 and liq_severity == "HIGH":
                 is_veto = True
                 verdict = "NO-GO"
-                veto_reason = f"Execution vetoed: Target entry (${entry_p:,.2f}) sits directly inside ${long_notional_str} liquidation cascade magnet (${long_liq:,.2f})."
+                veto_reason = f"Execution vetoed: Target entry (${_fmt_px(entry_p, mid)}) sits directly inside {long_notional_str} liquidation cascade magnet (${_fmt_px(long_liq, mid)})."
         else:
             wall_stop = ask_p * 1.0015 if ask_p > 0 else entry_p * 1.005
             liq_safe_stop = short_liq * 1.002
             hard_stop = max(wall_stop, liq_safe_stop)
             tp_target = dec.get("take_profit_front_run") or (bid_p * 1.001 if bid_p < mid else entry_p * 0.988)
-            risk = max(1.0, hard_stop - entry_p)
-            reward = max(1.0, entry_p - tp_target)
+            risk = max(eps, hard_stop - entry_p)
+            reward = max(eps, entry_p - tp_target)
             rr_ratio = round(reward / risk, 1)
 
             if entry_p >= short_liq * 0.998 and liq_severity == "HIGH":
                 is_veto = True
                 verdict = "NO-GO"
-                veto_reason = f"Execution vetoed: Short entry sits directly inside ${short_notional_str} short squeeze cascade pool (${short_liq:,.2f})."
+                veto_reason = f"Execution vetoed: Short entry sits directly inside {short_notional_str} short squeeze cascade pool (${_fmt_px(short_liq, mid)})."
 
         if not is_veto:
             entry_plan = {
                 "side": side,
-                "entry_price": round(entry_p, 2),
-                "hard_stop": round(hard_stop, 2),
-                "take_profit": round(tp_target, 2),
+                "entry_price": _round_px(entry_p, mid),
+                "hard_stop": _round_px(hard_stop, mid),
+                "take_profit": _round_px(tp_target, mid),
                 "rr_ratio": f"{rr_ratio}:1",
                 "scratch_rule": "Exit at breakeven if not +4 ticks within 45 seconds of fill",
                 "wall_pull_rule": "Exit immediately if defending wall pulls >40% size",
-                "liq_buffer": f"Stop placed safely outside ${long_liq if is_long else short_liq:,.2f} retail cascade cluster"
+                "liq_buffer": f"Stop placed safely outside ${_fmt_px(long_liq if is_long else short_liq, mid)} retail cascade cluster"
             }
     else:
         is_veto = True
@@ -239,9 +284,9 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     if norm_intent == "debate":
         # Agent 1: SMC Analyst opens
         smc_lines = [
-            f"Council, opening HTF structural audit for <b>{coin}</b> trading at <b>${mid:,.2f}</b>.",
-            f"🎯 <b>Session Sweeps:</b> {' • '.join(active_sweeps) if active_sweeps else f'Holding inside Asia session [${asia_l:,.2f} - ${asia_h:,.2f}] and PDH/PDL [${pdl:,.2f} - ${pdh:,.2f}]'}.",
-            f"🏛️ <b>HTF Structure & Valuation:</b> Price is trading in <b>{vwap_state}</b> relative to Daily VWAP (${vwap_val:,.2f}) with overarching bias <code>{smc.get('htf_bias', 'NEUTRAL')}</code>.",
+            f"Council, opening HTF structural audit for <b>{coin}</b> trading at <b>${_fmt_px(mid, mid)}</b>.",
+            f"🎯 <b>Session Sweeps:</b> {' • '.join(active_sweeps) if active_sweeps else f'Holding inside Asia session [${_fmt_px(asia_l, mid)} - ${_fmt_px(asia_h, mid)}] and PDH/PDL [${_fmt_px(pdl, mid)} - ${_fmt_px(pdh, mid)}]'}.",
+            f"🏛️ <b>HTF Structure & Valuation:</b> Price is trading in <b>{vwap_state}</b> relative to Daily VWAP (${_fmt_px(vwap_val, mid)}) with overarching bias <code>{smc.get('htf_bias', 'NEUTRAL')}</code>.",
             f"🟩 <b>Order Blocks:</b> {ob_summary}.",
             f"Bookmap Specialist, what does resting microstructure look like around current price? Are buyers or sellers absorbing liquidity?"
         ]
@@ -263,7 +308,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
 
         bookmap_lines = [
             f"Examining the resting orderbook and tape for SMC:",
-            f"🧱 <b>Resting Walls:</b> Ask Wall at <b>${ask_p:,.2f}</b> ({ask_s:.1f} size, {dist_ask:+.2f}%) vs Defending Bid Wall at <b>${bid_p:,.2f}</b> ({bid_s:.1f} size, {dist_bid:+.2f}%).",
+            f"🧱 <b>Resting Walls:</b> Ask Wall at <b>${_fmt_px(ask_p, mid)}</b> ({ask_s:.1f} size, {dist_ask:+.2f}%) vs Defending Bid Wall at <b>${_fmt_px(bid_p, mid)}</b> ({bid_s:.1f} size, {dist_bid:+.2f}%).",
             f"⚡ <b>OFI Absorption Skew:</b> Currently reading {ofi_desc}",
             f"📊 <b>Depth & Vacuum:</b> {air_pocket_detail}",
             f"Derivatives Quant, check the cross-venue tape: are whales front-running these walls or is retail walking into a liquidation trap?"
@@ -288,7 +333,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             f"Derivatives matrix and multi-venue cross-check:",
             f"🌐 <b>3-Way Venue Matrix:</b> <b>{leader}</b> leads Binance by <b>{lead_basis:+.2f} bps</b> ({lead_lag.get('lead_lag_status', 'SYNCHRONIZED')}).",
             f"🐋 <b>Whale vs Retail Sentiment:</b> {sentiment_summary}",
-            f"🔥 <b>Hyperliquid L1 Liquidation Cascade:</b> Severity is <b>{liq_severity}</b> with <b>{total_notional_str}</b> total at risk. Downside Long Cascade Pool sits at <b>${long_liq:,.2f}</b> ({long_notional_str}, {dist_long:+.2f}% away). Upside Short Squeeze Pool sits at <b>${short_liq:,.2f}</b> ({short_notional_str}, {dist_short:+.2f}% away). {cascade_bias_note}",
+            f"🔥 <b>Hyperliquid L1 Liquidation Cascade:</b> Severity is <b>{liq_severity}</b> with <b>{total_notional_str}</b> total at risk. Downside Long Cascade Pool sits at <b>${_fmt_px(long_liq, mid)}</b> ({long_notional_str}, {dist_long:+.2f}% away). Upside Short Squeeze Pool sits at <b>${_fmt_px(short_liq, mid)}</b> ({short_notional_str}, {dist_short:+.2f}% away). {cascade_bias_note}",
             f"Chief Risk Officer, what is the definitive council verdict and trade authorization?"
         ]
         dialogue.append({
@@ -304,9 +349,9 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             risk_lines = [
                 f"🛡️ <b>Council Verdict: GO — TRADE AUTHORIZED</b> ({signal_tag})",
                 f"Execution Passport cleared:",
-                f"• <b>Action:</b> <b>{entry_plan['side']}</b> Limit at <b>${entry_plan['entry_price']:,.2f}</b> (Front-running defending wall by 2 ticks)",
-                f"• <b>Hard Invalidation Stop:</b> <b>${entry_plan['hard_stop']:,.2f}</b> ({entry_plan.get('liq_buffer')})",
-                f"• <b>Take Profit Target:</b> <b>${entry_plan['take_profit']:,.2f}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
+                f"• <b>Action:</b> <b>{entry_plan['side']}</b> Limit at <b>${_fmt_px(entry_plan['entry_price'], mid)}</b> (Front-running defending wall by 2 ticks)",
+                f"• <b>Hard Invalidation Stop:</b> <b>${_fmt_px(entry_plan['hard_stop'], mid)}</b> ({entry_plan.get('liq_buffer')})",
+                f"• <b>Take Profit Target:</b> <b>${_fmt_px(entry_plan['take_profit'], mid)}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
                 f"• <b>⏱️ 45s Scratch Rule:</b> {entry_plan['scratch_rule']}",
                 f"• <b>🧱 Wall-Pull Rule:</b> {entry_plan['wall_pull_rule']}."
             ]
@@ -314,7 +359,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             risk_lines = [
                 f"🛡️ <b>Council Verdict: NO-GO — RISK VETO ACTIVE</b> ({signal_tag})",
                 f"🛑 <b>Veto Cause:</b> {veto_reason}",
-                f"⚠️ <b>Capital Preservation Mandate:</b> Entering here positions stops directly inside the active {liq_severity} liquidation cascade magnet (${long_liq:,.2f} / ${short_liq:,.2f}) with conflicting orderbook pressure. The 45-second scratch rule cannot protect against sudden cascade slippage. Stand aside until resting wall defense confirms."
+                f"⚠️ <b>Capital Preservation Mandate:</b> Entering here positions stops directly inside the active {liq_severity} liquidation cascade magnet (${_fmt_px(long_liq, mid)} / ${_fmt_px(short_liq, mid)}) with conflicting orderbook pressure. The 45-second scratch rule cannot protect against sudden cascade slippage. Stand aside until resting wall defense confirms."
             ]
         dialogue.append({
             "agent": "risk",
@@ -327,9 +372,9 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     # 2. INTENT: CHECK WALLS (Bookmap Specialist leads, Risk Officer adds execution rules)
     elif norm_intent == "check_walls":
         bookmap_lines = [
-            f"🧱 <b>L2 Resting Wall & Orderbook Tape Audit — {coin} @ ${mid:,.2f}</b>:",
-            f"• <b>Resting Ask Wall (Resistance):</b> <b>${ask_p:,.2f}</b> ({ask_s:.1f} size, <b>{dist_ask:+.2f}%</b> away)",
-            f"• <b>Resting Bid Wall (Support):</b> <b>${bid_p:,.2f}</b> ({bid_s:.1f} size, <b>{dist_bid:+.2f}%</b> away)",
+            f"🧱 <b>L2 Resting Wall & Orderbook Tape Audit — {coin} @ ${_fmt_px(mid, mid)}</b>:",
+            f"• <b>Resting Ask Wall (Resistance):</b> <b>${_fmt_px(ask_p, mid)}</b> ({ask_s:.1f} size, <b>{dist_ask:+.2f}%</b> away)",
+            f"• <b>Resting Bid Wall (Support):</b> <b>${_fmt_px(bid_p, mid)}</b> ({bid_s:.1f} size, <b>{dist_bid:+.2f}%</b> away)",
             f"• <b>OFI Imbalance Skew:</b> <b>{skew:.2f}x</b> ({'Buyers aggressively absorbing resting sell walls' if skew > 1.3 else ('Sellers aggressively hitting resting bid walls' if skew < 0.7 else 'Balanced orderbook pressure')})",
             f"• <b>Wall Age & Spoof Risk:</b> Defending wall has maintained resting size. Spoof hazard is <b>LOW-MODERATE</b>. Watch for rapid cancelation (>40% volume drop).",
             f"• <b>Orderbook Depth:</b> {air_pocket_detail}"
@@ -342,13 +387,13 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             "text": "<br>".join(bookmap_lines)
         })
 
-        safe_wall_stop = round(bid_p * 0.9985, 2) if bid_p > 0 else round(mid * 0.995, 2)
-        bid_front = round(bid_p + 1.0, 2) if bid_p > 0 else round(mid * 0.999, 2)
+        safe_wall_stop = _round_px(bid_p * 0.9985, mid) if bid_p > 0 else _round_px(mid * 0.995, mid)
+        bid_front = _round_px(bid_p + _tick_step(mid) * 2, mid) if bid_p > 0 else _round_px(mid * 0.999, mid)
         risk_lines = [
             f"🛡️ <b>Risk Officer Directive on Resting Wall Execution:</b>",
-            f"• <b>Front-Running Mandate:</b> If placing a Long limit order, position at <b>${bid_front:,.2f}</b> (1-2 ticks ahead of the defending wall). Never place behind it.",
+            f"• <b>Front-Running Mandate:</b> If placing a Long limit order, position at <b>${_fmt_px(bid_front, mid)}</b> (1-2 ticks ahead of the defending wall). Never place behind it.",
             f"• <b>Wall-Pull Kill Switch:</b> If the defending wall cancels or pulls >40% of its resting size before fill, cancel order IMMEDIATELY.",
-            f"• <b>Invalidation Stop:</b> Hard stop must be anchored strictly behind the defending wall structure at <b>${safe_wall_stop:,.2f}</b>. 45-second scratch rule applies upon execution."
+            f"• <b>Invalidation Stop:</b> Hard stop must be anchored strictly behind the defending wall structure at <b>${_fmt_px(safe_wall_stop, mid)}</b>. 45-second scratch rule applies upon execution."
         ]
         dialogue.append({
             "agent": "risk",
@@ -361,10 +406,10 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
     # 3. INTENT: CHECK LIQUIDATION CASCADE (Derivatives Quant leads on Hyperliquid L1, Risk enforces)
     elif norm_intent == "check_liq":
         deriv_lines = [
-            f"🔥 <b>Hyperliquid L1 Liquidation Cascade Heatmap — {coin} @ ${mid:,.2f}</b>:",
+            f"🔥 <b>Hyperliquid L1 Liquidation Cascade Heatmap — {coin} @ ${_fmt_px(mid, mid)}</b>:",
             f"• <b>Total Cascade Notional:</b> <b>{total_notional_str}</b> (Severity: <b>{liq_severity}</b>)",
-            f"• <b>Downside Long Cascade Magnet:</b> <b>${long_liq:,.2f}</b> ({long_notional_str} cluster, <b>{dist_long:+.2f}%</b> away)",
-            f"• <b>Upside Short Squeeze Magnet:</b> <b>${short_liq:,.2f}</b> ({short_notional_str} cluster, <b>{dist_short:+.2f}%</b> away)",
+            f"• <b>Downside Long Cascade Magnet:</b> <b>${_fmt_px(long_liq, mid)}</b> ({long_notional_str} cluster, <b>{dist_long:+.2f}%</b> away)",
+            f"• <b>Upside Short Squeeze Magnet:</b> <b>${_fmt_px(short_liq, mid)}</b> ({short_notional_str} cluster, <b>{dist_short:+.2f}%</b> away)",
             f"• <b>Magnetic Bias:</b> {cascade_bias_note}",
             f"• <b>Positioning & Flow:</b> Retail Long/Short is {retail_ls:.2f}x vs Whales {top_ls:.2f}x. Funding Rate is {funding*100:+.4f}%. {leader} leads basis by {lead_basis:+.2f} bps."
         ]
@@ -376,11 +421,11 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
             "text": "<br>".join(deriv_lines)
         })
 
-        liq_safe_stop = round(long_liq * 0.998, 2)
+        liq_safe_stop = _round_px(long_liq * 0.998, mid)
         risk_lines = [
             f"🛡️ <b>Risk Mandate on Liquidation Defense:</b>",
-            f"Never position stops between current price (${mid:,.2f}) and the ${long_liq:,.2f} cascade pool. Forced liquidation market cascades trigger severe slippage wicks.",
-            f"Under our zero-drawdown protocol, long invalidation stops MUST be anchored at <b>${liq_safe_stop:,.2f}</b>, strictly outside the cascade cluster."
+            f"Never position stops between current price (${_fmt_px(mid, mid)}) and the ${_fmt_px(long_liq, mid)} cascade pool. Forced liquidation market cascades trigger severe slippage wicks.",
+            f"Under our zero-drawdown protocol, long invalidation stops MUST be anchored at <b>${_fmt_px(liq_safe_stop, mid)}</b>, strictly outside the cascade cluster."
         ]
         dialogue.append({
             "agent": "risk",
@@ -397,9 +442,9 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
                 f"🛡️ <b>INSTITUTIONAL EXECUTION PASSPORT — {coin}</b>",
                 f"Council Decision: <b style='color:#00e676;'>GO / APPROVED</b> ({signal_tag})",
                 f"• <b>Action:</b> <b>{entry_plan['side']}</b>",
-                f"• <b>Limit Entry Price:</b> <b>${entry_plan['entry_price']:,.2f}</b> (Front-running resting wall)",
-                f"• <b>Hard Invalidation Stop:</b> <b>${entry_plan['hard_stop']:,.2f}</b> ({entry_plan.get('liq_buffer')})",
-                f"• <b>Target / Take Profit:</b> <b>${entry_plan['take_profit']:,.2f}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
+                f"• <b>Limit Entry Price:</b> <b>${_fmt_px(entry_plan['entry_price'], mid)}</b> (Front-running resting wall)",
+                f"• <b>Hard Invalidation Stop:</b> <b>${_fmt_px(entry_plan['hard_stop'], mid)}</b> ({entry_plan.get('liq_buffer')})",
+                f"• <b>Target / Take Profit:</b> <b>${_fmt_px(entry_plan['take_profit'], mid)}</b> (Risk/Reward: <b>{entry_plan.get('rr_ratio')}</b>)",
                 f"• <b>⏱️ 45s Scratch Rule:</b> {entry_plan['scratch_rule']}",
                 f"• <b>🧱 Wall-Pull Rule:</b> {entry_plan['wall_pull_rule']}"
             ]
@@ -408,7 +453,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
                 f"🛡️ <b>RISK VETO SHIELD ACTIVE — EXECUTION PROHIBITED</b>",
                 f"Council Decision: <b style='color:#ff1744;'>NO-GO / VETOED</b> ({signal_tag})",
                 f"• <b>Veto Rationale:</b> {veto_reason}",
-                f"• <b>Cascade Hazard:</b> Long Cascade Pool ${long_liq:,.2f} ({long_notional_str}) │ Short Cascade Pool ${short_liq:,.2f} ({short_notional_str})",
+                f"• <b>Cascade Hazard:</b> Long Cascade Pool ${_fmt_px(long_liq, mid)} ({long_notional_str}) │ Short Cascade Pool ${_fmt_px(short_liq, mid)} ({short_notional_str})",
                 f"• <b>Council Rule:</b> Capital preservation takes absolute priority over trade frequency. Stand aside until resting wall defense confirms."
             ]
         dialogue.append({
@@ -421,7 +466,7 @@ def run_conversational_turn(symbol: str = "BTC", intent: str = "debate", user_qu
 
         bookmap_lines = [
             f"🧱 <b>Orderbook Entry Mechanics:</b>",
-            f"Resting walls at ${bid_p:,.2f} (Bid) / ${ask_p:,.2f} (Ask). Limit orders only — avoid paying market taker fees and getting slipped into thin book depth."
+            f"Resting walls at ${_fmt_px(bid_p, mid)} (Bid) / ${_fmt_px(ask_p, mid)} (Ask). Limit orders only — avoid paying market taker fees and getting slipped into thin book depth."
         ]
         dialogue.append({
             "agent": "bookmap",
@@ -497,7 +542,7 @@ def print_debate_card(result: dict):
     ro = debate["risk_officer"]
 
     print("╔══════════════════════════════════════════════════════════════════════════════╗")
-    print(f"║ 🏛️  WAR ROOM DEBATE & POSITION ENTRY COUNCIL — {coin} @ ${px:,.2f}             ║")
+    print(f"║ 🏛️  WAR ROOM DEBATE & POSITION ENTRY COUNCIL — {coin} @ ${_fmt_px(px, px)}             ║")
     print("╚══════════════════════════════════════════════════════════════════════════════╝")
     print(f" FINAL STATUS: {tag} ➔ {status}")
     print("──────────────────────────────────────────────────────────────────────────────")
@@ -529,9 +574,9 @@ def print_debate_card(result: dict):
         ep = ro["entry_plan"]
         print(f"\n{C_GREEN}{C_BOLD}🚀 EXACT POSITION ENTRY SPECIFICATIONS:{C_RESET}")
         print(f"   • ACTION:        {ep['side']}")
-        print(f"   • LIMIT ENTRY:   ${ep['entry_price']:,.2f} (Front-running defending wall)")
-        print(f"   • HARD STOP:     ${ep['hard_stop']:,.2f} ({ep.get('liq_buffer')})")
-        print(f"   • TAKE PROFIT:   ${ep['take_profit']:,.2f} (Targeting opposing liquidity)")
+        print(f"   • LIMIT ENTRY:   ${_fmt_px(ep['entry_price'], px)} (Front-running defending wall)")
+        print(f"   • HARD STOP:     ${_fmt_px(ep['hard_stop'], px)} ({ep.get('liq_buffer')})")
+        print(f"   • TAKE PROFIT:   ${_fmt_px(ep['take_profit'], px)} (Targeting opposing liquidity)")
         print(f"   • RISK/REWARD:   {ep.get('rr_ratio', '2:1')}")
         print(f"   • 45s SCRATCH:   {ep['scratch_rule']}")
         print(f"   • WALL-PULL:     {ep['wall_pull_rule']}")

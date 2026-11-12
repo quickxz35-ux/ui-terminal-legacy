@@ -80,9 +80,9 @@ if __name__ == "__main__":
             req = urllib.request.Request("http://127.0.0.1:8765/api/telemetry?symbol=" + panel.symbol, headers={'User-Agent': 'SignalPanel'})
             with urllib.request.urlopen(req, timeout=1.5) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
-                alerts = data.get("alerts", [])
+                alerts = data.get("recent_alerts") or data.get("alerts") or []
                 if alerts:
-                    latest = alerts[0].get("text", "")
+                    latest = alerts[-1].get("text", "")
                     if latest and latest != last_event_text[0]:
                         last_event_text[0] = latest
                         panel.add_signal(latest, urgency="high" if "ALARM" in latest else "normal")

@@ -265,6 +265,21 @@ def compute_delta_oi_matrix(
         "net_delta": round(net_delta, 2)
     }
 
+def _round_px(val: float, ref: float = 0.0) -> float:
+    r = abs(float(ref or val or 0.0))
+    if r >= 1000.0:
+        return round(val, 2)
+    if r >= 1.0:
+        return round(val, 4)
+    if r >= 0.01:
+        return round(val, 5)
+    if r >= 0.0001:
+        return round(val, 7)
+    if r > 0.0:
+        return round(val, 9)
+    return round(val, 2)
+
+
 def analyze_funding_and_liquidations(funding_rate: float, mark_price: float) -> Dict[str, Any]:
     """
     Analyzes Funding Rate Skew and projects high-leverage liquidation magnets:
@@ -286,10 +301,10 @@ def analyze_funding_and_liquidations(funding_rate: float, mark_price: float) -> 
         hazard = "LOW"
 
     # Estimated high-leverage liquidation bands (50x & 100x)
-    long_liq_50x = round(mark_price * 0.98, 3) # -2%
-    long_liq_100x = round(mark_price * 0.99, 3) # -1%
-    short_liq_50x = round(mark_price * 1.02, 3) # +2%
-    short_liq_100x = round(mark_price * 1.01, 3) # +1%
+    long_liq_50x = _round_px(mark_price * 0.98, mark_price)   # -2%
+    long_liq_100x = _round_px(mark_price * 0.99, mark_price)  # -1%
+    short_liq_50x = _round_px(mark_price * 1.02, mark_price)  # +2%
+    short_liq_100x = _round_px(mark_price * 1.01, mark_price) # +1%
 
     return {
         "funding_rate": funding_rate,
@@ -318,11 +333,11 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     prices = [t["price"] for t in trades]
     p_min, p_max = min(prices), max(prices)
-    span = max(0.001, p_max - p_min)
+    span = max(abs(p_min) * 1e-6, 1e-10, p_max - p_min)
 
     # Filter out micro-tick noise (if trade span < 0.04% of price, e.g. < $33 on BTC, it's just tight spread noise)
-    if span < p_min * 0.0004:
-        poc_price = round(sum(prices) / len(prices), 2)
+    if (p_max - p_min) < p_min * 0.0004:
+        poc_price = _round_px(sum(prices) / len(prices), p_min)
         return {
             "profile_shape": "D_SHAPED",
             "profile_bias": "VALUE_BALANCED",
@@ -351,7 +366,7 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     upper_vol_pct = sum(bin_volumes[7:]) / tot_vol
 
     poc_idx = bin_volumes.index(max(bin_volumes))
-    poc_price = round(p_min + (poc_idx + 0.5) * bin_size, 3)
+    poc_price = _round_px(p_min + (poc_idx + 0.5) * bin_size, p_min)
 
     # Air pockets (bins with < 3% total volume)
     # Cluster contiguous thin bins into clean price zones
@@ -367,14 +382,14 @@ def analyze_auction_profile(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
             if current_cluster:
                 c_low = current_cluster[0][0]
                 c_high = current_cluster[-1][1]
-                mid_p = round((c_low + c_high) / 2.0, 2)
+                mid_p = _round_px((c_low + c_high) / 2.0, p_min)
                 air_pockets.append(mid_p)
                 current_cluster = []
 
     if current_cluster:
         c_low = current_cluster[0][0]
         c_high = current_cluster[-1][1]
-        mid_p = round((c_low + c_high) / 2.0, 2)
+        mid_p = _round_px((c_low + c_high) / 2.0, p_min)
         air_pockets.append(mid_p)
 
     if lower_vol_pct >= 0.45:

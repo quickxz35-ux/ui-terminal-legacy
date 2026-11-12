@@ -5,6 +5,7 @@ Supports resilient multi-venue failover and multibook depth aggregation.
 """
 
 import json
+import re
 import time
 import urllib.request
 import urllib.parse
@@ -32,13 +33,17 @@ MULTIPLIER_MAP = {
 
 def clean_symbol(symbol: str) -> Tuple[str, str]:
     """Returns (base_coin, standard_pair), e.g. ('SOL', 'SOLUSDT'), supporting futures contract multipliers."""
-    s = (symbol or "BTC").upper().replace("/", "").replace("-", "").replace("PERP", "").strip()
-    if s.endswith("USDT"):
+    raw = str(symbol or "BTC").upper().strip().replace("PERP", "")
+    # Strictly strip unsafe XSS/delimiter characters (< > ' " & / \ ;) and non-alphanumeric chars
+    s = re.sub(r"[^A-Z0-9]", "", raw)
+    if s.endswith("USDT") and len(s) > 4:
         coin = s[:-4]
-    elif s.endswith("USD"):
+    elif s.endswith("USD") and len(s) > 3:
         coin = s[:-3]
     else:
         coin = s
+    if not coin:
+        coin = "BTC"
     if coin in MULTIPLIER_MAP:
         return MULTIPLIER_MAP[coin]
     return coin, f"{coin}USDT"
@@ -1089,37 +1094,75 @@ def fetch_open_interest_deltas(symbol: str = "SOLUSDT") -> Dict[str, Any]:
         "venue": base_oi.get("venue", "None")
     }
 
+def _oi_pair_candidates(pair: str) -> Tuple[List[str], List[str]]:
+    """Returns ordered (bybit_pairs, binance_pairs) handling 1000-prefix exchange naming differences."""
+    bybit_cands = [pair]
+    binance_cands = [pair]
+    alt_bybit = {
+        "1000SHIBUSDT": "SHIB1000USDT",
+        "1000XECUSDT": "1000XECUSDT",
+        "1MBABYDOGEUSDT": "1000000BABYDOGEUSDT",
+        "1000000MOGUSDT": "1000MOGUSDT",
+    }
+    if pair in alt_bybit and alt_bybit[pair] not in bybit_cands:
+        bybit_cands.append(alt_bybit[pair])
+    if pair.startswith("1000") and len(pair) > 8:
+        base_pair = pair[4:]
+        if pair != "1000SHIBUSDT" and f"{pair[4:-4]}1000USDT" not in bybit_cands:
+            bybit_cands.append(f"{pair[4:-4]}1000USDT")
+        if base_pair not in bybit_cands:
+            bybit_cands.append(base_pair)
+        if base_pair not in binance_cands:
+            binance_cands.append(base_pair)
+    elif pair.endswith("1000USDT") and len(pair) > 9:
+        pref = f"1000{pair[:-8]}USDT"
+        if pref not in bybit_cands:
+            bybit_cands.append(pref)
+        if pref not in binance_cands:
+            binance_cands.append(pref)
+    return bybit_cands, binance_cands
+
+
+def _compute_1h_from_5m_buckets(records: List[Dict[str, float]]) -> Optional[Tuple[float, float, float]]:
+    """Computes (delta_pct, cur_oi, prior_oi) using ~60m window from 5m chronological OI samples."""
+    valid = [r for r in records if r.get("oi", 0.0) > 0]
+    if len(valid) < 2:
+        return None
+    valid.sort(key=lambda r: r.get("ts", 0.0))
+    latest = valid[-1]
+    latest_ts = latest.get("ts", 0.0)
+    cur_oi = latest["oi"]
+    prior_oi = 0.0
+    if latest_ts > 0:
+        target_ts = latest_ts - 3600_000.0
+        window_cands = [r for r in valid[:-1] if 1800_000.0 <= (latest_ts - r.get("ts", 0.0)) <= 5400_000.0]
+        if window_cands:
+            anchor = min(window_cands, key=lambda r: abs(r.get("ts", 0.0) - target_ts))
+            prior_oi = anchor["oi"]
+    if prior_oi <= 0 and len(valid) >= 13:
+        prior_oi = valid[-13]["oi"]
+    elif prior_oi <= 0 and len(valid) >= 6:
+        prior_oi = valid[0]["oi"]
+    if prior_oi <= 0:
+        return None
+    delta = round(((cur_oi - prior_oi) / prior_oi) * 100.0, 2)
+    return delta, cur_oi, prior_oi
+
+
 def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, Any]:
     """
     Fetches Open Interest across multiple timeframes: 5m, 15m, 1h, 4h.
-    Uses Bybit Linear API with Binance Futures failover.
+    Uses Bybit Linear API with Binance Futures failover, alternate 1000-prefix symbol fallback,
+    chronological bucket ordering, and 5m-bucket backfill for 1h deltas.
     """
     _, pair = clean_symbol(symbol)
+    bybit_cands, binance_cands = _oi_pair_candidates(pair)
     bybit_map = {"5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h"}
     out = {
         "symbol": pair,
         "venue": "Bybit",
         "selected": "5m"
     }
-
-    def _get_bybit_single(tf: str, btf: str):
-        url = f"https://api.bybit.com/v5/market/open-interest?category=linear&symbol={pair}&intervalTime={btf}&limit=3"
-        try:
-            req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                d = json.loads(resp.read().decode("utf-8"))
-            items = d.get("result", {}).get("list", [])
-            if len(items) >= 2:
-                cur = float(items[0]["openInterest"])
-                prev = float(items[1]["openInterest"])
-                delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
-                return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev}
-            elif len(items) == 1:
-                cur = float(items[0]["openInterest"])
-                return tf, {"oi_delta_pct": 0.0, "oi_pct_delta_5m": 0.0, "current_oi": cur, "prior_oi": cur}
-        except Exception:
-            pass
-        return tf, None
 
     def _classify_oi_status(pct: float, timeframe: str) -> str:
         strong_th = 0.50 if timeframe in ["5m", "15m"] else 1.50
@@ -1134,6 +1177,51 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
             return "📉 LIQUIDATION CONTRACTION"
         return "⚖️ STABLE"
 
+    def _fetch_bybit_series(cand_pair: str, btf: str, limit: int = 3) -> List[Dict[str, float]]:
+        url = f"https://api.bybit.com/v5/market/open-interest?category=linear&symbol={cand_pair}&intervalTime={btf}&limit={limit}"
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        items = d.get("result", {}).get("list", [])
+        parsed = []
+        for it in items:
+            try:
+                parsed.append({
+                    "oi": float(it["openInterest"]),
+                    "ts": float(it.get("timestamp", 0)),
+                })
+            except Exception:
+                continue
+        if parsed and all(p["ts"] > 0 for p in parsed):
+            parsed.sort(key=lambda r: r["ts"])
+        elif len(parsed) > 1:
+            # Bybit returns newest-first when timestamps omitted in mocks
+            parsed = list(reversed(parsed))
+        return parsed
+
+    def _get_bybit_single(tf: str, btf: str):
+        for cand_pair in bybit_cands:
+            try:
+                series = _fetch_bybit_series(cand_pair, btf, limit=3)
+                if len(series) >= 2:
+                    cur = series[-1]["oi"]
+                    prev = series[-2]["oi"]
+                    delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
+                    return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "available": True}
+                if tf == "1h" and len(series) == 1:
+                    # Backfill 1h delta from 5m buckets if exchange 1h endpoint only has 1 bucket
+                    try:
+                        m5_series = _fetch_bybit_series(cand_pair, "5min", limit=20)
+                        bf = _compute_1h_from_5m_buckets(m5_series)
+                        if bf is not None:
+                            delta, cur, prev = bf
+                            return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "available": True, "backfilled_from_5m": True}
+                    except Exception:
+                        pass
+            except Exception:
+                continue
+        return tf, None
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         futs = [ex.submit(_get_bybit_single, tf, btf) for tf, btf in bybit_map.items()]
         for f in concurrent.futures.as_completed(futs):
@@ -1143,23 +1231,48 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 res["oi_pct_delta_5m"] = res["oi_delta_pct"]
                 out[tf] = res
 
-    # If any timeframe missing from Bybit, try Binance failover
+    # If any timeframe missing from Bybit, try Binance failover (with candidate resolution & 5m backfill)
     missing_tfs = [t for t in ["5m", "15m", "1h", "4h"] if t not in out]
     if missing_tfs:
+        def _fetch_binance_series(cand_pair: str, tf: str, limit: int = 3) -> List[Dict[str, Any]]:
+            url = f"https://fapi.binance.com/futures/data/openInterestHist?symbol={cand_pair}&period={tf}&limit={limit}"
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            if not isinstance(d, list):
+                return []
+            parsed = []
+            for it in d:
+                try:
+                    parsed.append({
+                        "oi": float(it["sumOpenInterest"]),
+                        "ts": float(it.get("timestamp", 0)),
+                        "usd": float(it.get("sumOpenInterestValue", 0.0)),
+                    })
+                except Exception:
+                    continue
+            if parsed and all(p["ts"] > 0 for p in parsed):
+                parsed.sort(key=lambda r: r["ts"])
+            return parsed
+
         def _get_binance_single(tf: str):
-            url = f"https://fapi.binance.com/futures/data/openInterestHist?symbol={pair}&period={tf}&limit=3"
-            try:
-                req = urllib.request.Request(url, headers=HEADERS)
-                with urllib.request.urlopen(req, timeout=3) as resp:
-                    d = json.loads(resp.read().decode("utf-8"))
-                if len(d) >= 2:
-                    cur = float(d[-1]["sumOpenInterest"])
-                    prev = float(d[-2]["sumOpenInterest"])
-                    val = float(d[-1].get("sumOpenInterestValue", 0.0))
-                    delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
-                    return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "usd": val}
-            except Exception:
-                pass
+            for cand_pair in binance_cands:
+                try:
+                    series = _fetch_binance_series(cand_pair, tf, limit=3)
+                    if len(series) >= 2:
+                        cur = series[-1]["oi"]
+                        prev = series[-2]["oi"]
+                        val = series[-1].get("usd", 0.0)
+                        delta = round(((cur - prev) / prev) * 100.0, 2) if prev > 0 else 0.0
+                        return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "usd": val, "available": True}
+                    if tf == "1h":
+                        m5_series = _fetch_binance_series(cand_pair, "5m", limit=20)
+                        bf = _compute_1h_from_5m_buckets(m5_series)
+                        if bf is not None:
+                            delta, cur, prev = bf
+                            return tf, {"oi_delta_pct": delta, "oi_pct_delta_5m": delta, "current_oi": cur, "prior_oi": prev, "available": True, "backfilled_from_5m": True}
+                except Exception:
+                    continue
             return tf, None
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
@@ -1180,6 +1293,7 @@ def fetch_multi_timeframe_open_interest(symbol: str = "SOLUSDT") -> Dict[str, An
                 "oi_pct_delta_5m": 0.0,
                 "current_oi": 0.0,
                 "prior_oi": 0.0,
+                "available": False,
                 "status": "⚖️ STABLE"
             }
 

@@ -443,7 +443,7 @@ def evaluate_scalp_setup(
     elif is_retail_trap:
         verdict = "STAND_BY"
         signal_tag = "[⚠️ CAUTION / WARNING]"
-        sent_status = trader_sentiment.get("sentiment_status", "")
+        sent_status = trader_sentiment.get("sentiment_regime") or trader_sentiment.get("sentiment_status") or ""
         if "SHORT" in sent_status:
             plain_status = "CROWDED RETAIL SHORT TRAP"
             setup = "CROWDED_RETAIL_SHORT_TRAP"
